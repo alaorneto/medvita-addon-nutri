@@ -1,0 +1,15 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Inquérito alimentar" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:patient_section' organization_id info.header.patient_id %}">{% translate "Nutrição" %}</a> · <span translate="no">{{ info.header.code }}</span></p><h1>{{ kind_label }}</h1><p class="page-description">{% translate "Rascunho: inclua os alimentos com a medida e a quantidade; finalizar sela o inquérito." %}</p></div>
+<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-primary" href="{% url 'med_nutrition:survey_finalize' organization_id info.header.sysid %}">{% translate "Finalizar" %}</a></nav></div>
+{% include "med_nutrition/_survey_items.html" with editing=True %}
+<section class="card mb-6" aria-labelledby="add-heading"><h2 class="section-heading" id="add-heading">{% translate "Incluir alimento" %}</h2>
+{% if item_form %}<form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+<p class="mb-4"><strong>{{ chosen.name }}</strong> <span class="text-body-subtle" translate="no">{{ chosen.source_code }} {{ chosen.source_version }}</span></p>
+{% include "skeleton/web/components/form-errors.html" with form=item_form %}{% include "skeleton/web/components/form-fields.html" with form=item_form %}
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:survey_edit' organization_id info.header.sysid %}">{% translate "Cancelar" %}</a><button type="submit" name="action" value="add" class="btn btn-primary">{% translate "Incluir" %}</button></div></form>
+{% else %}<form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">{% include "skeleton/web/components/form-fields.html" with form=search %}
+<div class="form-actions"><button type="submit" name="action" value="search" class="btn btn-secondary">{% translate "Buscar" %}</button></div></form>
+{% if hits %}<form method="post" class="mt-4">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}"><fieldset class="form-section"><legend>{% translate "Resultados" %}</legend><div class="form-stack">{% for hit in hits %}<label class="radio"><input type="radio" name="food_ref" value="{{ hit.ref }}"{% if forloop.first %} checked{% endif %}> <span>{{ hit.name }} <span class="text-body-subtle" translate="no">{{ hit.source_code }} {{ hit.source_version }}</span>{% if hit.energy_kcal is not None %} <span class="text-body-subtle">· {{ hit.energy_kcal|floatformat:0 }} kcal/100 g</span>{% endif %}</span></label>{% endfor %}</div></fieldset>
+<div class="form-actions"><button type="submit" name="action" value="choose" class="btn btn-primary">{% translate "Escolher" %}</button></div></form>{% endif %}{% endif %}</section>
+{% endblock %}

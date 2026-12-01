@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0006_record_infrastructure"
+      "0008_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",
@@ -142,7 +142,8 @@
       "classes": [
         "NutritionService",
         "AssessmentService",
-        "PregnancyService"
+        "PregnancyService",
+        "SurveyService"
       ],
       "module": "applications.med_nutrition.service_api"
     },

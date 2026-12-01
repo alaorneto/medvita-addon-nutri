@@ -18,7 +18,19 @@ from django.utils.translation import gettext
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound, ServiceAPI, as_uuid, service_method
 
 from . import common
-from .compute import ComputeError, FoodRef, fold, parse_ref
+from .compute import (
+    ComputeError,
+    FoodRef,
+    ItemInput,
+    Nutrient,
+    NutrientTotals,
+    fold,
+    nutrients,
+    parse_ref,
+    per_100g,
+    round_output,
+    sum_items,
+)
 from .models import (
     CustomFood,
     CustomMeasure,
@@ -39,6 +51,14 @@ MAX_REFS = 200
 CUSTOM_SOURCE = "custom"
 
 __all__ = [
+    # The pure sums of the food app, part of the contract (they read no database).
+    "ItemInput",
+    "Nutrient",
+    "NutrientTotals",
+    "nutrients",
+    "per_100g",
+    "round_output",
+    "sum_items",
     "CustomFoodInfo",
     "CustomFoodInput",
     "FoodGroupInfo",

@@ -259,8 +259,14 @@ def patient_section(request: HttpRequest, organization_id: UUID, patient_id: UUI
         from .service_api import AssessmentService
 
         assessments = AssessmentService().assessments(actor=request.user, chart_id=chart.sysid)
+    surveys = ()
+    if chart is not None:
+        from .service_api import SurveyService
+
+        surveys = SurveyService().surveys(actor=request.user, chart_id=chart.sysid)
     context.update(
         assessments=assessments,
+        surveys=surveys,
         can_assess=form is not None,
         profile=profile,
         profile_form=form,

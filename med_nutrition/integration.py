@@ -66,7 +66,7 @@ def retention_guard(*, patient_id: UUID, now: Any = None) -> str | None:
     """
     from django.utils import timezone
 
-    from .models import Assessment, NutritionProfile
+    from .models import Assessment, DietarySurvey, NutritionProfile
 
     dates = [
         NutritionProfile.objects.filter(patient_id=patient_id)
@@ -76,6 +76,10 @@ def retention_guard(*, patient_id: UUID, now: Any = None) -> str | None:
         Assessment.objects.filter(patient_id=patient_id)
         .order_by("-assessed_at")
         .values_list("assessed_at", flat=True)
+        .first(),
+        DietarySurvey.objects.filter(patient_id=patient_id)
+        .order_by("-surveyed_at")
+        .values_list("surveyed_at", flat=True)
         .first(),
     ]
     latest = max((item for item in dates if item is not None), default=None)

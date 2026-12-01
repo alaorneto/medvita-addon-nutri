@@ -16,7 +16,7 @@ from uuid import UUID
 
 from django.utils.translation import gettext
 
-from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound, ServiceAPI, service_method
+from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound, ServiceAPI, as_uuid, service_method
 
 from . import common, policies
 from .council import CouncilScope, council_scope
@@ -34,6 +34,12 @@ APP_LABEL = "med_nutrition"
 TEXT_LIMIT = 2000
 
 __all__ = [
+    "DriComparisonInfo",
+    "SurveyHeader",
+    "SurveyInfo",
+    "SurveyItemInfo",
+    "SurveyItemInput",
+    "SurveyService",
     "EnergyInfo",
     "EnergyOption",
     "PregnancyInfo",
@@ -1412,3 +1418,517 @@ def pregnancy_status(*, actor: Any, patient_id: UUID, on: date) -> str | None:
         except FormulaError:
             return None
     return None
+
+
+# ============================================================================ dietary surveys (#29, #30)
+
+SURVEY_KINDS = ("recall_24h", "habitual_day", "ffq")
+SURVEY_ITEM_LIMIT = 300
+
+
+@dataclass(frozen=True, slots=True)
+class SurveyItemInput:
+    """One food of a survey. ``measure`` is ``""`` (``quantity`` in grams), ``"serving"`` (the label's serving) or the
+    sysid of a household measure of the food; ``times`` per ``period`` (``day``, ``week``, ``month``) only in a
+    food frequency questionnaire."""
+
+    food_ref: str
+    quantity: Decimal
+    measure: str = ""
+    meal: str = ""
+    times: int = 1
+    period: str = "day"
+
+
+@dataclass(frozen=True, slots=True)
+class SurveyItemInfo:
+    sysid: UUID
+    position: int
+    meal: str
+    food_ref: str
+    food_name: str
+    source_code: str
+    source_version: str
+    measure_key: str
+    measure_label: str
+    measure_grams: Decimal | None
+    quantity: Decimal
+    grams: Decimal
+    times: int
+    period: str
+    daily_grams: Decimal
+    energy_kcal: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class SurveyHeader:
+    sysid: UUID
+    code: str
+    chart_id: UUID
+    patient_id: UUID
+    kind: str
+    surveyed_at: datetime
+    reference_date: date | None
+    status: str
+    author_id: UUID
+    energy_kcal: Decimal | None
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class SurveyInfo:
+    header: SurveyHeader
+    encounter_id: UUID | None
+    sex: str
+    age_months: int
+    life_stage: str
+    note: str
+    items: tuple[SurveyItemInfo, ...]
+    # Daily totals per nutrient, unrounded; ``incomplete`` names those some item lacked.
+    totals: tuple[tuple[str, Decimal], ...]
+    incomplete: tuple[str, ...]
+    sealed: bool
+    seal_digest: str
+    writable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DriComparisonInfo:
+    """One nutrient of the survey against the DRI of the photographed profile; ``intake`` rounded for output."""
+
+    nutrient: str
+    intake: Decimal | None
+    ear: Decimal | None
+    rda: Decimal | None
+    ai: Decimal | None
+    ul: Decimal | None
+    cdrr: Decimal | None
+    status: str
+    percent: int | None
+    source: str
+    checked: bool
+
+
+def _survey_header(row: Any) -> SurveyHeader:
+    energy = row.totals.get("energy_kcal")
+    return SurveyHeader(
+        row.pk,
+        row.code,
+        row.chart_id,
+        row.patient_id,
+        row.kind,
+        row.surveyed_at,
+        row.reference_date,
+        row.status,
+        row.author_id,
+        Decimal(energy) if energy is not None else None,
+        row.revision,
+    )
+
+
+def _survey_item_info(item: Any) -> SurveyItemInfo:
+    from .surveys import item_daily_grams, nutrients_of
+
+    daily = item_daily_grams(item)
+    energy = nutrients_of(item).get("energy_kcal")
+    return SurveyItemInfo(
+        item.pk,
+        item.position,
+        item.meal,
+        item.food_ref,
+        item.food_name,
+        item.source_code,
+        item.source_version,
+        item.measure_key,
+        item.measure_label,
+        item.measure_grams,
+        item.quantity,
+        item.grams,
+        item.times,
+        item.period,
+        daily,
+        energy * daily / 100 if energy is not None else None,
+    )
+
+
+def _survey_info(actor: Any, row: Any) -> SurveyInfo:
+    from .models import DietarySurveyItem
+
+    items = policies.child_queryset(DietarySurveyItem, actor=actor, action="read", field="survey", parents=[row.pk])
+    return SurveyInfo(
+        _survey_header(row),
+        row.encounter_id,
+        row.sex,
+        row.age_months,
+        row.life_stage,
+        row.note,
+        tuple(_survey_item_info(item) for item in items.order_by("position", "sysid")),
+        tuple((code, Decimal(value)) for code, value in row.totals.items()),
+        tuple(row.incomplete),
+        row.sealed_at is not None,
+        row.seal_digest,
+        row.sealed_at is None and row.author_id == actor.pk,
+    )
+
+
+def _own_survey(actor: Any, survey_id: object, expected_revision: object) -> Any:
+    """The actor's own draft survey, locked, with CAS: ``Conflict("final")`` once finalized."""
+    from .models import DietarySurvey
+
+    row = policies.clinical_row(DietarySurvey, actor=actor, row_id=survey_id, field="survey_id", write=True, lock=True)
+    if row.sealed_at is not None:
+        raise Conflict("final", gettext("O inquérito já foi finalizado."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem iniciou o inquérito o altera."))
+    common.check_revision(row, expected_revision)
+    return row
+
+
+def _clean_item(data: object, kind: str) -> SurveyItemInput:
+    from .calc.intake import MAX_TIMES, PERIOD_DAYS
+
+    if not isinstance(data, SurveyItemInput):
+        raise InvalidInput({"data": [gettext("Informe o item do inquérito.")]})
+    errors: dict[str, list[str]] = {}
+    try:
+        quantity = Decimal(str(data.quantity))
+        if not quantity.is_finite() or not Decimal(0) < quantity <= Decimal(5000) or quantity.as_tuple().exponent < -3:
+            raise ValueError
+    except (ValueError, ArithmeticError):
+        errors["quantity"] = [gettext("Use uma quantidade maior que zero.")]
+        quantity = Decimal(0)
+    if not isinstance(data.meal, str) or len(data.meal) > 60:
+        errors["meal"] = [gettext("Use até 60 caracteres.")]
+    if not isinstance(data.measure, str) or len(data.measure) > 40:
+        errors["measure"] = [gettext("Medida inválida.")]
+    if kind == "ffq":
+        if data.period not in PERIOD_DAYS:
+            errors["period"] = [gettext("Use por dia, por semana ou por mês.")]
+        if type(data.times) is not int or not 1 <= data.times <= MAX_TIMES:
+            errors["times"] = [gettext("Use de 1 a 50 vezes.")]
+    elif data.times != 1 or data.period != "day":
+        errors["times"] = [gettext("A frequência é só do questionário de frequência alimentar.")]
+    if errors:
+        raise InvalidInput(errors)
+    return SurveyItemInput(data.food_ref, quantity, data.measure, data.meal.strip(), data.times, data.period)
+
+
+def _food_vector(actor: Any, ref: object) -> Any:
+    from applications.med_foods.service_api import FoodService
+
+    if not isinstance(ref, str):
+        raise InvalidInput({"food_ref": [gettext("Escolha um alimento.")]})
+    try:
+        (vector,) = FoodService().food_vectors(actor=actor, refs=(ref,))
+    except (NotFound, InvalidInput):
+        raise InvalidInput({"food_ref": [gettext("Alimento não encontrado na biblioteca.")]}) from None
+    return vector
+
+
+def _measure(vector: Any, key: str) -> Any:
+    """The chosen measure of the food: ``None`` for grams; ``InvalidInput`` when the food has no such measure."""
+    if key == "":
+        return None
+    for measure in vector.measures:
+        if (key == "serving" and measure.sysid is None) or str(measure.sysid) == key:
+            return measure
+    raise InvalidInput({"measure": [gettext("Este alimento não tem essa medida.")]})
+
+
+class SurveyService(ServiceAPI):
+    """Dietary surveys (RF-07, RF-08): items photographed from the food library, daily totals and the DRI."""
+
+    app_label = APP_LABEL
+
+    @service_method(read_only=False, since="0.1.0")
+    def start(
+        self,
+        *,
+        actor: Any,
+        chart_id: UUID,
+        kind: str,
+        reference_date: date | None = None,
+        encounter_id: UUID | None = None,
+        lactating: bool = False,
+        idempotency_key: str,
+    ) -> SurveyInfo:
+        """Start a draft survey of the chart's patient: a 24-hour recall, a habitual day or a frequency questionnaire.
+
+        The sex, the age and the life stage (an active pregnancy, or ``lactating``) are photographed for the DRI.
+        Autorização: alteração no espaço **e** no prontuário; com ``encounter_id``, leitura do atendimento.
+        Erros: NotFound; Forbidden("chart_read_only"); Forbidden; InvalidInput em ``kind``, ``reference_date`` ou
+        ``lactating`` (só de paciente do sexo feminino, sem gestação ativa).
+        Efeitos: grava o rascunho com o código da sequência; a mesma chave do mesmo ator devolve o já criado.
+        """
+        from django.utils import timezone
+
+        from applications.med_patients.service_api import PatientService
+        from applications.med_records.service_api import RecordsService
+        from skeleton.service_api.sequences import SequenceService
+
+        from .assessments import age_of
+        from .models import DietarySurvey
+        from .registration import SURVEY_SEQUENCE
+
+        if kind not in SURVEY_KINDS:
+            raise InvalidInput({"kind": [gettext("Escolha o tipo de inquérito.")]})
+        if reference_date is not None and (
+            not isinstance(reference_date, date) or reference_date > timezone.localdate()
+        ):
+            raise InvalidInput({"reference_date": [gettext("Use uma data que já passou.")]})
+        if type(lactating) is not bool:
+            raise InvalidInput({"lactating": [gettext("Informe sim ou não.")]})
+        key = common.key(idempotency_key)
+        container, chart = policies.require_clinical_create(DietarySurvey, actor=actor, chart_id=chart_id)
+        sysid = common.deterministic_id("survey", actor, key)
+        existing = DietarySurvey.objects.filter(pk=sysid).first()
+        if existing is not None:
+            return _survey_info(actor, existing)
+        encounter = None
+        if encounter_id is not None:
+            encounter = RecordsService().encounter(actor=actor, encounter_id=encounter_id).header
+            if encounter.chart_id != chart.sysid:
+                raise NotFound()
+        patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
+        now = timezone.now()
+        _days, months = age_of(patient.birth_date, now.date()) if patient.birth_date else (0, 0)
+        sex = patient.sex if patient.sex in ("male", "female") else "unknown"
+        stage = "pregnancy" if _active_pregnancy_id(actor, chart.sysid) is not None else ""
+        if lactating:
+            if sex != "female" or stage:
+                raise InvalidInput({"lactating": [gettext("Só para paciente do sexo feminino, sem gestação ativa.")]})
+            stage = "lactation"
+        row = DietarySurvey(
+            sysid=sysid,
+            organization_id=container.organization_id,
+            workspace=container,
+            chart_id=chart.sysid,
+            archive_id=chart.archive_id,
+            patient_id=chart.patient_id,
+            code=SequenceService().next_number(actor=actor, key=SURVEY_SEQUENCE).formatted,
+            kind=kind,
+            surveyed_at=now,
+            reference_date=reference_date,
+            author_id=actor.pk,
+            encounter_id=encounter.sysid if encounter else None,
+            sex=sex,
+            age_months=months,
+            life_stage=stage,
+        )
+        row.save()
+        _touch_profile(actor, chart.sysid, now)
+        return _survey_info(actor, row)
+
+    @service_method(read_only=True, since="0.1.0")
+    def survey(self, *, actor: Any, survey_id: UUID) -> SurveyInfo:
+        """One survey with its items and daily totals; the read goes to the chart's trail.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: grava a leitura na trilha do prontuário (janela de 5 minutos do Core).
+        """
+        from applications.med_records.service_api import RecordsService
+
+        from .models import DietarySurvey
+
+        row = policies.clinical_row(DietarySurvey, actor=actor, row_id=survey_id, field="survey_id")
+        RecordsService().record_read(
+            actor=actor,
+            chart_id=row.chart_id,
+            target_app=APP_LABEL,
+            target_table="med_nutrition.dietarysurvey",
+            target_id=row.pk,
+            via="page_med_nutrition_survey",
+        )
+        return _survey_info(actor, row)
+
+    @service_method(read_only=True, since="0.1.0")
+    def surveys(self, *, actor: Any, chart_id: UUID) -> tuple[SurveyHeader, ...]:
+        """The surveys of the chart, newest first (the last 200), with the daily energy.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import DietarySurvey
+
+        policies.workspace(actor)
+        rows = policies.clinical_queryset(DietarySurvey, actor=actor, action="read", chart_id=chart_id)
+        return tuple(_survey_header(row) for row in rows.order_by("-surveyed_at", "sysid")[:200])
+
+    @service_method(read_only=False, since="0.1.0")
+    def add_item(self, *, actor: Any, survey_id: UUID, data: SurveyItemInput, expected_revision: int) -> SurveyInfo:
+        """Add a food to the actor's draft, photographing its name, table version, nutrients and measure (RN-05).
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; leitura da biblioteca de
+        alimentos.
+        Erros: NotFound; Forbidden; InvalidInput em ``food_ref``, ``quantity``, ``measure``, ``meal``, ``times`` ou
+        ``period``; Conflict("full") acima de 300 itens; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: grava o item e recalcula os totais do dia a partir das fotografias.
+        """
+        from .calc.intake import item_grams
+        from .models import DietarySurveyItem
+        from .surveys import next_position, refresh_totals
+
+        row = _own_survey(actor, survey_id, expected_revision)
+        clean = _clean_item(data, row.kind)
+        if DietarySurveyItem.objects.filter(survey=row).count() >= SURVEY_ITEM_LIMIT:
+            raise Conflict("full", gettext("O inquérito chegou ao limite de 300 itens."))
+        vector = _food_vector(actor, clean.food_ref)
+        measure = _measure(vector, clean.measure)
+        grams = item_grams(clean.quantity, measure.grams if measure else None)
+        DietarySurveyItem(
+            organization_id=row.organization_id,
+            survey=row,
+            position=next_position(row),
+            meal=clean.meal,
+            food_ref=vector.ref,
+            food_name=vector.name,
+            source_code=vector.source_code,
+            source_version=vector.source_version,
+            nutrients_per_100g={code: str(value) for code, value in vector.nutrients},
+            measure_key=clean.measure,
+            measure_label=measure.label if measure else "",
+            measure_grams=measure.grams if measure else None,
+            quantity=clean.quantity,
+            grams=grams,
+            times=clean.times,
+            period=clean.period,
+        ).save()
+        refresh_totals(row)
+        return _survey_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def update_item(
+        self, *, actor: Any, survey_id: UUID, item_id: UUID, data: SurveyItemInput, expected_revision: int
+    ) -> SurveyInfo:
+        """Change the amount, the measure, the meal or the frequency of an item; the food photograph is kept.
+
+        To change the food, remove the item and add another. A new measure is read from the food library.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound (inclusive item de outro inquérito); Forbidden; InvalidInput como em ``add_item`` e em
+        ``food_ref`` para outro alimento; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: altera o item e recalcula os totais.
+        """
+        from .calc.intake import item_grams
+        from .models import DietarySurveyItem
+        from .surveys import refresh_totals
+
+        row = _own_survey(actor, survey_id, expected_revision)
+        clean = _clean_item(data, row.kind)
+        item = (
+            policies.child_queryset(DietarySurveyItem, actor=actor, action="update", field="survey", parents=[row.pk])
+            .filter(pk=as_uuid(item_id, field="item_id"))
+            .first()
+        )
+        if item is None:
+            raise NotFound()
+        if clean.food_ref != item.food_ref:
+            raise InvalidInput({"food_ref": [gettext("Para trocar o alimento, retire o item e inclua outro.")]})
+        label, measure_grams = item.measure_label, item.measure_grams
+        if clean.measure != item.measure_key:
+            measure = _measure(_food_vector(actor, item.food_ref), clean.measure)
+            label, measure_grams = (measure.label, measure.grams) if measure else ("", None)
+        grams = item_grams(clean.quantity, measure_grams)
+        common.apply_changes(
+            item,
+            {
+                "meal": clean.meal,
+                "measure_key": clean.measure,
+                "measure_label": label,
+                "measure_grams": measure_grams,
+                "quantity": clean.quantity,
+                "grams": grams,
+                "times": clean.times,
+                "period": clean.period,
+            },
+        )
+        refresh_totals(row)
+        return _survey_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def remove_item(self, *, actor: Any, survey_id: UUID, item_id: UUID, expected_revision: int) -> SurveyInfo:
+        """Remove an item of the actor's draft (logical deletion) and recompute the totals.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: exclusão lógica do item e totais recalculados.
+        """
+        from .models import DietarySurveyItem
+        from .surveys import refresh_totals
+
+        row = _own_survey(actor, survey_id, expected_revision)
+        item = (
+            policies.child_queryset(DietarySurveyItem, actor=actor, action="update", field="survey", parents=[row.pk])
+            .filter(pk=as_uuid(item_id, field="item_id"))
+            .first()
+        )
+        if item is None:
+            raise NotFound()
+        item.delete()
+        refresh_totals(row)
+        return _survey_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def finalize(self, *, actor: Any, survey_id: UUID, note: str = "", expected_revision: int) -> SurveyInfo:
+        """Finalize and seal the actor's draft with its items (RN-12); ``note`` is the professional's remark.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``note`` acima de 2000 caracteres; Conflict("empty") sem
+        itens; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: sela o inquérito (itens fotografados no selo) e atualiza o último registro do Nutri no prontuário.
+        """
+        from django.utils import timezone
+
+        from skeleton.records.sealing import seal_record
+
+        from .models import DietarySurvey, DietarySurveyItem
+        from .surveys import seal_payload
+
+        if not isinstance(note, str) or len(note) > TEXT_LIMIT:
+            raise InvalidInput({"note": [gettext("Use até 2000 caracteres.")]})
+        row = _own_survey(actor, survey_id, expected_revision)
+        if not DietarySurveyItem.objects.filter(survey=row).exists():
+            raise Conflict("empty", gettext("Inclua ao menos um alimento antes de finalizar."))
+        common.apply_changes(row, {"status": DietarySurvey.Status.FINAL, "note": note.strip()})
+        current = DietarySurvey.objects.get(pk=row.pk)
+        sealed = seal_record(current, user=actor, expected_revision=current.revision, extra=seal_payload(current))
+        _touch_profile(actor, sealed.chart_id, timezone.now())
+        return _survey_info(actor, sealed)
+
+    @service_method(read_only=True, since="0.1.0")
+    def adequacy(self, *, actor: Any, survey_id: UUID) -> tuple[DriComparisonInfo, ...]:
+        """The daily totals against the DRI of the photographed sex, age and life stage (RF-08).
+
+        A nutrient whose total is unknown or incomplete is never a deficit; where only the AI exists, the status
+        does not diagnose. The DRI values are not checked against the original tables yet (``checked``).
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        from applications.med_foods.service_api import round_output
+
+        from .calc import dri
+        from .models import DietarySurvey
+
+        row = policies.clinical_row(DietarySurvey, actor=actor, row_id=survey_id, field="survey_id")
+        totals = {code: Decimal(value) for code, value in row.totals.items()}
+        found = dri.compare(
+            totals, sex=row.sex, age_months=row.age_months, stage=row.life_stage, incomplete=row.incomplete
+        )
+        return tuple(
+            DriComparisonInfo(
+                item.nutrient,
+                round_output(item.nutrient, item.intake) if item.intake is not None else None,
+                item.reference.ear if item.reference else None,
+                item.reference.rda if item.reference else None,
+                item.reference.ai if item.reference else None,
+                item.reference.ul if item.reference else None,
+                item.reference.cdrr if item.reference else None,
+                item.status,
+                item.percent,
+                item.reference.source if item.reference else "",
+                dri.CHECKED,
+            )
+            for item in found
+        )

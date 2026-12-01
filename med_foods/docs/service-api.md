@@ -2,11 +2,11 @@
 
 ## Visão geral
 
-`FoodService` dá a outras apps (a Nutrição clínica, e qualquer outra especialidade) a busca de alimentos, os vetores de nutrientes para fotografar num item, as medidas caseiras e a biblioteca de alimentos da clínica. A soma de nutrientes de uma lista é a função pura `applications.med_foods.compute.sum_items`, que outra app pode importar junto do `service_api` (é parte do contrato: não lê banco).
+`FoodService` dá a outras apps (a Nutrição clínica, e qualquer outra especialidade) a busca de alimentos, os vetores de nutrientes para fotografar num item, as medidas caseiras e a biblioteca de alimentos da clínica. A soma de nutrientes de uma lista é a função pura `sum_items`, reexportada pelo `service_api` com `ItemInput`, `NutrientTotals`, `round_output`, `per_100g` e `nutrients()` (é parte do contrato: não lê banco).
 
 ## Dependência
 
-`app_id`: `io.medvita.foods`. Declare em `dependencies` a faixa da linha minor instalada (`">=0.1.0,<0.2.0"` a partir da primeira release). Importe só `applications.med_foods.service_api` (e `applications.med_foods.compute` para a soma). Na suíte: `https://github.com/alaorneto/skeleton/blob/v0.15.0/docs/service-api.md` vale para o contrato geral.
+`app_id`: `io.medvita.foods`. Declare em `dependencies` a faixa da linha minor instalada (`">=0.1.0,<0.2.0"` a partir da primeira release). Importe só `applications.med_foods.service_api` (o núcleo recusa qualquer outro módulo, inclusive `compute`). Na suíte: `https://github.com/alaorneto/skeleton/blob/v0.15.0/docs/service-api.md` vale para o contrato geral.
 
 ## Serviços
 
@@ -45,7 +45,7 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `CustomFoodInput` | `name`, `brand`, `group_code`, `serving_grams`, `serving_label`, `nutrients` (pares por 100 g), `label_source` (`label`, `manual`) |
 | `CustomFoodInfo` | `sysid`, `ref`, `library_id`, `name`, `brand`, `group_code`, `serving_grams`, `serving_label`, `nutrients`, `label_source`, `is_active`, `revision` |
 
-`compute.sum_items(items) -> NutrientTotals` (`ItemInput(grams, nutrients)`), com `values`, `incomplete`, `get(code)` e `rounded(code)`; `compute.per_100g(values, serving_grams)`; `compute.parse_ref(text) -> FoodRef`.
+`sum_items(items) -> NutrientTotals` (`ItemInput(grams, nutrients)`), com `values`, `incomplete`, `get(code)` e `rounded(code)`; `round_output(code, value)` (arredonda nas casas de saída do nutriente); `nutrients()` (o registro: `code`, `unit`, `label`, `decimals`); `per_100g(values, serving_grams)`.
 
 ## Eventos publicados
 

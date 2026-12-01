@@ -12,7 +12,8 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 | `med_nutrition` | `NutritionService` (espaço, perfil nutricional, escopo do conselho, seleção do nutricionista, modelos de atendimento; [referência](../med_nutrition/docs/service-api.md)) | entregue (epic #13) |
 | `med_nutrition` | `AssessmentService` (avaliação antropométrica, composição corporal, curvas da OMS) | entregue (epic #19) |
 | `med_nutrition` | `PregnancyService` e o gasto energético no `AssessmentService` | entregue (epic #25) |
-| `med_nutrition` | `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #28 a #39) |
+| `med_nutrition` | `SurveyService` | entregue (epic #28) |
+| `med_nutrition` | `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #32 a #39) |
 
 ## Eventos de domínio
 

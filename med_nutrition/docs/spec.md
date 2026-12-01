@@ -1,6 +1,6 @@
 # Especificação: Nutrição clínica (`med_nutrition`)
 
-`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19) e o gasto energético e a gestação (epic #25).
+`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19), o gasto energético e a gestação (epic #25) e o inquérito alimentar com a DRI (epic #28).
 
 ## Contract
 
@@ -45,6 +45,20 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 - **Gestação** (`calc/pregnancy.py`): idade gestacional pela DUM ou pelo ultrassom; faixas de ganho do IOM 2009 pelo IMC pré-gestacional (obrigatório, RN-04), inclusive gemelar; acréscimo energético do 2º e do 3º trimestre, que entra no GET como ajuste clínico identificado. Página `pregnancy` com o ganho de cada avaliação contra a faixa esperada; o cabeçalho do paciente mostra "Gestante · N semanas".
 - Os exames do Core fotografam o trimestre pelo provedor `med_nutrition.pregnancy` (`register_pregnancy_status_provider`).
 - Como as de composição corporal, as fórmulas de TMB, as faixas do IOM, o acréscimo por trimestre e os METs vêm da literatura secundária (`checked=False`), com a conferência no gate G1.
+
+### Inquérito alimentar e DRI (epic #28)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `DietarySurvey` | derivada (`workspace`), clínica, selável | `code` (sequência `med_nutrition.survey`, `I00000001`), `kind` (`recall_24h`, `habitual_day`, `ffq`), `surveyed_at`, `reference_date`, `author`, `encounter`, `sex`, `age_months`, `life_stage` (`""`, `pregnancy`, `lactation`), `status`, `totals`, `incomplete`, `note` | Rascunho do autor até a finalização, que sela o inquérito com os itens |
+| `DietarySurveyItem` | derivada (`survey`), `seal_parent` | `position`, `meal`, `food_ref`, `food_name`, `source_code`, `source_version`, `nutrients_per_100g`, `measure_key`, `measure_label`, `measure_grams`, `quantity`, `grams` (exato), `times`, `period` | Fotografia do alimento no momento da inclusão |
+
+- **Fotografia (RN-05, RN-06).** O item guarda o nome, a tabela e a versão, os nutrientes por 100 g e a medida lidos de `FoodService.food_vectors`. Os totais do dia são recalculados a cada mudança só a partir das fotografias (`sum_items` do `med_foods`): uma versão nova da tabela ou um alimento da clínica alterado não muda um inquérito já registrado. Trocar o alimento de um item é retirá-lo e incluir outro.
+- **Totais incompletos.** Um nutriente que algum item não tem marca o total como incompleto, e a tela diz isso ao lado do valor.
+- **Frequência alimentar.** No questionário de frequência, cada item tem `times` por dia, semana ou mês; a média diária é `gramas × vezes ÷ dias do período` (semana 7, mês 30; `calc/intake.py`). No recordatório e no dia habitual a frequência é sempre 1 por dia.
+- **DRI (RF-08, `calc/dri.py`, `refdata/dri_v1.csv`).** Referência pelo sexo, pela idade e pela fase fotografados no início (gestação ativa no prontuário, ou "lactante" marcado pelo profissional). Abaixo da EAR: "provável inadequação"; entre a EAR e a RDA: "atenção"; acima do UL: "acima do limite"; sódio acima da CDRR: "acima do recomendado para reduzir risco"; só com AI, a comparação diz se atingiu, sem diagnóstico. Nutriente desconhecido ou incompleto nunca aparece como déficit (só um total incompleto que já passa do UL aparece acima dele). Faixa sem referência (grávida abaixo de 14 anos, adulto sem sexo registrado) diz "sem referência". Os valores vêm da literatura secundária (`CHECKED = False`), com a conferência no gate G1.
+
+**Telas**: aba Nutrição com os inquéritos e "Novo inquérito"; `survey_new` (tipo, dia relatado, lactante), `survey_edit` (busca de alimento por POST, escolha, medida caseira e quantidade, refeição e frequência; retirar item; totais), `survey_finalize` (confirmação com observação) e `survey` (alimentos, totais e a comparação com a DRI). Tudo funciona sem JavaScript; o termo de busca nunca vai para a URL; as páginas respondem `no-store` e a leitura vai para a trilha do prontuário.
 
 ### Acesso em conjunção
 
@@ -105,6 +119,9 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `settings_scope` | O que o nutricionista pode prescrever |
 | `patient_section` | Aba Nutrição do paciente: perfil nutricional por arquivo clínico, com edição (CAS); `no-store`, sem o nome do paciente no título |
 | `appointment_assess`, `draft_assess` | Entradas pela consulta e pelo rascunho do atendimento |
+| `assessment_new`, `assessment_edit`, `assessment_finalize`, `assessment`, `assessment_supersede`, `assessment_energy`, `evolution_chart`, `growth_chart` | Avaliação, gasto energético e gráficos (epics #19 e #25) |
+| `pregnancy` | Acompanhamento da gestação (epic #25) |
+| `survey_new`, `survey_edit`, `survey_finalize`, `survey` | Inquérito alimentar com a DRI (epic #28) |
 
 ## Acceptance
 

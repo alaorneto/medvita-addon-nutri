@@ -9,14 +9,16 @@ Nutrição clínica: perfil nutricional, avaliação, gasto energético, inquér
 ## Tabelas
 
 - Contêiner `NutritionWorkspace` (um por organização). Toda outra tabela deriva dele.
-- Clínicas (base abstrata `ClinicalRecord`): `workspace`, `chart`, `archive`, `patient` imutáveis; o conteúdo em `sensitive_fields`. Hoje: `NutritionProfile` (um vivo por prontuário).
+- Clínicas (base abstrata `ClinicalRecord`): `workspace`, `chart`, `archive`, `patient` imutáveis; o conteúdo em `sensitive_fields`. Hoje: `NutritionProfile` (um vivo por prontuário), `Assessment` e `DietarySurvey` (selados ao finalizar, com as filhas por `seal_parent`) e `PregnancyFollowUp` (uma ativa por prontuário).
 - Global `ScopeCatalogItem` (lista do pacote, só por `load_scope_catalog`) e derivada `NutritionistScopeSelection` (o que a organização liberou; `decided_by_council_label` em `personal_fields`).
 
 ## Invariantes
 
 - Todo acesso clínico passa por `policies.py`; `authorized_queryset(` em outro módulo derruba `tests/test_policies_conjunction.py`, que também prova a negação nos três casos incompletos para todo método com `chart_id`.
 - O que se prescreve vem de `council.council_scope`: CRM ativo tudo; CRN ativo só a seleção; o resto nada.
-- `last_entry_at` de cada linha clínica alimenta a guarda de retenção de 20 anos (`integration.py`).
+- `last_entry_at` do perfil e as datas das avaliações e dos inquéritos alimentam a guarda de retenção de 20 anos (`integration.py`).
+- Um item de inquérito ou de plano fotografa o alimento (nome, versão da tabela, nutrientes): os totais nunca releem a base.
+- Dados de referência lidos em memória (`refdata/*.csv`) têm o SHA-256 em `refdata/SHA256SUMS`, conferido por teste.
 - Leitura de conteúdo clínico (página e encaixes) grava a trilha do prontuário com `RecordsService.record_read`.
 
 ## Testes e documentação

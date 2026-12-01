@@ -23,3 +23,15 @@ A lista pré-preenchida do que um nutricionista pode prescrever e pedir: categor
 Atividades físicas com o equivalente metabólico (MET) usado em `activity.met` (gasto = MET × peso × horas × sessões por semana ÷ 7).
 
 **Origem.** Valores do *2011 Compendium of Physical Activities* (Ainsworth BE et al., Med Sci Sports Exerc 2011;43:1575-81), tirados da literatura secundária por decisão de 2026-12-01 e **não conferidos** contra o compêndio: a conferência é item do gate G1 (`docs/testing-evidence.md` da raiz). Os códigos são do pacote, não os do compêndio. Uma correção é uma versão nova do arquivo.
+
+## `dri_v1.csv`
+
+As Ingestões Dietéticas de Referência (DRI) usadas na comparação do inquérito alimentar (`calc/dri.py`): uma linha por nutriente, sexo (`any` para lactentes e crianças até 8 anos), faixa de idade em meses (`[age_from_months, age_to_months)`) e estágio (`""`, `pregnancy`, `lactation`), com EAR, RDA, AI, UL e, só para o sódio, a CDRR. Unidades dos códigos de nutriente do `med_foods` (cobre em mg, não em µg).
+
+**Origem.** Tabelas-resumo das DRI do Institute of Medicine (1997-2005; cálcio e vitamina D, 2011) e das Academias Nacionais (sódio e potássio, 2019), citadas na coluna `source`, tiradas da literatura secundária por decisão de 2026-12-01 e **não conferidas** contra as publicações originais: a conferência é item do gate G1 (`docs/testing-evidence.md` da raiz).
+
+**O que fica de fora de propósito.** O UL do magnésio, da niacina, do folato e da vitamina E vale só para suplementos ou formas sintéticas, e o da vitamina A só para a vitamina A pré-formada (o vetor é RAE, com carotenoides): comparar a ingestão de alimentos com eles seria errado, por isso a coluna fica vazia. Grávida ou lactante abaixo de 14 anos não tem referência (a comparação diz "sem referência", nunca adivinha). Uma correção é uma versão nova do arquivo (`dri_v2.csv`), nunca a edição desta.
+
+## Integridade
+
+`SHA256SUMS` guarda o SHA-256 dos arquivos lidos em memória (`mets_v1.csv`, `dri_v1.csv`); um teste confere. Mudar um deles sem versão nova reprova a suíte.

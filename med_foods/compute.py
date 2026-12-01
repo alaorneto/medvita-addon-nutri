@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from decimal import ROUND_HALF_EVEN, Context, Decimal, localcontext
 from uuid import UUID
 
-from .nutrients import BY_CODE, CODES
+from .nutrients import BY_CODE, CODES, NUTRIENTS, Nutrient
 
 CONTEXT = Context(prec=28, rounding=ROUND_HALF_EVEN)
 HUNDRED = Decimal(100)
@@ -86,6 +86,11 @@ class NutrientTotals:
         if value is None:
             return None
         return round_output(code, value)
+
+
+def nutrients() -> tuple[Nutrient, ...]:
+    """The registry of nutrients (code, unit, label, output decimals), in the order screens show them."""
+    return NUTRIENTS
 
 
 def round_output(code: str, value: Decimal) -> Decimal:

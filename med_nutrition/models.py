@@ -602,3 +602,124 @@ class MealItemSubstitute(OrganizationRecord):
 
     class Meta(OrganizationRecord.Meta):
         ordering = ("created_at", "sysid")
+
+
+class SupplementProduct(OrganizationRecord):
+    """A supplement product or compounded formula of the clinic: category, ingredients with the amount per unit."""
+
+    class Kind(models.TextChoices):
+        COMMERCIAL = "commercial", gettext_lazy("Produto industrializado")
+        COMPOUNDED = "compounded", gettext_lazy("Fórmula manipulada")
+
+    workspace = models.ForeignKey(NutritionWorkspace, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=160)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    category = models.CharField(max_length=40)
+    ingredients = models.JSONField(default=list)
+    unit_label = models.CharField(max_length=40, default="dose")
+    default_route = models.CharField(max_length=40, default="oral")
+    is_active = models.BooleanField(default=True)
+    immutable_fields = ("workspace_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("name", "sysid")
+
+
+class PrescriptionTemplate(OrganizationRecord):
+    """A prescription template by protocol (RF-28): the clinic's, or personal when ``author`` is set."""
+
+    class Protocol(models.TextChoices):
+        HYPERTROPHY = "hypertrophy", gettext_lazy("Hipertrofia")
+        PREGNANCY = "pregnancy", gettext_lazy("Gestação")
+        BARIATRIC = "bariatric", gettext_lazy("Bariátrica")
+        OTHER = "other", gettext_lazy("Outro")
+
+    workspace = models.ForeignKey(NutritionWorkspace, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=120)
+    protocol = models.CharField(max_length=12, choices=Protocol.choices, default=Protocol.OTHER)
+    items = models.JSONField(default=list)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    is_active = models.BooleanField(default=True)
+    immutable_fields = ("workspace_id", "author_id")
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("protocol", "name", "sysid")
+
+
+class SupplementPrescription(SealableMixin, ClinicalRecord):
+    """A prescription of supplements and formulas (RF-25, RN-07 to RN-09): issued as a document of the chart, with the
+    version of the organization's selection photographed; issuing seals it."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", gettext_lazy("Rascunho")
+        ISSUED = "issued", gettext_lazy("Emitida")
+
+    code = models.CharField(max_length=20)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    encounter = models.ForeignKey(
+        "med_records.Encounter", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    issued_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=6, choices=Status.choices, default=Status.DRAFT)
+    document = models.ForeignKey(
+        "med_records.ClinicalDocument", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    protocol = models.ForeignKey(
+        PrescriptionTemplate, on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    supersedes = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    patient_guidance = models.TextField(blank=True)
+    age_months = models.PositiveIntegerField()
+    council = models.CharField(max_length=10, blank=True)
+    council_label = models.CharField(max_length=80, blank=True)
+    scope_token = models.CharField(max_length=64, blank=True)
+    acknowledged_alerts = models.JSONField(default=list, blank=True)
+    seal_fields = (
+        "code",
+        "issued_at",
+        "status",
+        "document_id",
+        "patient_guidance",
+        "age_months",
+        "council",
+        "council_label",
+        "scope_token",
+        "acknowledged_alerts",
+    )
+    immutable_fields = (
+        *ClinicalRecord.immutable_fields,
+        "code",
+        "author_id",
+        "encounter_id",
+        "protocol_id",
+        "supersedes_id",
+    )
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(fields=("organization", "code"), name="med_nutrition_prescription_code"),
+        ]
+        ordering = ("-created_at", "sysid")
+
+
+class PrescriptionItem(OrganizationRecord):
+    """An item of a prescription: a product of the catalog (photographed) or a compounded formula, with the posology."""
+
+    prescription = models.ForeignKey(SupplementPrescription, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveSmallIntegerField()
+    category = models.CharField(max_length=40)
+    kind = models.CharField(max_length=12)
+    product_ref = models.CharField(max_length=40, blank=True)
+    display_name = models.CharField(max_length=160)
+    formula = models.JSONField(default=list)
+    quantity = models.DecimalField(max_digits=8, decimal_places=3)
+    unit_label = models.CharField(max_length=40)
+    times_per_day = models.PositiveSmallIntegerField(default=1)
+    duration_days = models.PositiveSmallIntegerField(null=True, blank=True)
+    route = models.CharField(max_length=40, default="oral")
+    instructions = models.CharField(max_length=500, blank=True)
+    seal_parent = "prescription"
+    immutable_fields = ("prescription_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("position", "sysid")

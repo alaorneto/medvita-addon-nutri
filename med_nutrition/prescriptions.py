@@ -1,0 +1,85 @@
+"""Model work of the supplement prescriptions: items, the dose alerts, the seal payload and the canonical text.
+
+Called by ``service_api.py``, which authorizes first through ``policies.py``; nothing here checks
+permissions.
+"""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from typing import Any
+
+from .calc.supplements import dose_alerts, ingredients
+from .models import PrescriptionItem, SupplementPrescription
+
+
+def items_of(row: SupplementPrescription) -> list[PrescriptionItem]:
+    return list(PrescriptionItem.objects.filter(prescription=row).order_by("position", "sysid"))
+
+
+def formula(item: PrescriptionItem) -> tuple[tuple[str, Decimal, str], ...]:
+    return tuple((entry["code"], Decimal(entry["amount"]), entry["unit"]) for entry in item.formula)
+
+
+def alerts(row: SupplementPrescription, items: list[PrescriptionItem] | None = None) -> tuple[Any, ...]:
+    items = items if items is not None else items_of(row)
+    return dose_alerts(
+        ((str(item.pk), formula(item), item.quantity, item.times_per_day) for item in items), age_months=row.age_months
+    )
+
+
+def seal_payload(row: SupplementPrescription) -> dict[str, Any]:
+    return {
+        "chart": str(row.chart_id),
+        "patient": str(row.patient_id),
+        "author": str(row.author_id),
+        "items": [
+            (
+                item.position,
+                item.category,
+                item.kind,
+                item.product_ref,
+                item.display_name,
+                json.dumps(item.formula, sort_keys=True),
+                str(item.quantity),
+                item.unit_label,
+                item.times_per_day,
+                item.duration_days,
+                item.route,
+                item.instructions,
+            )
+            for item in items_of(row)
+        ],
+    }
+
+
+def _number(value: Decimal) -> str:
+    return format(Decimal(value).normalize(), "f").replace(".", ",")
+
+
+def prescription_text(row: SupplementPrescription, *, author_name: str, council_label: str) -> str:
+    """The canonical text of the prescription for the chart's document: the same items, the same text.
+
+    It names the author's council and state (RN-09); never a date of the moment (the document has its own).
+    """
+    catalog = ingredients()
+    lines = [f"Prescrição de suplementos {row.code}", ""]
+    for number, item in enumerate(items_of(row), start=1):
+        lines.append(f"{number}. {item.display_name}")
+        for code, amount, unit in formula(item):
+            name = catalog[code].name if code in catalog else code
+            lines.append(f"   {name}: {_number(amount)} {unit} por {item.unit_label}")
+        posology = f"   Tomar {_number(item.quantity)} {item.unit_label}, {item.times_per_day} vez(es) ao dia, via {item.route}"
+        if item.duration_days:
+            posology += f", por {item.duration_days} dias"
+        lines.append(posology + ".")
+        if item.instructions:
+            lines.append(f"   {item.instructions}")
+    if row.patient_guidance:
+        lines.append("")
+        lines.append("Orientações")
+        lines.extend(row.patient_guidance.strip().splitlines())
+    lines.append("")
+    lines.append(f"{author_name} · {council_label}")
+    return "\n".join(line.rstrip() for line in lines) + "\n"

@@ -15,7 +15,7 @@ Nutrição clínica: perfil nutricional, avaliação, gasto energético, inquér
 ## Invariantes
 
 - Todo acesso clínico passa por `policies.py`; `authorized_queryset(` em outro módulo derruba `tests/test_policies_conjunction.py`, que também prova a negação nos três casos incompletos para todo método com `chart_id`.
-- O que se prescreve vem de `council.council_scope`: CRM ativo tudo; CRN ativo só a seleção; o resto nada.
+- O que se prescreve vem de `council.council_scope`: CRM ativo tudo; CRN ativo só a seleção; o resto nada. Um item de prescrição passa por `council.item_allowed` (categoria, tipo e cada ingrediente) no acréscimo e na emissão; o pedido de exame do Core, por `council.lab_scope`.
 - `last_entry_at` do perfil e as datas das avaliações e dos inquéritos alimentam a guarda de retenção de 20 anos (`integration.py`).
 - Um item de inquérito ou de plano fotografa o alimento (nome, versão da tabela, nutrientes): os totais nunca releem a base.
 - Dados de referência lidos em memória (`refdata/*.csv`) têm o SHA-256 em `refdata/SHA256SUMS`, conferido por teste.

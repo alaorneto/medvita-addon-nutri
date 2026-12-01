@@ -1,0 +1,6 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Nova prescrição de suplementos" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><h1>{% translate "Nova prescrição de suplementos" %}</h1><p class="page-description">{% translate "Comece em branco ou de um modelo por protocolo. Os itens do modelo fora do que você pode prescrever ficam de fora." %}</p></div></div>
+<form method="post" class="card max-w-3xl">{% csrf_token %}<fieldset class="form-section"><legend>{% translate "Modelo" %}</legend><div class="form-stack"><label class="radio"><input type="radio" name="template_id" value="" checked> <span>{% translate "Em branco" %}</span></label>{% for item in templates %}<label class="radio"><input type="radio" name="template_id" value="{{ item.sysid }}"> <span>{{ item.name }} <span class="text-body-subtle">· {% for code, label in protocols.items %}{% if code == item.protocol %}{{ label }}{% endif %}{% endfor %} · {{ item.item_count }} {% translate "itens" %}{% if item.personal %} · {% translate "pessoal" %}{% endif %}</span></span></label>{% endfor %}</div></fieldset>
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Começar" %}</button></div></form>
+{% endblock %}

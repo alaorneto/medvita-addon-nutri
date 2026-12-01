@@ -1,0 +1,15 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Prescrição de suplementos" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:patient_section' organization_id info.header.patient_id %}">{% translate "Nutrição" %}</a> · <span translate="no">{{ info.header.code }}</span></p><h1>{% translate "Prescrição de suplementos" %}</h1><p class="page-description">{% if info.sealed %}{% translate "Emitida em" %} {{ info.header.issued_at|moment }} · <span translate="no">{{ info.council_label }}</span>{% else %}{% translate "Rascunho" %}{% endif %}</p></div>
+<nav class="toolbar" aria-label="{% translate "Ações" %}">{% if info.sealed %}<a class="btn btn-secondary" href="?print=1">{% translate "Imprimir" %}</a><form method="post" action="{% url 'med_nutrition:prescription_command' organization_id info.header.sysid %}">{% csrf_token %}<button type="submit" name="action" value="copy" class="btn btn-secondary">{% translate "Nova a partir desta" %}</button></form>{% elif info.writable %}<a class="btn btn-primary" href="{% url 'med_nutrition:prescription_edit' organization_id info.header.sysid %}">{% translate "Editar" %}</a>{% endif %}</nav></div>
+{% if info.document_id %}<p class="helptext mb-4"><a href="{% url 'med_records:document' organization_id info.document_id %}">{% translate "Documento emitido no prontuário" %}</a></p>{% endif %}
+{% include "med_nutrition/_prescription_items.html" %}
+{% if info.patient_guidance %}<h2 class="section-heading">{% translate "Orientações ao paciente" %}</h2><p class="whitespace-pre-line mb-6">{{ info.patient_guidance }}</p>{% endif %}
+{% if info.acknowledged_alerts %}<p class="helptext mb-4">{% translate "Emitida com dose acima do limite superior reconhecida pelo autor." %}</p>{% endif %}
+{% if info.items %}<details class="card mb-6"><summary>{% translate "Salvar como modelo" %}</summary><form method="post" action="{% url 'med_nutrition:prescription_command' organization_id info.header.sysid %}" class="mt-4">{% csrf_token %}<p class="helptext mb-4">{% translate "O modelo leva os itens e a posologia; nada do paciente." %}</p>
+<div class="form-field"><label for="tpl-name">{% translate "Nome do modelo" %}</label><input id="tpl-name" name="name" maxlength="120" required></div>
+<div class="form-field"><label for="tpl-protocol">{% translate "Protocolo" %}</label><select id="tpl-protocol" name="protocol">{% for code, label in protocols %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></div>
+<label class="checkbox"><input type="checkbox" name="personal" value="1"> <span>{% translate "Só para mim (modelo pessoal)" %}</span></label>
+<div class="form-actions"><button type="submit" name="action" value="template" class="btn btn-secondary">{% translate "Salvar o modelo" %}</button></div></form></details>{% endif %}
+{% if info.sealed %}<p class="helptext" translate="no">{% translate "Selo" %}: {{ info.seal_digest }}</p>{% endif %}
+{% endblock %}

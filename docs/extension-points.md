@@ -14,7 +14,7 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 | `med_nutrition` | `PregnancyService` e o gasto energético no `AssessmentService` | entregue (epic #25) |
 | `med_nutrition` | `SurveyService` | entregue (epic #28) |
 | `med_nutrition` | `PlanService`, `TemplateService` | entregue (epic #32) |
-| `med_nutrition` | `ProductService`, `PrescriptionService` | planejado (epic #39) |
+| `med_nutrition` | `ProductService`, `PrescriptionService` | entregue (epic #39) |
 
 ## Eventos de domínio
 
@@ -60,7 +60,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `register_setup_step` (`med_patients`) | `med_foods.setup`, `med_nutrition.setup` | Passos "Tabela de alimentos" (epic #8) e "Nutrição clínica" (epic #13) | entregue |
 | `register_consent_purpose` (`med_patients`) | `med_nutrition.patient_app` | Finalidade do envio do plano ao paciente (registrada no epic #13, usada na fase 2, epic #48) | entregue |
 | `register_pregnancy_status_provider` (`med_records`) | `med_nutrition.pregnancy` | O trimestre da gestação ativa, fotografado nos resultados de exame | entregue (epic #25) |
-| Escopo de exames por conselho (`med_records`) | `med_nutrition.council` | O que o nutricionista pode pedir, pela seleção da organização | planejado (epic #39) |
+| Escopo de exames por conselho (`med_records`) | `med_nutrition.council` | O que o nutricionista pode pedir, pela seleção da organização (CRM tudo, CRN a seleção, outro nada) | entregue (epic #39) |
 
 ## Perfis de acesso
 

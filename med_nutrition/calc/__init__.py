@@ -14,4 +14,5 @@ from . import (  # noqa: F401
     pregnancy,
     registry,
     substitutions,
+    supplements,
 )

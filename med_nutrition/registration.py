@@ -543,3 +543,145 @@ def register_plans() -> None:
             notice=_("Emitido pela nutrição clínica a partir de um plano finalizado; as tabelas ficam no plano."),
         )
     )
+
+
+PRESCRIPTION_SEQUENCE = "med_nutrition.prescription"
+PRESCRIPTION_DOCUMENT = "med_nutrition.supplement_prescription"
+LAB_SCOPE = "med_nutrition.council"
+
+
+def register_prescriptions() -> None:
+    """The supplement catalog, the prescription (sealed when issued), its items and the templates (#40, #41), and
+    the rule of the Core's lab orders (#42)."""
+    from applications.med_records.service_api import DocumentKind, register_document_kind, register_lab_scope
+    from skeleton.events.registry import EventType, register_event_type
+    from skeleton.sequences.registry import SequenceSpec, register_sequence
+    from skeleton.system.registry import SealPolicy, TableSpec, register
+
+    from .council import lab_scope
+    from .models import PrescriptionItem, PrescriptionTemplate, SupplementPrescription, SupplementProduct
+
+    register(
+        TableSpec(
+            model=SupplementProduct,
+            description=_("Produtos e fórmulas manipuladas da clínica, com a categoria e os ingredientes."),
+            label=_("Produtos e fórmulas"),
+            scope="organization",
+            read_fields=(
+                "workspace",
+                "name",
+                "kind",
+                "category",
+                "ingredients",
+                "unit_label",
+                "default_route",
+                "is_active",
+            ),
+            write_fields=(),
+            sensitive_fields=(),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+    register(
+        TableSpec(
+            model=PrescriptionTemplate,
+            description=_("Modelos de prescrição por protocolo, da clínica ou pessoais, sem dado de paciente."),
+            label=_("Modelos de prescrição"),
+            scope="organization",
+            read_fields=("workspace", "name", "protocol", "items", "author", "is_active"),
+            write_fields=(),
+            sensitive_fields=(),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+    register(
+        TableSpec(
+            model=SupplementPrescription,
+            description=_("Prescrições de suplementos e fórmulas: rascunho do autor até a emissão, que sela."),
+            label=_("Prescrições de suplementos"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "code",
+                "author",
+                "encounter",
+                "issued_at",
+                "status",
+                "document",
+                "protocol",
+                "supersedes",
+                "patient_guidance",
+                "age_months",
+                "council",
+                "council_label",
+                "scope_token",
+                "acknowledged_alerts",
+                "seal_digest",
+            ),
+            write_fields=(),
+            sensitive_fields=("patient_guidance", "age_months", "acknowledged_alerts"),
+            personal_fields=("council_label",),
+            expose_api=False,
+            access_parent="workspace",
+            seal=SealPolicy(attachments="frozen", comments="frozen"),
+        )
+    )
+    register(
+        TableSpec(
+            model=PrescriptionItem,
+            description=_("Itens de cada prescrição: produto ou fórmula, dose e posologia."),
+            label=_("Itens das prescrições"),
+            scope="organization",
+            read_fields=(
+                "prescription",
+                "position",
+                "category",
+                "kind",
+                "product_ref",
+                "display_name",
+                "formula",
+                "quantity",
+                "unit_label",
+                "times_per_day",
+                "duration_days",
+                "route",
+                "instructions",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "category",
+                "product_ref",
+                "display_name",
+                "formula",
+                "quantity",
+                "unit_label",
+                "times_per_day",
+                "duration_days",
+                "route",
+                "instructions",
+            ),
+            expose_api=False,
+            access_parent="prescription",
+        )
+    )
+    register_sequence(
+        SequenceSpec(key=PRESCRIPTION_SEQUENCE, period="none", template="S{number:08d}", owner_app=APP_LABEL)
+    )
+    register_event_type(
+        EventType(
+            code="med_nutrition.prescription_issued",
+            table_key="med_nutrition.supplementprescription",
+            payload_fields=("code", "chart", "patient", "status", "document"),
+            owner_app=APP_LABEL,
+        )
+    )
+    register_document_kind(
+        DocumentKind(
+            code=PRESCRIPTION_DOCUMENT,
+            label=_("Prescrição de suplementos"),
+            notice=_("Emitida pela nutrição clínica; o que cada profissional prescreve segue o conselho dele."),
+        )
+    )
+    register_lab_scope(LAB_SCOPE, lab_scope)

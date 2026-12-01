@@ -20,5 +20,6 @@ Itens que só uma pessoa qualificada fecha; cada um entra aqui com quem fez, qua
 - **DRI** (`med_nutrition/refdata/dri_v1.csv`, `calc/dri.py`): valores das tabelas-resumo do IOM e das Academias Nacionais tirados da literatura secundária; conferir cada linha contra as publicações citadas na coluna `source` (versão nova do arquivo se algo mudar).
 - **Sinônimos de alérgenos** (`med_nutrition/refdata/allergen_synonyms_v1.csv`): revisão de um nutricionista dos termos de cada grupo (falso negativo é o risco).
 - **Teste de usabilidade do editor do plano (RNF-15)**: 3 profissionais montam um plano de 6 refeições; meta de até 10 minutos na média. Roteiro: abrir o paciente, "Novo plano" com metas do gasto energético, 6 refeições com 4 a 6 alimentos cada, uma substituição, finalizar, emitir e imprimir. Registrar aqui os tempos e as observações.
+- **UL dos ingredientes de suplemento** (`med_nutrition/refdata/supplement_ingredients_v1.csv`): da literatura secundária; conferir cada faixa contra as publicações do IOM citadas.
 - **Tabelas TACO e POF**: converter as planilhas oficiais e conferir a carga (as amostras dos testes são só de formato).
 - **Lista do que o nutricionista pode usar** e **grupos de substituição**: revisão de um nutricionista e conferência jurídica das referências.

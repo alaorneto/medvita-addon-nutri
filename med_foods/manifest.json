@@ -62,15 +62,39 @@
     ],
     "administration": {
       "configuration_sections": [],
-      "screens": [],
-      "sections": []
+      "screens": [
+        {
+          "id": "library",
+          "kind": "custom",
+          "label": "Biblioteca de alimentos",
+          "order": 10,
+          "organization_admin_only": true,
+          "scope": "organization",
+          "section_id": "settings",
+          "url_name": "med_foods:screen_library"
+        }
+      ],
+      "sections": [
+        {
+          "id": "settings",
+          "label": "Configuração",
+          "order": 10
+        }
+      ]
     },
     "api_urls": "applications.med_foods.api_urls",
     "configuration_fields": [],
     "default_enabled": false,
     "documentation_root": "docs",
     "model_ui": [],
-    "navigation": [],
+    "navigation": [
+      {
+        "action": "read",
+        "label": "Alimentos",
+        "table_key": "med_foods.foodlibrary",
+        "url_name": "med_foods:home"
+      }
+    ],
     "service_api": {
       "classes": [
         "FoodService"

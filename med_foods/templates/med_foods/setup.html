@@ -1,0 +1,7 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Configurar a biblioteca de alimentos" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Alimentos" %}</p><h1>{% translate "Configurar a biblioteca de alimentos" %}</h1><p class="page-description">{% translate "Escolha os grupos que usam a biblioteca. A recepção não precisa dela." %}</p></div></div>
+<form method="post" class="card max-w-3xl">{% csrf_token %}
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Configurar a biblioteca" %}</button></div></form>
+{% endblock %}

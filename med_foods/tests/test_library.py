@@ -168,14 +168,14 @@ def test_global_tables_refuse_writes_outside_the_load_command(clinic):
     from django.db import DatabaseError, connection, transaction
     from django.utils import timezone
 
-    from skeleton.common.exceptions import SystemContextRequired
-
     from ..models import FoodSource
 
     row = FoodSource(code="taco", version="x", name="TACO", citation="c", loaded_at=timezone.now())
     with clinic.as_user(clinic.a.admin):
-        with pytest.raises(SystemContextRequired):
+        # The model refuses with the core's SystemContextRequired (not a public surface to import).
+        with pytest.raises(Exception) as refused:
             row.save()
+        assert type(refused.value).__name__ == "SystemContextRequired"
         with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO med_foods_foodsource (sysid, revision, created_at, updated_at, code, version, name,"

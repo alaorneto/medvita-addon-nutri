@@ -121,4 +121,14 @@ def register_tables() -> None:
 
 
 def register_contributions() -> None:
-    """The step of the clinic setup list (Medvita Core) and nothing else yet."""
+    """The step of the clinic setup list of the Medvita Core: the library set up and a table loaded."""
+    from applications.med_patients.service_api import SetupStep, register_setup_step
+
+    register_setup_step(SetupStep("med_foods.setup", _("Tabela de alimentos"), "med_foods:home", _setup_done, order=60))
+
+
+def _setup_done(*, actor) -> bool:
+    from .service_api import FoodService
+
+    service = FoodService()
+    return service.is_set_up(actor=actor) and service.has_current_table(actor=actor)

@@ -1,0 +1,7 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% if food %}{% translate "Editar alimento" %}{% else %}{% translate "Novo alimento" %}{% endif %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Alimentos da clínica" %}</p><h1>{% if food %}{% translate "Editar alimento" %}{% else %}{% translate "Novo alimento" %}{% endif %}</h1><p class="page-description">{% translate "No rótulo, digite os valores da porção: eles são convertidos para 100 g. Deixe em branco o que o rótulo não traz (fica como não analisado, nunca zero)." %}</p></div></div>
+<form method="post" class="card max-w-4xl">{% csrf_token %}{% if food %}<input type="hidden" name="revision" value="{{ food.revision }}">{% endif %}
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Salvar" %}</button></div></form>
+{% endblock %}

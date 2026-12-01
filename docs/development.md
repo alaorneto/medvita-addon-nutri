@@ -120,7 +120,7 @@ Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `
 | `lint` | `ruff check .` e `ruff format --check .` |
 | `test` | PostgreSQL 16 de serviço; instala o núcleo da tag `SKELETON_REF`; faz checkout do Medvita Core na tag `MEDVITA_CORE_REF` em `var/medvita-core`; lê `SKELETON_DEV_APPS` do `tools/devenv.py`; provisiona `ci_skeleton_test` e um banco por worker; `django check --fail-level WARNING`; `makemigrations --check`; `pytest -n 4`. Em Python 3.12 e 3.14 |
 | `performance` | Só os testes marcados `performance` (`pytest -m performance`), sozinhos na máquina. Sem nenhum teste marcado, termina com aviso |
-| `packages` | Para cada app de `NUTRI_APPS`: `package doctor`, `package build` com chave descartável e `package validate`. Sem app, termina com aviso |
+| `packages` | Para cada app de `NUTRI_APPS`: `package doctor`, `package build` com chave descartável, `package validate` e a recusa do mesmo pacote com um byte trocado. Sem app, termina com aviso. Só em Linux: o núcleo recusa construir e validar sem `O_NOFOLLOW` (Windows) |
 | `CI` | Agregador: falha se qualquer job falhar. É o check que o ruleset da `main` exige, ao lado de "Verificação do PR" |
 
 Cada app nova entra em `NUTRI_APPS` do `ci.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.

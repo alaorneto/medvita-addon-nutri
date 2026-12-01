@@ -206,3 +206,83 @@ def register_assessments() -> None:
             owner_app=APP_LABEL,
         )
     )
+
+
+def register_energy_and_pregnancy() -> None:
+    """The energy expenditure of an assessment and the follow-up of a pregnancy (#26, #27)."""
+    from skeleton.system.registry import TableSpec, register
+
+    from .models import EnergyAssessment, PregnancyFollowUp
+
+    register(
+        TableSpec(
+            model=EnergyAssessment,
+            description=_("Gasto energético de cada avaliação: fórmula da TMB e versão, e as quatro parcelas."),
+            label=_("Gastos energéticos"),
+            scope="organization",
+            read_fields=(
+                "assessment",
+                "bmr_formula",
+                "bmr_formula_version",
+                "bmr_kcal",
+                "activity_factor",
+                "activities",
+                "activities_kcal",
+                "clinical_adjustments",
+                "adjustments_kcal",
+                "tee_kcal",
+                "target_kcal",
+                "target_macros",
+                "checked",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "bmr_kcal",
+                "activity_factor",
+                "activities",
+                "activities_kcal",
+                "clinical_adjustments",
+                "adjustments_kcal",
+                "tee_kcal",
+                "target_kcal",
+                "target_macros",
+            ),
+            expose_api=False,
+            access_parent="assessment",
+        )
+    )
+    register(
+        TableSpec(
+            model=PregnancyFollowUp,
+            description=_("Acompanhamento da gestação no prontuário: datação, IMC pré-gestacional e gemelaridade."),
+            label=_("Acompanhamentos de gestação"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "lmp_date",
+                "ultrasound_date",
+                "ultrasound_weeks",
+                "pre_pregnancy_weight_kg",
+                "height_cm",
+                "pre_pregnancy_bmi",
+                "twins",
+                "status",
+                "ended_on",
+                "started_by",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "lmp_date",
+                "ultrasound_date",
+                "ultrasound_weeks",
+                "pre_pregnancy_weight_kg",
+                "height_cm",
+                "pre_pregnancy_bmi",
+                "twins",
+                "status",
+                "ended_on",
+            ),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )

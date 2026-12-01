@@ -37,6 +37,16 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `compute(*, actor, assessment_id, protocols=(), expected_revision)` | IMC, indicadores da OMS e os protocolos escolhidos |
 | `finalize(*, actor, assessment_id, expected_revision)` | Sela, publica o evento e grava o resumo no atendimento em rascunho do autor |
 | `supersede(*, actor, assessment_id, idempotency_key)` | Rascunho novo que corrige uma avaliação finalizada |
+| `energy_formulas(*, actor, assessment_id, pa_level="")` | Fórmulas de TMB aplicáveis, com o motivo das outras |
+| `set_energy(*, actor, assessment_id, bmr_formula, activity_factor, activities=(), clinical_adjustments=(), target_kcal=None, target_macros=(), pa_level="", expected_revision)` | Gasto energético do rascunho, com a fórmula, a versão e as quatro parcelas |
+
+### `PregnancyService`
+
+| Método | O que faz |
+|---|---|
+| `start(*, actor, chart_id, data, idempotency_key)` | Inicia o acompanhamento; calcula o IMC pré-gestacional; uma ativa por prontuário |
+| `active(*, actor, chart_id)` | A gestação ativa, com idade gestacional, trimestre e faixa do IOM |
+| `update(*, actor, pregnancy_id, data, expected_revision)`, `end(*, actor, pregnancy_id, ended_on, expected_revision)` | Corrige ou encerra, com CAS |
 
 ## DTOs
 
@@ -50,6 +60,7 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
 | `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
+| `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
 | `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
 
 ## Eventos publicados

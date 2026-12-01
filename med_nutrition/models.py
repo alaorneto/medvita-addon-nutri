@@ -163,6 +163,9 @@ class Assessment(SealableMixin, ClinicalRecord):
         "med_records.Encounter", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
     supersedes = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    pregnancy = models.ForeignKey(
+        "PregnancyFollowUp", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     # Photographs of the patient at the assessment: the sex and the age the formulas used.
     sex = models.CharField(max_length=10)
     age_days = models.PositiveIntegerField()
@@ -186,7 +189,14 @@ class Assessment(SealableMixin, ClinicalRecord):
         "bmi_formula_version",
         "note",
     )
-    immutable_fields = (*ClinicalRecord.immutable_fields, "code", "author_id", "encounter_id", "supersedes_id")
+    immutable_fields = (
+        *ClinicalRecord.immutable_fields,
+        "code",
+        "author_id",
+        "encounter_id",
+        "supersedes_id",
+        "pregnancy_id",
+    )
 
     class Meta(ClinicalRecord.Meta):
         constraints = ClinicalRecord.Meta.constraints + [
@@ -258,3 +268,68 @@ class GrowthAssessment(OrganizationRecord):
 
     class Meta(OrganizationRecord.Meta):
         ordering = ("indicator",)
+
+
+class PregnancyFollowUp(ClinicalRecord):
+    """The follow-up of a pregnancy in a chart (RF-33, RN-04): dating, pre-pregnancy BMI and twins; one active per chart."""
+
+    class Status(models.TextChoices):
+        ACTIVE = "active", gettext_lazy("Em acompanhamento")
+        ENDED = "ended", gettext_lazy("Encerrada")
+
+    lmp_date = models.DateField(null=True, blank=True)
+    ultrasound_date = models.DateField(null=True, blank=True)
+    ultrasound_weeks = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)
+    pre_pregnancy_weight_kg = models.DecimalField(max_digits=5, decimal_places=1)
+    height_cm = models.DecimalField(max_digits=5, decimal_places=1)
+    pre_pregnancy_bmi = models.DecimalField(max_digits=4, decimal_places=1)
+    twins = models.BooleanField(default=False)
+    status = models.CharField(max_length=6, choices=Status.choices, default=Status.ACTIVE)
+    ended_on = models.DateField(null=True, blank=True)
+    started_by = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    immutable_fields = (*ClinicalRecord.immutable_fields, "started_by_id")
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(
+                fields=("chart",),
+                condition=Q(status="active", deleted_at__isnull=True),
+                name="med_nutrition_one_active_pregnancy",
+                violation_error_code="unique",
+            ),
+            models.CheckConstraint(
+                condition=Q(lmp_date__isnull=False) | Q(ultrasound_date__isnull=False, ultrasound_weeks__isnull=False),
+                name="med_nutrition_pregnancy_dated",
+            ),
+        ]
+        ordering = ("-created_at", "sysid")
+
+
+class EnergyAssessment(OrganizationRecord):
+    """The energy expenditure of an assessment (RN-02, RN-03): the BMR formula and version and the four parts."""
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, related_name="+")
+    bmr_formula = models.CharField(max_length=40)
+    bmr_formula_version = models.PositiveSmallIntegerField()
+    bmr_kcal = models.PositiveIntegerField()
+    activity_factor = models.DecimalField(max_digits=4, decimal_places=3)
+    activities = models.JSONField(default=list, blank=True)
+    activities_kcal = models.IntegerField()
+    clinical_adjustments = models.JSONField(default=list, blank=True)
+    adjustments_kcal = models.IntegerField()
+    tee_kcal = models.PositiveIntegerField()
+    target_kcal = models.PositiveIntegerField(null=True, blank=True)
+    target_macros = models.JSONField(default=dict, blank=True)
+    checked = models.BooleanField(default=False)
+    seal_parent = "assessment"
+    immutable_fields = ("assessment_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.UniqueConstraint(
+                fields=("assessment",),
+                condition=Q(deleted_at__isnull=True),
+                name="med_nutrition_one_energy_per_assessment",
+                violation_error_code="unique",
+            ),
+        ]

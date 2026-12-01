@@ -1,0 +1,23 @@
+code;label;met;edition
+sleeping;Dormir;0.95;2011
+sitting_quiet;Sentado em repouso, vendo TV;1.3;2011
+office_work;Trabalho de escritório sentado;1.5;2011
+household_light;Tarefas domésticas leves;2.5;2011
+walking_slow;Caminhada lenta (3,2 km/h);2.8;2011
+walking_moderate;Caminhada moderada (4,8 km/h);3.5;2011
+walking_brisk;Caminhada rápida (5,6 km/h);4.3;2011
+cycling_leisure;Bicicleta de passeio (menos de 16 km/h);4.0;2011
+cycling_moderate;Bicicleta moderada (19 a 22 km/h);8.0;2011
+stationary_bike_moderate;Bicicleta ergométrica moderada;6.8;2011
+running_8kmh;Corrida a 8 km/h;8.3;2011
+running_10kmh;Corrida a 10 km/h;9.8;2011
+swimming_moderate;Natação, esforço moderado;5.8;2011
+weight_training;Musculação, esforço moderado;3.5;2011
+weight_training_vigorous;Musculação, esforço vigoroso;6.0;2011
+aerobics;Ginástica aeróbica;7.3;2011
+yoga;Ioga (Hatha);2.5;2011
+pilates;Pilates;3.0;2011
+dancing;Dança (aeróbica, moderada);5.0;2011
+soccer_casual;Futebol recreativo;7.0;2011
+tennis;Tênis;7.3;2011
+climbing_stairs;Subir escadas;4.0;2011

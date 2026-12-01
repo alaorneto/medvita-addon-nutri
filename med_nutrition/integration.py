@@ -102,7 +102,11 @@ def register() -> None:
         register_setup_step,
         register_timeline_provider,
     )
+    from applications.med_records.service_api import register_pregnancy_status_provider
 
+    from .service_api import pregnancy_status
+
+    register_pregnancy_status_provider("med_nutrition.pregnancy", pregnancy_status)
     register_timeline_provider("med_nutrition.timeline", timeline)
     register_patient_data_provider("med_nutrition.data", data_report)
     register_retention_guard("med_nutrition.retention", retention_guard)

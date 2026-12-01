@@ -11,7 +11,8 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 | `med_foods` | `FoodService` (busca, vetores de nutrientes, medidas, fontes, alimentos próprios, configuração) e a soma pura `compute.sum_items` ([referência](../med_foods/docs/service-api.md)) | entregue (epic #8) |
 | `med_nutrition` | `NutritionService` (espaço, perfil nutricional, escopo do conselho, seleção do nutricionista, modelos de atendimento; [referência](../med_nutrition/docs/service-api.md)) | entregue (epic #13) |
 | `med_nutrition` | `AssessmentService` (avaliação antropométrica, composição corporal, curvas da OMS) | entregue (epic #19) |
-| `med_nutrition` | `PregnancyService`, `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #25 a #39) |
+| `med_nutrition` | `PregnancyService` e o gasto energético no `AssessmentService` | entregue (epic #25) |
+| `med_nutrition` | `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #28 a #39) |
 
 ## Eventos de domínio
 
@@ -33,7 +34,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 
 | Encaixe (dono) | Contribuição | O que mostra | Situação |
 |---|---|---|---|
-| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com a classe (entregue, epic #19); gestação e plano vigente (planejado, epics #25 e #32) | parcial |
+| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com a classe (epic #19) e "Gestante · N semanas" (epic #25); plano vigente (planejado, epic #32) | parcial |
 | `med_records.clinical_highlights` (Core) | `med_nutrition.clinical` | Padrão alimentar e restrições do perfil (entregue, epic #13); gestação e meta energética (planejado, epics #25 e #32) | parcial |
 | `med_patients.notices` (Core) | `med_nutrition.notices` | "Plano alimentar vence em N dias"; "Avaliação há mais de 90 dias" | planejado (epics #19 e #32) |
 | `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Últimas cinco avaliações (entregue, epic #19); plano vigente (planejado, epic #32) | parcial |
@@ -56,6 +57,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `register_retention_guard` (`med_patients`) | `med_nutrition.retention` | Veta anonimizar paciente com registro do Nutri nos últimos 20 anos | entregue (epic #13) |
 | `register_setup_step` (`med_patients`) | `med_foods.setup`, `med_nutrition.setup` | Passos "Tabela de alimentos" (epic #8) e "Nutrição clínica" (epic #13) | entregue |
 | `register_consent_purpose` (`med_patients`) | `med_nutrition.patient_app` | Finalidade do envio do plano ao paciente (registrada no epic #13, usada na fase 2, epic #48) | entregue |
+| `register_pregnancy_status_provider` (`med_records`) | `med_nutrition.pregnancy` | O trimestre da gestação ativa, fotografado nos resultados de exame | entregue (epic #25) |
 | Escopo de exames por conselho (`med_records`) | `med_nutrition.council` | O que o nutricionista pode pedir, pela seleção da organização | planejado (epic #39) |
 
 ## Perfis de acesso

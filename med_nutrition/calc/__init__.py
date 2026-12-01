@@ -3,4 +3,4 @@
 Importing the package registers every formula; nothing here touches the database, the clock or the network.
 """
 
-from . import anthropometry, body_composition, growth, registry  # noqa: F401
+from . import anthropometry, body_composition, energy, growth, pregnancy, registry  # noqa: F401

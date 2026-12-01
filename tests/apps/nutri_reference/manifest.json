@@ -1,0 +1,57 @@
+{
+  "app_config": "applications.nutri_reference.apps.NutriReferenceConfig",
+  "app_id": "io.medvita.nutri_reference",
+  "app_label": "nutri_reference",
+  "compatibility": {
+    "django": ">=6.1,<6.2",
+    "python": ">=3.12,<3.15",
+    "skeleton": ">=0.15.0,<0.16.0"
+  },
+  "conflicts": {},
+  "dependencies": {
+    "io.medvita.patients": ">=0.4.0,<0.5.0",
+    "io.medvita.records": ">=0.4.0,<0.5.0",
+    "io.medvita.scheduling": ">=0.4.0,<0.5.0"
+  },
+  "description": "App de referência dos testes do Medvita Nutri: usa o Medvita Core só pelo service_api. Nunca é publicada.",
+  "files": [],
+  "kind": "app",
+  "lifecycle": {
+    "backup": true,
+    "data_retention": "retain",
+    "maintenance": true
+  },
+  "manifest_version": 2,
+  "migrations": {
+    "from_versions": ">=0.0.0",
+    "labels": [
+      "nutri_reference"
+    ],
+    "leaves": []
+  },
+  "name": "Referência do Nutri",
+  "package_name": "nutri_reference",
+  "publisher": "katua-tech",
+  "python_dependencies": [],
+  "runtime": {
+    "administration": {
+      "configuration_sections": [],
+      "screens": [],
+      "sections": []
+    },
+    "api_urls": "applications.nutri_reference.api_urls",
+    "configuration_fields": [],
+    "default_enabled": false,
+    "documentation_root": "docs",
+    "model_ui": [],
+    "navigation": [],
+    "service_api": {
+      "classes": [
+        "ReferenceService"
+      ],
+      "module": "applications.nutri_reference.service_api"
+    },
+    "urls": "applications.nutri_reference.urls"
+  },
+  "version": "0.0.0"
+}

@@ -8,6 +8,7 @@ testpaths = [
     "med_nutrition/tests",
     "tests/apps/nutri_reference/tests",
     "tests/test_*.py",
+    "tests/unit",
 ]
 # The reference app is collected by its own test path, under the name Django loads it with.
 norecursedirs = ["tests/apps", ".*", "node_modules", "*.egg", "venv", ".venv", "var"]

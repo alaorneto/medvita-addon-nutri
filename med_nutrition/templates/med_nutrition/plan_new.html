@@ -1,0 +1,7 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Novo plano alimentar" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><h1>{% translate "Novo plano alimentar" %}</h1><p class="page-description">{% translate "Escolha o tipo, a tabela de alimentos e as metas. Um modelo traz as refeições e os alimentos, sem nada de outro paciente." %}</p></div></div>
+<form method="post" class="card max-w-3xl mb-6">{% csrf_token %}{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+{% if templates %}<fieldset class="form-section"><legend>{% translate "Começar de um modelo" %}</legend><div class="form-stack"><label class="radio"><input type="radio" name="template_id" value="" checked> <span>{% translate "Sem modelo" %}</span></label>{% for item in templates %}<label class="radio"><input type="radio" name="template_id" value="{{ item.sysid }}"> <span>{{ item.name }} <span class="text-body-subtle">· {{ item.meal_count }} {% translate "refeições" %}{% if item.personal %} · {% translate "pessoal" %}{% endif %}</span></span></label>{% endfor %}</div></fieldset>{% endif %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Começar" %}</button></div></form>
+{% endblock %}

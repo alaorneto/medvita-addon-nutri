@@ -17,7 +17,7 @@ REFDATA = Path(dri.DRI_FILE).parent
 def test_the_files_read_in_memory_match_their_sha256():
     lines = (REFDATA / "SHA256SUMS").read_text(encoding="utf-8").splitlines()
     sums = dict(line.split(";") for line in lines if line)
-    assert set(sums) == {"mets_v1.csv", "dri_v1.csv"}
+    assert set(sums) == {"mets_v1.csv", "dri_v1.csv", "allergen_synonyms_v1.csv"}
     for name, digest in sums.items():
         assert hashlib.sha256((REFDATA / name).read_bytes()).hexdigest() == digest, f"{name} changed without a version"
 

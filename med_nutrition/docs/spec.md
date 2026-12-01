@@ -1,6 +1,6 @@
 # Especificação: Nutrição clínica (`med_nutrition`)
 
-`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19), o gasto energético e a gestação (epic #25) e o inquérito alimentar com a DRI (epic #28).
+`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19), o gasto energético e a gestação (epic #25) o inquérito alimentar com a DRI (epic #28) e o plano alimentar (epic #32).
 
 ## Contract
 
@@ -59,6 +59,26 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 - **DRI (RF-08, `calc/dri.py`, `refdata/dri_v1.csv`).** Referência pelo sexo, pela idade e pela fase fotografados no início (gestação ativa no prontuário, ou "lactante" marcado pelo profissional). Abaixo da EAR: "provável inadequação"; entre a EAR e a RDA: "atenção"; acima do UL: "acima do limite"; sódio acima da CDRR: "acima do recomendado para reduzir risco"; só com AI, a comparação diz se atingiu, sem diagnóstico. Nutriente desconhecido ou incompleto nunca aparece como déficit (só um total incompleto que já passa do UL aparece acima dele). Faixa sem referência (grávida abaixo de 14 anos, adulto sem sexo registrado) diz "sem referência". Os valores vêm da literatura secundária (`CHECKED = False`), com a conferência no gate G1.
 
 **Telas**: aba Nutrição com os inquéritos e "Novo inquérito"; `survey_new` (tipo, dia relatado, lactante), `survey_edit` (busca de alimento por POST, escolha, medida caseira e quantidade, refeição e frequência; retirar item; totais), `survey_finalize` (confirmação com observação) e `survey` (alimentos, totais e a comparação com a DRI). Tudo funciona sem JavaScript; o termo de busca nunca vai para a URL; as páginas respondem `no-store` e a leitura vai para a trilha do prontuário.
+
+### Plano alimentar (epic #32)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `MealPlan` | derivada (`workspace`), clínica, selável | `code` (sequência `med_nutrition.plan`, `P00000001`), `title`, `kind` (`calculated`, `free`), `food_source_code` e `_version`, `target_kcal`, `target_macros`, `energy_assessment`, `starts_on`, `ends_on`, `author`, `status` (`draft`, `final`, `published`, `archived`), `supersedes`, `template`, `internal_note`, `patient_guidance`, `origin`, `approved_by`, `sex`, `age_months`, `life_stage`, `acknowledged_alerts`, `document` | `status` e `document` ficam fora do selo: o plano final é arquivado e emitido sem mudar o conteúdo |
+| `Meal` | derivada (`plan`), `seal_parent` | `label`, `time`, `position`, `free_text` | Plano livre: só o texto |
+| `MealItem` | derivada (`meal`, 3 saltos), `seal_parent` `plan` | fotografia do alimento (como o item do inquérito), `group_code`, `position`, `note`, `source_mismatch` | A tabela de 3 saltos (espaço → plano → refeição → item) |
+| `MealItemSubstitute` | derivada (`plan`), `seal_parent` | `item`, fotografia, `basis` (`group`, `kcal`) | Deriva do plano: o núcleo aceita até 3 saltos e o item já é o terceiro |
+| `PlanTemplate` | derivada (`workspace`) | `name`, `tags`, `author` (preenchido = pessoal), `kind`, `content`, `food_source_code` e `_version`, `is_active` | Sem dado de paciente |
+
+- **CAS do documento.** Toda mudança do plano ou de um filho (refeição, item, substituto) usa a revisão do plano: duas edições com a mesma revisão, uma vence. A finalização sela o plano com refeições, itens e substitutos no selo; o SQL direto é recusado nas três tabelas e no modelo.
+- **Tabela do plano (RN-05).** O plano guarda a tabela escolhida (`taco`, `pof` ou qualquer); um item de outra tabela é recusado (os alimentos da clínica valem sempre). Trocar a tabela mostra antes o relatório (itens com equivalente pelo nome normalizado, sem equivalente, inalterados) e só grava com a confirmação: os com equivalente recebem a fotografia nova com as mesmas gramas, os sem equivalente ficam marcados.
+- **Totais (RF-16, RNF-12).** `calc/meals.py::plan_totals` soma por refeição e no dia a partir do retrato em memória, com % das metas, a divisão da energia entre proteína, carboidrato e lipídio (Atwater) e a DRI do perfil fotografado. Incluir um alimento lê só o vetor daquele alimento; o orçamento de 300 ms (mediana de 20) é o teste `tests/test_performance_budget.py`.
+- **Substituições (RF-18, `calc/substitutions.py`).** Por grupo: mesmo grupo, energia dentro de ±10 % depois de arredondar à medida caseira (meias unidades) ou a 5 g; por calorias: entre os alimentos buscados, com a diferença em kcal.
+- **Alertas (RF-23, `calc/meals.py::alerts`, `refdata/allergen_synonyms_v1.csv`).** As alergias ativas do prontuário (pelo `RecordsService`) e as restrições `lactose` e `gluten` do perfil casam por termos normalizados com o nome do alimento. Alergia grave ou de gravidade não informada é grave: finalizar exige "ciente", e os alertas reconhecidos ficam no plano. O alerta não leva nome do paciente e não vai a log.
+- **Documento (RF-37).** `PlanService.issue_document` cria e emite pelo Core um documento do tipo `med_nutrition.meal_plan` com o texto canônico de `plans.meal_plan_text` (o mesmo plano final dá o mesmo texto, byte a byte; nunca a nota interna). O documento é selado pelo Core e verificável por `verify_document`; o painel `med_nutrition.source` do documento leva ao plano com as tabelas.
+- **Modelos (RF-20).** Um modelo nasce de um plano (refeições, horários, alimentos, medidas, quantidades e observações; nada do paciente) e vira rascunho novo com os alimentos fotografados de novo. O pessoal só o autor vê.
+
+**Telas**: aba Nutrição com os planos e "Novo plano"; `plan_new` (tipo, tabela, metas digitadas ou do gasto energético da última avaliação finalizada, vigência, modelo), `plan_edit` (refeições com nome e horário, duplicar, retirar; por refeição a busca por POST, escolher e incluir com medida; quantidades na tabela com "Recalcular"; subir, descer, mover para outra refeição; título, vigência, orientações e nota interna; metas; alertas no topo e no item; totais), `plan_substitutes`, `plan_source` (relatório e confirmação), `plan_finalize` (alertas e "ciente"), `plan` (leitura, plano novo a partir deste, arquivar, emitir no prontuário, salvar como modelo) e a impressão (`?print=1`, com o timbre do consultório do Core e o nome e o conselho do autor), `templates` e `template_edit`. Com `static/med_nutrition/med_nutrition.js` (opcional): os totais trocam ao vivo (o mesmo POST com `X-Requested-With` responde só o fragmento, trocado por `DOMParser`) e há atalhos, cada um com o botão equivalente: `/` busca, `Enter` envia a busca, `Ctrl+↑/↓` move o item, `Ctrl+D` duplica a refeição.
 
 ### Acesso em conjunção
 
@@ -122,6 +142,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `assessment_new`, `assessment_edit`, `assessment_finalize`, `assessment`, `assessment_supersede`, `assessment_energy`, `evolution_chart`, `growth_chart` | Avaliação, gasto energético e gráficos (epics #19 e #25) |
 | `pregnancy` | Acompanhamento da gestação (epic #25) |
 | `survey_new`, `survey_edit`, `survey_finalize`, `survey` | Inquérito alimentar com a DRI (epic #28) |
+| `plan_new`, `plan_edit`, `plan_substitutes`, `plan_source`, `plan_finalize`, `plan`, `plan_command`, `templates`, `template_edit` | Plano alimentar, modelos e emissão (epic #32) |
 
 ## Acceptance
 

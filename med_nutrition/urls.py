@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from . import assessment_views, energy_views, survey_views, views
+from . import assessment_views, energy_views, plan_views, survey_views, views
 
 app_name = "med_nutrition"
 urlpatterns = [
@@ -25,6 +25,19 @@ urlpatterns = [
     path("charts/<uuid:chart_id>/pregnancy/", energy_views.pregnancy, name="pregnancy"),
     path("charts/<uuid:chart_id>/surveys/new/", survey_views.survey_new, name="survey_new"),
     path("surveys/<uuid:survey_id>/", survey_views.survey_view, name="survey"),
+    path("charts/<uuid:chart_id>/plans/new/", plan_views.plan_new, name="plan_new"),
+    path("plans/<uuid:plan_id>/", plan_views.plan_view, name="plan"),
+    path("plans/<uuid:plan_id>/edit/", plan_views.plan_edit, name="plan_edit"),
+    path("plans/<uuid:plan_id>/finalize/", plan_views.plan_finalize, name="plan_finalize"),
+    path("plans/<uuid:plan_id>/source/", plan_views.plan_source, name="plan_source"),
+    path("plans/<uuid:plan_id>/command/", plan_views.plan_command, name="plan_command"),
+    path(
+        "plans/<uuid:plan_id>/items/<uuid:item_id>/substitutes/",
+        plan_views.plan_substitutes,
+        name="plan_substitutes",
+    ),
+    path("plan-templates/", plan_views.templates_list, name="templates"),
+    path("plan-templates/<uuid:template_id>/", plan_views.template_edit, name="template_edit"),
     path("surveys/<uuid:survey_id>/edit/", survey_views.survey_edit, name="survey_edit"),
     path("surveys/<uuid:survey_id>/finalize/", survey_views.survey_finalize, name="survey_finalize"),
     path("assessments/<uuid:assessment_id>/energy/", energy_views.assessment_energy, name="assessment_energy"),

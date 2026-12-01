@@ -79,6 +79,42 @@ def appointment_subject(both, organization):
     return {"appointment_id": arrived_appointment(both.clinic, side, patient.sysid).sysid}
 
 
+def document_subject(both, organization):
+    """A finalized plan issued as a document of the chart by the side's nutritionist."""
+    from decimal import Decimal
+
+    from applications.med_foods.service_api import CustomFoodInput, FoodService
+
+    from ..service_api import PlanItemInput, PlanService
+
+    side = both.clinic.side(organization)
+    _patient, chart = _chart(both, organization)
+    with both.clinic.as_user(side.admin, organization) as admin:
+        if not FoodService().is_set_up(actor=admin):
+            FoodService().setup(
+                actor=admin, member_group_ids=(side.groups["professionals"],), idempotency_key="library"
+            )
+    plans = PlanService()
+    with both.clinic.as_user(side.nutritionist, organization) as actor:
+        food = FoodService().create_custom_food(
+            actor=actor, data=CustomFoodInput(name="Arroz", nutrients=(("energy_kcal", Decimal("128")),))
+        )
+        plan = plans.draft(actor=actor, chart_id=chart.sysid, idempotency_key=uuid4().hex)
+        plan = plans.add_meal(
+            actor=actor, plan_id=plan.header.sysid, label="Almoço", expected_revision=plan.header.revision
+        )
+        plan = plans.add_item(
+            actor=actor,
+            plan_id=plan.header.sysid,
+            meal_id=plan.meals[0].sysid,
+            data=PlanItemInput(food.ref, Decimal("100")),
+            expected_revision=plan.header.revision,
+        )
+        plan = plans.finalize(actor=actor, plan_id=plan.header.sysid, expected_revision=plan.header.revision)
+        plan = plans.issue_document(actor=actor, plan_id=plan.header.sysid)
+    return {"document_id": plan.document_id}
+
+
 CONTRACTS = {
     "med_nutrition.nutrition_tab": patient_subject,
     "med_nutrition.clinical": chart_subject,
@@ -87,6 +123,7 @@ CONTRACTS = {
     "med_nutrition.assess_draft": draft_subject,
     "med_nutrition.status": finalized_subject,
     "med_nutrition.latest_panel": finalized_subject,
+    "med_nutrition.source": document_subject,
 }
 
 

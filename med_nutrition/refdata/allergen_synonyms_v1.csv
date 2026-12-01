@@ -1,0 +1,108 @@
+group;label;term
+milk;Leite;leite
+milk;Leite;aplv
+milk;Leite;proteína do leite
+milk;Leite;lactose
+milk;Leite;queijo
+milk;Leite;iogurte
+milk;Leite;manteiga
+milk;Leite;requeijão
+milk;Leite;creme de leite
+milk;Leite;nata
+milk;Leite;coalhada
+milk;Leite;soro de leite
+milk;Leite;whey
+milk;Leite;caseína
+milk;Leite;ricota
+milk;Leite;muçarela
+milk;Leite;mussarela
+milk;Leite;parmesão
+milk;Leite;doce de leite
+milk;Leite;leite condensado
+milk;Leite;bechamel
+egg;Ovo;ovo
+egg;Ovo;ovos
+egg;Ovo;gema
+egg;Ovo;clara
+egg;Ovo;maionese
+egg;Ovo;omelete
+egg;Ovo;suspiro
+wheat;Trigo;trigo
+wheat;Trigo;farinha de trigo
+wheat;Trigo;pão
+wheat;Trigo;macarrão
+wheat;Trigo;biscoito
+wheat;Trigo;bolacha
+wheat;Trigo;bolo
+wheat;Trigo;torrada
+wheat;Trigo;semolina
+wheat;Trigo;farinha de rosca
+wheat;Trigo;pizza
+wheat;Trigo;lasanha
+wheat;Trigo;empanado
+wheat;Trigo;panqueca
+gluten;Glúten;glúten
+gluten;Glúten;doença celíaca
+gluten;Glúten;celíaca
+gluten;Glúten;trigo
+gluten;Glúten;cevada
+gluten;Glúten;centeio
+gluten;Glúten;malte
+gluten;Glúten;aveia
+gluten;Glúten;pão
+gluten;Glúten;macarrão
+gluten;Glúten;biscoito
+gluten;Glúten;bolacha
+gluten;Glúten;bolo
+gluten;Glúten;torrada
+gluten;Glúten;semolina
+gluten;Glúten;farinha de rosca
+gluten;Glúten;pizza
+gluten;Glúten;lasanha
+gluten;Glúten;cerveja
+soy;Soja;soja
+soy;Soja;tofu
+soy;Soja;shoyu
+soy;Soja;molho de soja
+soy;Soja;edamame
+soy;Soja;missô
+soy;Soja;proteína texturizada
+peanut;Amendoim;amendoim
+peanut;Amendoim;paçoca
+peanut;Amendoim;pé de moleque
+tree_nuts;Castanhas;castanha
+tree_nuts;Castanhas;castanhas
+tree_nuts;Castanhas;oleaginosas
+tree_nuts;Castanhas;noz
+tree_nuts;Castanhas;nozes
+tree_nuts;Castanhas;amêndoa
+tree_nuts;Castanhas;amêndoas
+tree_nuts;Castanhas;avelã
+tree_nuts;Castanhas;pistache
+tree_nuts;Castanhas;macadâmia
+tree_nuts;Castanhas;pecã
+fish;Peixe;peixe
+fish;Peixe;peixes
+fish;Peixe;atum
+fish;Peixe;sardinha
+fish;Peixe;salmão
+fish;Peixe;tilápia
+fish;Peixe;bacalhau
+fish;Peixe;merluza
+fish;Peixe;pescada
+fish;Peixe;truta
+fish;Peixe;anchova
+fish;Peixe;cação
+fish;Peixe;robalo
+fish;Peixe;linguado
+crustaceans;Crustáceos;crustáceo
+crustaceans;Crustáceos;crustáceos
+crustaceans;Crustáceos;frutos do mar
+crustaceans;Crustáceos;camarão
+crustaceans;Crustáceos;caranguejo
+crustaceans;Crustáceos;lagosta
+crustaceans;Crustáceos;lagostim
+crustaceans;Crustáceos;siri
+sesame;Gergelim;gergelim
+sesame;Gergelim;tahine
+sesame;Gergelim;tahini

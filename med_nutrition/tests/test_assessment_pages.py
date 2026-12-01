@@ -84,4 +84,7 @@ def test_templates_use_only_core_components():
         text = path.read_text(encoding="utf-8")
         assert "style=" not in text, path
         assert not re.search(r"\son[a-z]+=", text), path
-        assert "<script" not in text and "|safe" not in text, path
+        assert "|safe" not in text, path
+        # Only the app's own static file, deferred: never an inline script.
+        for tag in re.findall(r"<script[^>]*>", text):
+            assert re.fullmatch(r"<script src=\"\{% static '[a-z_/]+\.js' %\}\" defer>", tag), (path, tag)

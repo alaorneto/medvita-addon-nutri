@@ -1,0 +1,6 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Modelo de plano alimentar" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:templates' organization_id %}">{% translate "Modelos de plano alimentar" %}</a></p><h1>{{ template.name }}</h1><p class="page-description">{% if template.personal %}{% translate "Modelo pessoal" %}{% else %}{% translate "Modelo da clínica" %}{% endif %} · {{ template.meal_count }} {% translate "refeições" %} · {{ template.item_count }} {% translate "alimentos" %}</p></div></div>
+<form method="post" class="card max-w-3xl">{% csrf_token %}<input type="hidden" name="revision" value="{{ template.revision }}">{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:templates' organization_id %}">{% translate "Voltar" %}</a><button type="submit" class="btn btn-primary">{% translate "Salvar" %}</button></div></form>
+{% endblock %}

@@ -1,0 +1,2 @@
+{% load i18n %}<p>{% translate "Este documento foi emitido a partir do plano alimentar" %} <span translate="no">{{ plan.code }}</span>.</p>
+<p class="mt-2"><a href="{% url 'med_nutrition:plan' organization_id plan.sysid %}">{% translate "Ver plano com tabelas" %}</a></p>

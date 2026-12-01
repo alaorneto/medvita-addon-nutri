@@ -113,13 +113,19 @@ def nutrients() -> tuple[str, ...]:
     return tuple(dict.fromkeys(row.nutrient for row in table()))
 
 
+@lru_cache(maxsize=1)
+def _index() -> dict[tuple[str, str], tuple[DriRow, ...]]:
+    found: dict[tuple[str, str], list[DriRow]] = {}
+    for row in table():
+        found.setdefault((row.nutrient, row.stage), []).append(row)
+    return {key: tuple(rows) for key, rows in found.items()}
+
+
 def reference(nutrient: str, *, sex: str, age_months: int, stage: str = "") -> DriRow | None:
     """The reference of the profile; ``None`` when the age, the sex or the stage has none (never a guess)."""
     if stage not in STAGES:
         raise ValueError(f"stage: {stage}")
-    for row in table():
-        if row.nutrient != nutrient or row.stage != stage:
-            continue
+    for row in _index().get((nutrient, stage), ()):
         if row.sex not in ("any", sex):
             continue
         if row.age_from_months <= age_months < row.age_to_months:

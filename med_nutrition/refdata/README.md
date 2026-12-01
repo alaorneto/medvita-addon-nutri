@@ -32,6 +32,12 @@ As Ingestões Dietéticas de Referência (DRI) usadas na comparação do inquér
 
 **O que fica de fora de propósito.** O UL do magnésio, da niacina, do folato e da vitamina E vale só para suplementos ou formas sintéticas, e o da vitamina A só para a vitamina A pré-formada (o vetor é RAE, com carotenoides): comparar a ingestão de alimentos com eles seria errado, por isso a coluna fica vazia. Grávida ou lactante abaixo de 14 anos não tem referência (a comparação diz "sem referência", nunca adivinha). Uma correção é uma versão nova do arquivo (`dri_v2.csv`), nunca a edição desta.
 
+## `allergen_synonyms_v1.csv`
+
+Termos que ligam uma alergia do prontuário (pela substância) ou uma restrição do perfil (`lactose` → leite, `gluten` → glúten) ao nome de um alimento (`calc/meals.py`): grupo, rótulo e termo, comparados sem acento, sem pontuação e por palavra inteira. Grupos: leite, ovo, trigo, glúten, soja, amendoim, castanhas, peixe, crustáceos e gergelim.
+
+**Origem.** Composição própria a partir dos alérgenos de declaração obrigatória da RDC 26/2015 da Anvisa e dos nomes de alimentos das tabelas carregadas. O alerta ajuda, não garante: um alimento cujo nome não cita o alérgeno não gera alerta. **Revisão** de um nutricionista no gate G1; uma correção é uma versão nova do arquivo.
+
 ## Integridade
 
-`SHA256SUMS` guarda o SHA-256 dos arquivos lidos em memória (`mets_v1.csv`, `dri_v1.csv`); um teste confere. Mudar um deles sem versão nova reprova a suíte.
+`SHA256SUMS` guarda o SHA-256 dos arquivos lidos em memória (`mets_v1.csv`, `dri_v1.csv`, `allergen_synonyms_v1.csv`); um teste confere. Mudar um deles sem versão nova reprova a suíte.

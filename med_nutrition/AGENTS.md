@@ -9,7 +9,7 @@ Nutrição clínica: perfil nutricional, avaliação, gasto energético, inquér
 ## Tabelas
 
 - Contêiner `NutritionWorkspace` (um por organização). Toda outra tabela deriva dele.
-- Clínicas (base abstrata `ClinicalRecord`): `workspace`, `chart`, `archive`, `patient` imutáveis; o conteúdo em `sensitive_fields`. Hoje: `NutritionProfile` (um vivo por prontuário), `Assessment` e `DietarySurvey` (selados ao finalizar, com as filhas por `seal_parent`) e `PregnancyFollowUp` (uma ativa por prontuário).
+- Clínicas (base abstrata `ClinicalRecord`): `workspace`, `chart`, `archive`, `patient` imutáveis; o conteúdo em `sensitive_fields`. Hoje: `NutritionProfile` (um vivo por prontuário), `Assessment`, `DietarySurvey` e `MealPlan` (selados ao finalizar, com as filhas por `seal_parent`; no plano, a revisão dele é o CAS de toda mudança dos filhos) e `PregnancyFollowUp` (uma ativa por prontuário).
 - Global `ScopeCatalogItem` (lista do pacote, só por `load_scope_catalog`) e derivada `NutritionistScopeSelection` (o que a organização liberou; `decided_by_council_label` em `personal_fields`).
 
 ## Invariantes

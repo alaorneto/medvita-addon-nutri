@@ -153,6 +153,16 @@ require_analysis = false
 path = "med_foods/manifest.json"
 search = '"version": "{current}"'
 
+[[versioning.files]]
+path = "med_nutrition/manifest.json"
+search = '"version": "{current}"'
+
+# med_nutrition depends on med_foods of the same train: the range follows the minor of the release.
+[[versioning.files]]
+path = "med_nutrition/manifest.json"
+regex = '"io\.medvita\.foods": ">=\d+\.\d+\.\d+,<\d+\.\d+\.\d+"'
+replace = '"io.medvita.foods": ">={new_major}.{new_minor}.0,<{new_next_minor}"'
+
 # Contratos que outras apps consomem. Remover um arquivo pede major (minor em 0.x).
 [[versioning.public_surfaces]]
 name = "API de serviços das apps"

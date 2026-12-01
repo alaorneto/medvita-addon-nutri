@@ -1,0 +1,15 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Nutrição" %} · {{ patient_header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+{% include "med_patients/_patient_header.html" with header_description=archive.name %}
+{% if charts|length > 1 %}<nav class="link-tabs" aria-label="{% translate "Arquivo clínico" %}">{% for row in charts %}<a href="?archive={{ row.chart.archive_id }}"{% if row.chart.sysid == chart.sysid %} aria-current="page"{% endif %}>{{ row.archive.name|default:_("Arquivo clínico") }}</a>{% endfor %}</nav>{% endif %}
+{% if not chart %}{% include "skeleton/web/components/empty-state.html" with message=_("Este paciente ainda não tem prontuário num arquivo que você lê.") hint=_("Abra o prontuário na aba Prontuário para registrar a nutrição.") %}
+{% else %}
+<h2 class="section-heading" id="profile-heading">{% translate "Perfil nutricional" %}</h2>
+{% if profile %}<dl class="value-grid mb-4" aria-labelledby="profile-heading"><div><dt>{% translate "Padrão alimentar" %}</dt><dd>{{ pattern_label }}</dd></div><div><dt>{% translate "Restrições" %}</dt><dd>{% for label in restriction_labels %}{{ label }}{% if not forloop.last %}, {% endif %}{% empty %}—{% endfor %}</dd></div><div><dt>{% translate "Intolerâncias" %}</dt><dd class="whitespace-pre-line">{{ profile.intolerances|default:"—" }}</dd></div><div><dt>{% translate "Preferências e aversões" %}</dt><dd class="whitespace-pre-line">{{ profile.preferences|default:"—" }}</dd></div><div><dt>{% translate "Objetivo" %}</dt><dd class="whitespace-pre-line">{{ profile.goal|default:"—" }}</dd></div><div><dt>{% translate "Atualizado em" %}</dt><dd>{{ profile.last_entry_at|moment }}</dd></div></dl>
+{% else %}<p class="helptext mb-4">{% translate "Nenhum perfil nutricional neste prontuário ainda." %}</p>{% endif %}
+{% if profile_form %}<form method="post" action="{% url 'med_nutrition:profile_save' organization_id patient_header.sysid chart.sysid %}" class="card max-w-3xl mb-6">{% csrf_token %}<input type="hidden" name="archive" value="{{ chart.archive_id }}">{% if profile %}<input type="hidden" name="revision" value="{{ profile.revision }}">{% endif %}
+<h3 class="section-heading">{% if profile %}{% translate "Alterar o perfil nutricional" %}{% else %}{% translate "Registrar o perfil nutricional" %}{% endif %}</h3>
+{% include "skeleton/web/components/form-fields.html" with form=profile_form %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Salvar o perfil" %}</button></div></form>{% endif %}
+{% endif %}
+{% endblock %}

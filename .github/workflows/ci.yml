@@ -29,7 +29,7 @@ env:
   RUFF_VERSION: "0.17.4"
   # As apps deste repositório que viram pacote, na ordem de carga. Cada epic acrescenta a sua
   # (também em tools/devenv.py e em tests/support.py).
-  NUTRI_APPS: "med_foods"
+  NUTRI_APPS: "med_foods med_nutrition"
 
 jobs:
   lint:

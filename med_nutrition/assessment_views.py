@@ -292,6 +292,16 @@ def evolution_chart(request: HttpRequest, organization_id: UUID, chart_id: UUID)
     except NotFound:
         raise Http404 from None
     headers.sort(key=lambda item: item.assessed_at)
+    if headers:
+        from .trail import record
+
+        record(
+            request.user,
+            chart_id=chart_id,
+            table="assessment",
+            target_id=headers[-1].sysid,
+            via="page_med_nutrition_evolution",
+        )
     series = {
         "weight": [(item.assessed_at, item.weight_kg) for item in headers if item.weight_kg is not None],
         "bmi": [(item.assessed_at, item.bmi) for item in headers if item.bmi is not None],

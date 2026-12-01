@@ -274,6 +274,24 @@ def patient_section(request: HttpRequest, organization_id: UUID, patient_id: UUI
         from .service_api import PrescriptionService
 
         prescriptions = PrescriptionService().prescriptions(actor=request.user, chart_id=chart.sysid)
+    if chart is not None:
+        from .trail import record
+
+        # The lists show clinical content (weights, BMI, energy): one line per list, by its newest row.
+        for rows, table in (
+            (assessments, "assessment"),
+            (surveys, "dietarysurvey"),
+            (plans, "mealplan"),
+            (prescriptions, "supplementprescription"),
+        ):
+            if rows:
+                record(
+                    request.user,
+                    chart_id=chart.sysid,
+                    table=table,
+                    target_id=rows[0].sysid,
+                    via="page_med_nutrition_patient_section",
+                )
     context.update(
         assessments=assessments,
         surveys=surveys,

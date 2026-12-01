@@ -142,7 +142,8 @@
       "classes": [
         "NutritionService",
         "AssessmentService",
-        "PregnancyService"
+        "PregnancyService",
+        "SurveyService"
       ],
       "module": "applications.med_nutrition.service_api"
     },

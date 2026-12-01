@@ -44,7 +44,7 @@ No PowerShell: `python tools/devenv.py --powershell | Invoke-Expression`.
 | `TEST_MIGRATION_DATABASE_URL` | o mesmo banco com a role `skeleton_owner` (migrations) |
 | `SKELETON_TEST_PG_DUMP` | opcional: caminho do `pg_dump` da mesma versão do servidor |
 
-As duas URLs têm senha: ficam no ambiente ou num `.env` na raiz, que o Git ignora e que os settings do hospedeiro leem. O script nunca as imprime.
+As duas URLs têm senha: ficam no ambiente ou num `.env` na raiz, que o Git ignora e que os settings do hospedeiro leem. O script nunca as imprime. No Windows, escreva os caminhos do `.env` com barra normal (`C:/.../pg_dump.exe`): carregado pelo bash (`set -a; . ./.env`), a barra invertida some, o `pg_dump` não é achado e cada teste migra o banco do zero.
 
 ## Banco de teste
 

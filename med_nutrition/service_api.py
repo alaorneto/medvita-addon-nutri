@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -34,6 +34,11 @@ APP_LABEL = "med_nutrition"
 TEXT_LIMIT = 2000
 
 __all__ = [
+    "EnergyInfo",
+    "EnergyOption",
+    "PregnancyInfo",
+    "PregnancyInput",
+    "PregnancyService",
     "AssessmentHeader",
     "AssessmentInfo",
     "AssessmentService",
@@ -494,6 +499,24 @@ class GrowthInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class EnergyInfo:
+    """RN-02 and RN-03: the BMR formula with its version and the four parts, never only the total."""
+
+    bmr_formula: str
+    bmr_formula_version: int
+    bmr_kcal: int
+    activity_factor: Decimal
+    activities: tuple[tuple[str, str, Decimal, int, int], ...]
+    activities_kcal: int
+    clinical_adjustments: tuple[tuple[str, int, str], ...]
+    adjustments_kcal: int
+    tee_kcal: int
+    target_kcal: int | None
+    target_macros: tuple[tuple[str, int], ...]
+    checked: bool
+
+
+@dataclass(frozen=True, slots=True)
 class AssessmentInfo:
     header: AssessmentHeader
     encounter_id: UUID | None
@@ -509,6 +532,8 @@ class AssessmentInfo:
     sealed: bool
     seal_digest: str
     writable: bool
+    energy: EnergyInfo | None = None
+    pregnancy_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -571,6 +596,25 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
         GrowthInfo(item.indicator, item.reference, item.value, item.zscore, item.percentile, item.classification)
         for item in _children(GrowthAssessment, actor, row).order_by("indicator")
     )
+    from .models import EnergyAssessment
+
+    energy_row = _children(EnergyAssessment, actor, row).first()
+    energy = None
+    if energy_row is not None:
+        energy = EnergyInfo(
+            energy_row.bmr_formula,
+            energy_row.bmr_formula_version,
+            energy_row.bmr_kcal,
+            energy_row.activity_factor,
+            tuple((item[0], item[1], Decimal(item[2]), int(item[3]), int(item[4])) for item in energy_row.activities),
+            energy_row.activities_kcal,
+            tuple((item[0], int(item[1]), item[2]) for item in energy_row.clinical_adjustments),
+            energy_row.adjustments_kcal,
+            energy_row.tee_kcal,
+            energy_row.target_kcal,
+            tuple(sorted((key, int(value)) for key, value in energy_row.target_macros.items())),
+            energy_row.checked,
+        )
     return AssessmentInfo(
         _assessment_header(row, measures.get("weight_kg")),
         row.encounter_id,
@@ -586,6 +630,8 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
         row.sealed_at is not None,
         row.seal_digest,
         row.sealed_at is None and row.author_id == actor.pk,
+        energy,
+        row.pregnancy_id,
     )
 
 
@@ -632,6 +678,17 @@ def _measure_message(reason: str) -> str:
     return gettext("Fora da faixa válida.")
 
 
+def _active_pregnancy_id(actor: Any, chart_id: UUID) -> UUID | None:
+    from .models import PregnancyFollowUp
+
+    row = (
+        policies.clinical_queryset(PregnancyFollowUp, actor=actor, action="read", chart_id=chart_id)
+        .filter(status=PregnancyFollowUp.Status.ACTIVE)
+        .first()
+    )
+    return row.pk if row is not None else None
+
+
 def _create_assessment(
     actor: Any, *, chart_id: UUID, encounter_id: UUID | None, idempotency_key: str, supersedes: Any = None
 ) -> AssessmentInfo:
@@ -671,6 +728,7 @@ def _create_assessment(
         author_id=actor.pk,
         encounter_id=encounter.sysid if encounter else None,
         supersedes_id=supersedes.pk if supersedes is not None else None,
+        pregnancy_id=_active_pregnancy_id(actor, chart.sysid),
         sex=patient.sex if patient.sex in ("male", "female") else "unknown",
         age_days=days,
         age_months=months,
@@ -911,3 +969,446 @@ class AssessmentService(ServiceAPI):
         return _create_assessment(
             actor=actor, chart_id=old.chart_id, encounter_id=None, idempotency_key=idempotency_key, supersedes=old
         )
+
+
+# ============================================================================ energy and pregnancy (#26, #27)
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyOption:
+    code: str
+    label: str
+    available: bool
+    reason: str
+    checked: bool
+
+
+def _energy_values(row: Any, pa_level: str = "") -> dict[str, Any]:
+    from .assessments import formula_values, measures_of
+    from .models import BodyCompositionResult
+
+    values = formula_values(row, measures_of(row))
+    lean = (
+        BodyCompositionResult.objects.filter(assessment=row, lean_mass_kg__isnull=False)
+        .order_by("protocol_code")
+        .values_list("lean_mass_kg", flat=True)
+        .first()
+    )
+    if lean is not None:
+        values["lean_mass_kg"] = str(lean)
+    if pa_level:
+        values["pa_level"] = pa_level
+    return values
+
+
+def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
+    """The energy added by the trimester of the assessment's pregnancy, as an identified clinical adjustment."""
+    from django.utils import timezone
+
+    from .calc.pregnancy import ENERGY, gestational_age
+    from .models import PregnancyFollowUp
+
+    if row.pregnancy_id is None:
+        return None
+    pregnancy = PregnancyFollowUp.objects.filter(pk=row.pregnancy_id).first()
+    if pregnancy is None:
+        return None
+    age = gestational_age(
+        on=timezone.localdate(row.assessed_at),
+        lmp=pregnancy.lmp_date,
+        ultrasound_date=pregnancy.ultrasound_date,
+        ultrasound_weeks=pregnancy.ultrasound_weeks,
+    )
+    kcal = int(ENERGY.evaluate({"trimester": age.trimester}))
+    if not kcal:
+        return None
+    label = {"t2": gettext("Gestação, 2º trimestre (IOM)"), "t3": gettext("Gestação, 3º trimestre (IOM)")}[
+        age.trimester
+    ]
+    return (f"pregnancy_{age.trimester}", kcal, label)
+
+
+def _energy_options(row: Any, pa_level: str) -> tuple[EnergyOption, ...]:
+    from .calc.registry import available
+
+    return tuple(
+        EnergyOption(item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked)
+        for item in available("bmr", _energy_values(row, pa_level))
+    )
+
+
+def _set_energy(row: Any, **values: Any) -> None:
+    from .calc.energy import INCLUDES_ACTIVITY, breakdown, mets_catalog
+    from .calc.registry import FormulaError, get
+    from .models import EnergyAssessment
+
+    try:
+        spec = get(values["bmr_formula"])
+    except KeyError:
+        raise InvalidInput({"bmr_formula": [gettext("Fórmula desconhecida.")]}) from None
+    formula_values = _energy_values(row, values["pa_level"])
+    try:
+        bmr = spec.evaluate(formula_values)
+    except FormulaError as error:
+        raise InvalidInput({"bmr_formula": [str(error)]}) from None
+    factor = Decimal(1) if spec.code in INCLUDES_ACTIVITY else values["activity_factor"]
+    catalog = {item.code: item for item in mets_catalog()}
+    activities = []
+    for code, minutes, days in values["activities"]:
+        if code not in catalog:
+            raise InvalidInput({"activities": [gettext("Atividade desconhecida.")]})
+        if not (0 < int(minutes) <= 600 and 0 < int(days) <= 7):
+            raise InvalidInput({"activities": [gettext("Use de 1 a 600 minutos e de 1 a 7 dias por semana.")]})
+        activities.append((code, str(catalog[code].label), str(catalog[code].met), int(minutes), int(days)))
+    adjustments = [(code, int(kcal), str(reason)[:120]) for code, kcal, reason in values["clinical_adjustments"]]
+    automatic = _pregnancy_adjustment(row)
+    if automatic is not None and all(code != automatic[0] for code, _kcal, _reason in adjustments):
+        adjustments.append(automatic)
+    weight = formula_values.get("weight_kg")
+    try:
+        parts = breakdown(
+            bmr=bmr,
+            activity_factor=factor,
+            weight_kg=Decimal(weight) if weight else None,
+            activities=[(Decimal(met), Decimal(minutes), Decimal(days)) for _c, _l, met, minutes, days in activities],
+            adjustments=[Decimal(kcal) for _code, kcal, _reason in adjustments],
+        )
+    except FormulaError as error:
+        raise InvalidInput({"activities": [str(error)]}) from None
+    for old in EnergyAssessment.objects.filter(assessment=row):
+        old.delete()
+    EnergyAssessment(
+        organization_id=row.organization_id,
+        assessment=row,
+        bmr_formula=spec.code,
+        bmr_formula_version=spec.version,
+        bmr_kcal=int(parts.bmr_kcal),
+        activity_factor=factor,
+        activities=activities,
+        activities_kcal=int(parts.activities_kcal),
+        clinical_adjustments=adjustments,
+        adjustments_kcal=int(parts.adjustments_kcal),
+        tee_kcal=int(parts.tee_kcal),
+        target_kcal=values["target_kcal"],
+        target_macros=dict(values["target_macros"]),
+        checked=spec.checked,
+    ).save()
+
+
+def _energy_methods():
+    """The energy methods of ``AssessmentService``, defined here and attached below to keep the class readable."""
+
+    @service_method(read_only=True, since="0.1.0")
+    def energy_formulas(self, *, actor: Any, assessment_id: UUID, pa_level: str = "") -> tuple[EnergyOption, ...]:
+        """The BMR formulas with whether they apply to the assessment (Cunningham and Katch-McArdle need the lean mass).
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        from .models import Assessment
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        return _energy_options(row, pa_level)
+
+    @service_method(read_only=False, since="0.1.0")
+    def set_energy(
+        self,
+        *,
+        actor: Any,
+        assessment_id: UUID,
+        bmr_formula: str,
+        activity_factor: Decimal,
+        activities: tuple[tuple[str, int, int], ...] = (),
+        clinical_adjustments: tuple[tuple[str, int, str], ...] = (),
+        target_kcal: int | None = None,
+        target_macros: tuple[tuple[str, int], ...] = (),
+        pa_level: str = "",
+        expected_revision: int,
+    ) -> AssessmentInfo:
+        """The energy expenditure of the actor's draft (RN-02, RN-03): the chosen formula (no hidden default), the
+        activity factor, the activities in METs (code, minutes, days per week) and the clinical adjustments; with an
+        active pregnancy, its trimester's addition comes as an identified adjustment.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``bmr_formula`` (desconhecida ou inaplicável, com o motivo),
+        ``activity_factor``, ``activities``, ``target_kcal`` ou ``target_macros``; Conflict("final") ou
+        Conflict("stale_revision").
+        Efeitos: substitui o gasto energético do rascunho, com a fórmula e a versão.
+        """
+        try:
+            factor = Decimal(str(activity_factor))
+        except Exception:  # noqa: BLE001 - any parse failure is the same refusal
+            raise InvalidInput({"activity_factor": [gettext("Use um número.")]}) from None
+        if not Decimal(1) <= factor <= Decimal("2.5"):
+            raise InvalidInput({"activity_factor": [gettext("Use um fator de 1,0 a 2,5.")]})
+        if target_kcal is not None and (type(target_kcal) is not int or not 300 <= target_kcal <= 10000):
+            raise InvalidInput({"target_kcal": [gettext("Use de 300 a 10.000 kcal.")]})
+        macros = dict(target_macros)
+        if set(macros) - {"protein_g", "carbohydrate_g", "lipid_g"} or any(
+            type(value) is not int or not 0 <= value <= 2000 for value in macros.values()
+        ):
+            raise InvalidInput({"target_macros": [gettext("Use proteína, carboidrato e lipídio em gramas.")]})
+        if not isinstance(activities, tuple) or not isinstance(clinical_adjustments, tuple) or len(activities) > 20:
+            raise InvalidInput({"activities": [gettext("Informe até 20 atividades.")]})
+        row = _own_draft(actor, assessment_id, expected_revision)
+        _set_energy(
+            row,
+            bmr_formula=bmr_formula,
+            activity_factor=factor,
+            activities=activities,
+            clinical_adjustments=clinical_adjustments,
+            target_kcal=target_kcal,
+            target_macros=macros,
+            pa_level=pa_level,
+        )
+        row.save(update_fields={"note"})
+        return _assessment_info(actor, row)
+
+    return energy_formulas, set_energy
+
+
+AssessmentService.energy_formulas, AssessmentService.set_energy = _energy_methods()
+
+
+@dataclass(frozen=True, slots=True)
+class PregnancyInput:
+    pre_pregnancy_weight_kg: Decimal
+    height_cm: Decimal
+    lmp_date: date | None = None
+    ultrasound_date: date | None = None
+    ultrasound_weeks: Decimal | None = None
+    twins: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class PregnancyInfo:
+    sysid: UUID
+    chart_id: UUID
+    patient_id: UUID
+    lmp_date: date | None
+    ultrasound_date: date | None
+    ultrasound_weeks: Decimal | None
+    pre_pregnancy_weight_kg: Decimal
+    height_cm: Decimal
+    pre_pregnancy_bmi: Decimal
+    twins: bool
+    status: str
+    ended_on: date | None
+    gestational_days: int | None
+    trimester: str
+    gain_class: str
+    gain_low_kg: Decimal | None
+    gain_high_kg: Decimal | None
+    revision: int
+
+
+def _pregnancy_info(row: Any) -> PregnancyInfo:
+    from django.utils import timezone
+
+    from .calc.pregnancy import gain_target, gestational_age
+    from .calc.registry import FormulaError
+
+    days, trimester = None, ""
+    if row.status == "active":
+        try:
+            age = gestational_age(
+                on=timezone.localdate(),
+                lmp=row.lmp_date,
+                ultrasound_date=row.ultrasound_date,
+                ultrasound_weeks=row.ultrasound_weeks,
+            )
+            days, trimester = age.days, age.trimester
+        except FormulaError:
+            pass
+    target = gain_target(row.pre_pregnancy_bmi, twins=row.twins)
+    return PregnancyInfo(
+        row.pk,
+        row.chart_id,
+        row.patient_id,
+        row.lmp_date,
+        row.ultrasound_date,
+        row.ultrasound_weeks,
+        row.pre_pregnancy_weight_kg,
+        row.height_cm,
+        row.pre_pregnancy_bmi,
+        row.twins,
+        row.status,
+        row.ended_on,
+        days,
+        trimester,
+        target.bmi_class if target else "",
+        target.total_low if target else None,
+        target.total_high if target else None,
+        row.revision,
+    )
+
+
+def _clean_pregnancy(data: object) -> dict[str, Any]:
+    from django.utils import timezone
+
+    from .calc.anthropometry import MeasureError, check_measure
+    from .calc.pregnancy import gestational_age
+    from .calc.registry import FormulaError
+
+    if not isinstance(data, PregnancyInput):
+        raise InvalidInput({"data": [gettext("Use PregnancyInput.")]})
+    try:
+        weight = check_measure("weight_kg", data.pre_pregnancy_weight_kg)
+        height = check_measure("height_cm", data.height_cm)
+    except MeasureError as error:
+        raise InvalidInput({error.code: [gettext("Fora da faixa válida.")]}) from None
+    try:
+        gestational_age(
+            on=timezone.localdate(),
+            lmp=data.lmp_date,
+            ultrasound_date=data.ultrasound_date,
+            ultrasound_weeks=data.ultrasound_weeks,
+        )
+    except FormulaError as error:
+        raise InvalidInput({"lmp_date": [str(error)]}) from None
+    meters = height / Decimal(100)
+    return {
+        "lmp_date": data.lmp_date,
+        "ultrasound_date": data.ultrasound_date if data.ultrasound_weeks is not None else None,
+        "ultrasound_weeks": data.ultrasound_weeks if data.ultrasound_date is not None else None,
+        "pre_pregnancy_weight_kg": weight.quantize(Decimal("0.1")),
+        "height_cm": height.quantize(Decimal("0.1")),
+        "pre_pregnancy_bmi": (weight / (meters * meters)).quantize(Decimal("0.1")),
+        "twins": bool(data.twins),
+    }
+
+
+class PregnancyService(ServiceAPI):
+    """The follow-up of a pregnancy in a chart: dating, the IOM gain range and the trimester (RF-33, RN-04)."""
+
+    app_label = APP_LABEL
+
+    @service_method(read_only=False, since="0.1.0")
+    def start(self, *, actor: Any, chart_id: UUID, data: PregnancyInput, idempotency_key: str) -> PregnancyInfo:
+        """Start the follow-up of a pregnancy; the pre-pregnancy BMI is computed from the weight and height (RN-04).
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; InvalidInput para peso, estatura ou datas inválidas;
+        Conflict("integrity_conflict") com outra gestação ativa no prontuário.
+        Efeitos: grava o acompanhamento; a mesma chave do mesmo ator devolve o já criado.
+        """
+        from django.db import IntegrityError, transaction
+        from django.utils import timezone
+
+        from .models import PregnancyFollowUp
+
+        values = _clean_pregnancy(data)
+        key = common.key(idempotency_key)
+        container, chart = policies.require_clinical_create(PregnancyFollowUp, actor=actor, chart_id=chart_id)
+        sysid = common.deterministic_id("pregnancy", actor, key)
+        existing = PregnancyFollowUp.objects.filter(pk=sysid).first()
+        if existing is not None:
+            return _pregnancy_info(existing)
+        row = PregnancyFollowUp(
+            sysid=sysid,
+            organization_id=container.organization_id,
+            workspace=container,
+            chart_id=chart.sysid,
+            archive_id=chart.archive_id,
+            patient_id=chart.patient_id,
+            started_by_id=actor.pk,
+            **values,
+        )
+        try:
+            with transaction.atomic():
+                row.save()
+        except IntegrityError:
+            raise Conflict("integrity_conflict", gettext("Já há uma gestação ativa neste prontuário.")) from None
+        _touch_profile(actor, chart.sysid, timezone.now())
+        return _pregnancy_info(row)
+
+    @service_method(read_only=True, since="0.1.0")
+    def active(self, *, actor: Any, chart_id: UUID) -> PregnancyInfo | None:
+        """The active pregnancy of the chart, or ``None``.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import PregnancyFollowUp
+
+        policies.workspace(actor)
+        row = (
+            policies.clinical_queryset(PregnancyFollowUp, actor=actor, action="read", chart_id=chart_id)
+            .filter(status=PregnancyFollowUp.Status.ACTIVE)
+            .first()
+        )
+        return _pregnancy_info(row) if row is not None else None
+
+    @service_method(read_only=False, since="0.1.0")
+    def update(self, *, actor: Any, pregnancy_id: UUID, data: PregnancyInput, expected_revision: int) -> PregnancyInfo:
+        """Correct the dating, the weight before pregnancy, the height or twins, with CAS.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; InvalidInput; Conflict("ended") ou Conflict("stale_revision").
+        Efeitos: grava o que mudou.
+        """
+        from .models import PregnancyFollowUp
+
+        values = _clean_pregnancy(data)
+        row = policies.clinical_row(
+            PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id", write=True, lock=True
+        )
+        if row.status != PregnancyFollowUp.Status.ACTIVE:
+            raise Conflict("ended")
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, values)
+        return _pregnancy_info(row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def end(self, *, actor: Any, pregnancy_id: UUID, ended_on: date, expected_revision: int) -> PregnancyInfo:
+        """End the follow-up (birth or another ending), with CAS.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; InvalidInput para data futura; Conflict("ended") ou Conflict("stale_revision").
+        Efeitos: grava a situação encerrada e a data.
+        """
+        from django.utils import timezone
+
+        from .models import PregnancyFollowUp
+
+        if not isinstance(ended_on, date) or ended_on > timezone.localdate():
+            raise InvalidInput({"ended_on": [gettext("Informe uma data até hoje.")]})
+        row = policies.clinical_row(
+            PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id", write=True, lock=True
+        )
+        if row.status != PregnancyFollowUp.Status.ACTIVE:
+            raise Conflict("ended")
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, {"status": PregnancyFollowUp.Status.ENDED, "ended_on": ended_on})
+        return _pregnancy_info(row)
+
+
+def pregnancy_status(*, actor: Any, patient_id: UUID, on: date) -> str | None:
+    """The trimester of the patient's active pregnancy on a date, for the lab results of the Core (``None`` otherwise)."""
+    from applications.med_records.service_api import RecordsService
+
+    from .calc.pregnancy import gestational_age
+    from .calc.registry import FormulaError
+    from .models import PregnancyFollowUp
+
+    try:
+        policies.workspace(actor)
+    except NotFound:
+        return None
+    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
+        row = (
+            policies.clinical_queryset(PregnancyFollowUp, actor=actor, action="read", chart_id=chart.sysid)
+            .filter(status=PregnancyFollowUp.Status.ACTIVE)
+            .first()
+        )
+        if row is None:
+            continue
+        try:
+            return gestational_age(
+                on=on, lmp=row.lmp_date, ultrasound_date=row.ultrasound_date, ultrasound_weeks=row.ultrasound_weeks
+            ).trimester
+        except FormulaError:
+            return None
+    return None

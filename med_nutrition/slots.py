@@ -145,32 +145,46 @@ def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
 
 
 def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
-    """Highlight of the patient header: last weight and BMI with its class; nothing before a finalized assessment."""
+    """Highlight of the patient header: last weight and BMI with its class, and "Gestante · N semanas"; nothing
+    before a finalized assessment or an active pregnancy."""
+    from applications.med_records.service_api import RecordsService
     from skeleton.system.slots import Highlight
 
     from .calc.anthropometry import ADULT_CLASSES
+    from .service_api import PregnancyService
 
     latest, _rows = _latest_finalized(actor, patient_id)
-    if latest is None:
-        return None
-    _record_assessment_read(actor, latest, "slot_med_nutrition_status")
-    labels = {code: str(label) for _low, code, label in ADULT_CLASSES}
     items = []
-    if latest.weight_kg is not None:
-        items.append(Highlight(label=gettext("Peso"), value=str(latest.weight_kg), unit="kg", tone="info"))
-    if latest.bmi is not None:
-        items.append(
-            Highlight(
-                label=gettext("IMC"),
-                value=str(latest.bmi),
-                unit="kg/m²",
-                tone="info",
-                detail=labels.get(latest.bmi_class, ""),
-                href_name="med_nutrition:patient_section",
-                href_args=("patient_id",),
+    if latest is not None:
+        _record_assessment_read(actor, latest, "slot_med_nutrition_status")
+        labels = {code: str(label) for _low, code, label in ADULT_CLASSES}
+        if latest.weight_kg is not None:
+            items.append(Highlight(label=gettext("Peso"), value=str(latest.weight_kg), unit="kg", tone="info"))
+        if latest.bmi is not None:
+            items.append(
+                Highlight(
+                    label=gettext("IMC"),
+                    value=str(latest.bmi),
+                    unit="kg/m²",
+                    tone="info",
+                    detail=labels.get(latest.bmi_class, ""),
+                    href_name="med_nutrition:patient_section",
+                    href_args=("patient_id",),
+                )
             )
-        )
-    return tuple(items) or None
+    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
+        pregnancy = PregnancyService().active(actor=actor, chart_id=chart.sysid)
+        if pregnancy is not None and pregnancy.gestational_days is not None:
+            items.append(
+                Highlight(
+                    label=gettext("Gestante"),
+                    value=str(pregnancy.gestational_days // 7),
+                    unit=gettext("semanas"),
+                    tone="info",
+                )
+            )
+            break
+    return tuple(items[:3]) or None
 
 
 def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | None:

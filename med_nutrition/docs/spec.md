@@ -1,6 +1,6 @@
 # Especificação: Nutrição clínica (`med_nutrition`)
 
-`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13) e a avaliação antropométrica (epic #19).
+`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19) e o gasto energético e a gestação (epic #25).
 
 ## Contract
 
@@ -33,6 +33,18 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 **Telas**: aba Nutrição com as avaliações e "Nova avaliação"; `assessment_edit` (medidas em grade, protocolos aplicáveis, resultados), `assessment_finalize` (página de confirmação), `assessment` e a impressão, `evolution_chart` (peso e IMC das avaliações finalizadas) e `growth_chart` (curvas da OMS de z −3 a +3 com os pontos), em SVG desenhado no servidor (`charts.py`, sem `style=` nem script) com tabela alternativa. As entradas pela consulta e pelo rascunho do atendimento são POST: a da consulta abre o prontuário e o atendimento pelo serviço do Core, como "Atender".
 
 **Encaixes**: `med_nutrition.status` no cabeçalho do paciente (último peso e IMC com a classe) e `med_nutrition.latest_panel` no Resumo (últimas cinco avaliações), a partir da primeira avaliação finalizada; a leitura vai para a trilha.
+
+### Gasto energético e gestação (epic #25)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `EnergyAssessment` | derivada (`assessment`), `seal_parent` | `bmr_formula`, `bmr_formula_version`, `bmr_kcal`, `activity_factor`, `activities` (código, rótulo, MET, minutos, dias), `activities_kcal`, `clinical_adjustments` (código, kcal, motivo), `adjustments_kcal`, `tee_kcal`, `target_kcal`, `target_macros`, `checked` | Um por avaliação; selado com ela |
+| `PregnancyFollowUp` | derivada (`workspace`), clínica | `lmp_date`, `ultrasound_date`, `ultrasound_weeks`, `pre_pregnancy_weight_kg`, `height_cm`, `pre_pregnancy_bmi` (calculado), `twins`, `status`, `ended_on`, `started_by` | Uma ativa por prontuário; a avaliação feita com ela ativa guarda `pregnancy` |
+
+- **TMB** (`calc/energy.py`): Harris-Benedict 1919 e revisada (1984), Mifflin-St Jeor, Cunningham e Katch-McArdle (só com massa magra calculada), FAO/OMS/UNU 2001 por faixa etária e EER do IOM 2005 (que já inclui a atividade: o fator vira 1). Nenhuma fórmula vem escondida (RN-02). Atividades em METs pelo catálogo `refdata/mets_v1.csv`; o GET soma TMB × fator, atividades e ajustes clínicos, e a tela e o documento mostram as quatro parcelas (RN-03).
+- **Gestação** (`calc/pregnancy.py`): idade gestacional pela DUM ou pelo ultrassom; faixas de ganho do IOM 2009 pelo IMC pré-gestacional (obrigatório, RN-04), inclusive gemelar; acréscimo energético do 2º e do 3º trimestre, que entra no GET como ajuste clínico identificado. Página `pregnancy` com o ganho de cada avaliação contra a faixa esperada; o cabeçalho do paciente mostra "Gestante · N semanas".
+- Os exames do Core fotografam o trimestre pelo provedor `med_nutrition.pregnancy` (`register_pregnancy_status_provider`).
+- Como as de composição corporal, as fórmulas de TMB, as faixas do IOM, o acréscimo por trimestre e os METs vêm da literatura secundária (`checked=False`), com a conferência no gate G1.
 
 ### Acesso em conjunção
 

@@ -1,0 +1,8 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Gasto energético" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% translate "Avaliação" %}</a> · <span translate="no">{{ info.header.code }}</span></p><h1>{% translate "Gasto energético" %}</h1><p class="page-description">{% translate "Escolha a fórmula da TMB: nenhuma vem escondida. O gasto total soma TMB × fator de atividade, as atividades em METs e os ajustes clínicos; com gestação ativa, o acréscimo do trimestre entra como ajuste identificado." %}</p></div></div>
+<form method="post" class="card max-w-4xl">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+{% for item in formulas %}{% if not item.available %}<p class="helptext">{{ item.label }}: {{ item.reason }}</p>{% endif %}{% endfor %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Calcular o gasto energético" %}</button></div></form>
+{% endblock %}

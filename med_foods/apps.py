@@ -1,0 +1,20 @@
+from django.apps import AppConfig
+from django.utils.translation import gettext_lazy
+
+
+class MedFoodsConfig(AppConfig):
+    name = __package__
+    label = "med_foods"
+    verbose_name = gettext_lazy("Alimentos")
+    default_auto_field = "django.db.models.BigAutoField"
+
+    def ready(self) -> None:
+        from pathlib import Path
+
+        from skeleton.system.app_registry import AppManifest, register_app
+
+        register_app(AppManifest.from_json(Path(self.path) / "manifest.json", app_config=self))
+        from . import registration
+
+        registration.register_tables()
+        registration.register_contributions()

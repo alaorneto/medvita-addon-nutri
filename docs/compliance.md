@@ -50,4 +50,18 @@ As regras são as do Medvita Core ([conformidade do Core](https://github.com/ala
 
 ## Checklist NGS2 do pacote
 
-Preenchido pelo epic de integração da fase 1, com a prova de cada item nas evidências. Nenhum item está declarado como atendido antes disso.
+Preenchido no epic de integração da fase 1 (#43). "Coberto" quer dizer que há código e teste automatizado que o prova (nas evidências); "pendente" é o que depende de pessoa, de outro pacote ou do deployment.
+
+| Item | Situação | Prova |
+|---|---|---|
+| Controle de acesso ao conteúdo clínico | Coberto | Conjunção espaço **e** prontuário em todo método clínico (`policies.py`; `tests/test_policies_conjunction.py`, 12 métodos × 3 casos); matriz de isolamento por papel, arquivo e organização (`tests/test_isolation_matrix.py`) |
+| Negação sem revelar existência | Coberto | Quem não lê recebe o mesmo `NotFound` de um registro inexistente (`tests/test_isolation_matrix.py`) |
+| Trilha de leitura | Coberto | Toda leitura clínica (páginas e encaixes) grava a trilha do prontuário com a origem, sem conteúdo; leitura negada não grava (`med_nutrition/tests/test_trail.py`) |
+| Auditoria de escrita | Coberto pelo núcleo | Triggers de auditoria em toda tabela (`record_infrastructure`); conferido pelo `package doctor` |
+| Integridade do registro finalizado | Coberto | Avaliação, inquérito, plano e prescrição selados com os filhos; serviço, modelo e SQL recusam mudança (testes de selo de cada um); documentos verificados pelo `verify_document` do Core |
+| Identificação do profissional | Coberto | Conselho e UF da ficha do profissional no documento emitido (`test_prescriptions.py`); o escopo vem do conselho, não do perfil de acesso |
+| Assinatura digital ICP-Brasil | Pendente (Medvita Pro) | Os documentos emitidos pelo Core são assináveis pelo Pro sem código aqui (ADR-003) |
+| Guarda de 20 anos | Coberto | Guarda de retenção com a data mais recente do Nutri (perfil, avaliação, inquérito); nenhuma exclusão física |
+| Dado pessoal e de saúde fora de evento, log e URL | Coberto | Eventos só com código, prontuário, paciente, situação e documento; buscas em POST; títulos sem nome do paciente (testes das páginas) |
+| IP na trilha | Pendente (Core, L-02) | Decisão do Core |
+| MFA, TLS, backup, disponibilidade | Fora do código | Organização e deployment |

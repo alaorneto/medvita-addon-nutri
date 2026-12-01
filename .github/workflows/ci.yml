@@ -29,7 +29,7 @@ env:
   RUFF_VERSION: "0.17.4"
   # As apps deste repositório que viram pacote, na ordem de carga. Cada epic acrescenta a sua
   # (também em tools/devenv.py e em tests/support.py).
-  NUTRI_APPS: ""
+  NUTRI_APPS: "med_foods med_nutrition"
 
 jobs:
   lint:
@@ -188,6 +188,13 @@ jobs:
             python -m skeleton.system.packages build --app-root "${package}" --git-ref HEAD \
               --output "${RUNNER_TEMP}/${package}.skapp" --private-key "${RUNNER_TEMP}/ci.pem"
             python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/${package}.skapp"
+            # Negative proof (#47): one byte changed in the middle of the package must be refused.
+            python -c "import sys; p = sys.argv[1]; b = bytearray(open(p, 'rb').read()); b[len(b) // 2] ^= 0xFF; open(sys.argv[2], 'wb').write(b)" \
+              "${RUNNER_TEMP}/${package}.skapp" "${RUNNER_TEMP}/${package}.tampered.skapp"
+            if python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/${package}.tampered.skapp"; then
+              echo "::error::${package}: a tampered package passed the validation"
+              exit 1
+            fi
           done
 
   # Agregador exigido pelo ruleset da main: falha se qualquer job acima falhar.

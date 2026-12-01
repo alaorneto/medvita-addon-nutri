@@ -1,0 +1,14 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Buscar alimento" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Alimentos" %}</p><h1>{% translate "Buscar alimento" %}</h1><p class="page-description">{% translate "Sem acento e pelo começo do nome; os alimentos da clínica aparecem primeiro." %}</p></div></div>
+{# POST, not GET: the typed term stays out of the URL, the history and the server logs. #}
+<form method="post" class="filter-bar mb-4" role="search" aria-label="{% translate "Buscar alimento" %}">{% csrf_token %}
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}
+<div class="filter-actions"><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="search" class="size-4" %}{% translate "Buscar" %}</button></div></form>
+{% if searched %}<h2 class="section-heading" id="results-heading">{% translate "Alimentos encontrados" %}</h2>
+<div class="table-scroll table-stack mb-6"><table aria-labelledby="results-heading">
+<thead><tr><th scope="col">{% translate "Alimento" %}</th><th scope="col">{% translate "Tabela" %}</th><th scope="col">{% translate "Grupo" %}</th><th scope="col" class="col-number">{% translate "Energia (kcal/100 g)" %}</th></tr></thead>
+<tbody>{% for row in rows %}<tr><td data-label="{% translate "Alimento" %}"><a class="cell-primary" href="{{ row.url }}">{{ row.hit.name }}</a></td><td data-label="{% translate "Tabela" %}">{% if row.hit.own %}{% translate "Da clínica" %}{% else %}<span translate="no">{{ row.hit.source_version }}</span>{% endif %}</td><td data-label="{% translate "Grupo" %}">{{ row.hit.group_code|default:"—" }}</td><td class="col-number" data-label="{% translate "Energia (kcal/100 g)" %}">{% if row.hit.energy_kcal is not None %}{{ row.hit.energy_kcal|floatformat:"0" }}{% else %}—{% endif %}</td></tr>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=4 message=_("Nenhum alimento encontrado.") hint=_("Confira a grafia ou tire um filtro.") %}{% endfor %}</tbody></table></div>
+{% if rows|length == 50 %}<p class="helptext">{% translate "Mostrando os 50 primeiros. Refine a busca para achar outro." %}</p>{% endif %}{% endif %}
+{% endblock %}

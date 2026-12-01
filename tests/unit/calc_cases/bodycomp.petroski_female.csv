@@ -1,0 +1,7 @@
+sex;age_months;skinfold_midaxillary_mm;skinfold_suprailiac_mm;skinfold_thigh_mm;skinfold_calf_mm;expected;source
+female;276;24.3;4.5;17.5;12.5;20.0;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;360;7.9;17.3;31.4;29.8;27.0;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;324;23.2;31.2;25.2;6.1;26.4;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;240;4.3;15.9;24.2;33.5;23.6;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;600;21.7;22.3;33.7;10.5;31.2;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;264;13.8;4.8;12.7;30.5;20.6;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária

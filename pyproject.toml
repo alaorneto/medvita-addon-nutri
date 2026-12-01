@@ -4,8 +4,11 @@ DJANGO_SETTINGS_MODULE = "skeleton.testing.host.settings"
 # Each test directory is listed on its own: pytest drops a path nested under another one in the list
 # ("tests/apps/..." under "tests"), and norecursedirs keeps the apps out of a "tests" walk.
 testpaths = [
+    "med_foods/tests",
+    "med_nutrition/tests",
     "tests/apps/nutri_reference/tests",
     "tests/test_*.py",
+    "tests/unit",
 ]
 # The reference app is collected by its own test path, under the name Django loads it with.
 norecursedirs = ["tests/apps", ".*", "node_modules", "*.egg", "venv", ".venv", "var"]

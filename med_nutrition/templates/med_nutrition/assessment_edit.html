@@ -1,0 +1,11 @@
+{% extends "skeleton/web/base.html" %}{% load i18n static %}{% block title %}{% translate "Avaliação nutricional" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block extrahead %}<link rel="stylesheet" href="{% static 'med_nutrition/med_nutrition.css' %}">{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:patient_section' organization_id info.header.patient_id %}">{% translate "Nutrição" %}</a> · <span translate="no">{{ info.header.code }}</span></p><h1>{% translate "Avaliação nutricional" %}</h1><p class="page-description">{% translate "Rascunho: salve as medidas e escolha os protocolos; finalizar sela a avaliação." %}</p></div>
+<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-secondary" href="{% url 'med_nutrition:assessment_energy' organization_id info.header.sysid %}">{% translate "Gasto energético" %}</a><a class="btn btn-primary" href="{% url 'med_nutrition:assessment_finalize' organization_id info.header.sysid %}">{% translate "Finalizar" %}</a></nav></div>
+<form method="post" class="card mb-6">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<fieldset class="form-section"><legend>{% translate "Protocolos de composição corporal" %}</legend><div class="form-stack">{% for item in protocols %}<label class="checkbox"><input type="checkbox" name="protocols" value="{{ item.code }}"{% if item.code in chosen %} checked{% endif %}{% if not item.available %} disabled{% endif %}> <span>{{ item.label }}{% if not item.available %} <span class="text-body-subtle">· {{ item.reason }}</span>{% endif %}{% if not item.checked %} <span class="text-body-subtle">· {% translate "não conferida contra a publicação original" %}</span>{% endif %}</span></label>{% endfor %}</div></fieldset>
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Salvar e calcular" %}</button></div></form>
+{% include "med_nutrition/_assessment_results.html" %}
+{% endblock %}

@@ -1,0 +1,8 @@
+{% extends "skeleton/web/base.html" %}{% load i18n static %}{% block title %}{{ title }} · {{ site_name }}{% endblock %}
+{% block extrahead %}<link rel="stylesheet" href="{% static 'med_nutrition/med_nutrition.css' %}">{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><span translate="no">{{ info.header.code }}</span></p><h1>{{ title }}</h1><p class="page-description">{% translate "Curvas da OMS (escore-z −3, −2, 0, +2 e +3) e os pontos das avaliações do paciente." %}</p></div></div>
+<section class="card mb-6" aria-label="{{ title }}">{{ svg }}
+<div class="table-scroll table-stack mt-4"><table aria-label="{{ title }}"><thead><tr><th scope="col" class="col-number">{% translate "Idade (dias)" %}</th><th scope="col" class="col-number">{% translate "Valor" %}</th><th scope="col" class="col-number">{% translate "Escore-z" %}</th></tr></thead>
+<tbody>{% for days, value, z in points %}<tr><td class="col-number" data-label="{% translate "Idade (dias)" %}">{{ days }}</td><td class="col-number" data-label="{% translate "Valor" %}">{{ value }}</td><td class="col-number" data-label="{% translate "Escore-z" %}">{{ z }}</td></tr>{% endfor %}</tbody></table></div></section>
+{% endblock %}

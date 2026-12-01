@@ -1,0 +1,7 @@
+sex;age_months;weight_kg;height_cm;expected;source
+male;300;83.2;179.0;1830.8;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;564;90.0;175.3;1599.6;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+male;840;68.9;180.0;1469.0;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;540;108.6;159.0;1693.8;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+male;888;116.3;158.9;1791.1;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária
+female;684;73.8;169.3;1350.1;cálculo independente (float) da equação da literatura secundária, não conferido contra a fonte primária

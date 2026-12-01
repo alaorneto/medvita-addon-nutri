@@ -1,0 +1,157 @@
+{
+  "app_config": "applications.med_nutrition.apps.MedNutritionConfig",
+  "app_id": "io.medvita.nutrition",
+  "app_label": "med_nutrition",
+  "compatibility": {
+    "django": ">=6.1,<6.2",
+    "python": ">=3.12,<3.15",
+    "skeleton": ">=0.15.0,<0.16.0"
+  },
+  "conflicts": {},
+  "dependencies": {
+    "io.medvita.foods": ">=0.0.0,<0.1.0",
+    "io.medvita.patients": ">=0.4.0,<0.5.0",
+    "io.medvita.records": ">=0.4.0,<0.5.0",
+    "io.medvita.scheduling": ">=0.4.0,<0.5.0"
+  },
+  "description": "Nutrição clínica: avaliação, gasto energético, inquérito alimentar, plano alimentar, prescrição de suplementos e gestação, plugada no prontuário do Medvita Core.",
+  "files": [],
+  "kind": "app",
+  "lifecycle": {
+    "backup": true,
+    "data_retention": "retain",
+    "maintenance": true
+  },
+  "manifest_version": 2,
+  "migrations": {
+    "from_versions": ">=0.0.0",
+    "labels": [
+      "med_nutrition"
+    ],
+    "leaves": [
+      "0012_record_infrastructure"
+    ]
+  },
+  "name": "Nutrição clínica",
+  "package_name": "med_nutrition",
+  "publisher": "katua-tech",
+  "python_dependencies": [],
+  "runtime": {
+    "access_profile_contributions": [
+      {
+        "profile": "med_patients.health_professional",
+        "table_permissions": [
+          {
+            "actions": [
+              "read",
+              "update"
+            ],
+            "table_key": "med_nutrition.nutritionworkspace"
+          }
+        ]
+      },
+      {
+        "profile": "med_patients.physician",
+        "table_permissions": [
+          {
+            "actions": [
+              "read",
+              "update"
+            ],
+            "table_key": "med_nutrition.nutritionworkspace"
+          }
+        ]
+      }
+    ],
+    "access_profiles": [
+      {
+        "description": "Usa a nutrição clínica; o que prescreve vem do CRN ativo na ficha do profissional e da lista liberada pela clínica.",
+        "id": "med_nutrition.nutritionist",
+        "label": "Nutricionista",
+        "table_permissions": [
+          {
+            "actions": [
+              "read",
+              "update"
+            ],
+            "table_key": "med_nutrition.nutritionworkspace"
+          }
+        ]
+      },
+      {
+        "description": "Médico que usa a nutrição clínica; o que prescreve vem do CRM ativo na ficha do profissional.",
+        "id": "med_nutrition.nutrologist",
+        "label": "Nutrólogo",
+        "table_permissions": [
+          {
+            "actions": [
+              "read",
+              "update"
+            ],
+            "table_key": "med_nutrition.nutritionworkspace"
+          }
+        ]
+      }
+    ],
+    "administration": {
+      "configuration_sections": [],
+      "screens": [
+        {
+          "id": "workspace",
+          "kind": "custom",
+          "label": "Nutrição clínica",
+          "order": 10,
+          "organization_admin_only": true,
+          "scope": "organization",
+          "section_id": "settings",
+          "url_name": "med_nutrition:screen_setup"
+        },
+        {
+          "id": "scope",
+          "kind": "custom",
+          "label": "O que o nutricionista pode prescrever",
+          "order": 20,
+          "organization_admin_only": true,
+          "scope": "organization",
+          "section_id": "settings",
+          "url_name": "med_nutrition:settings_scope"
+        }
+      ],
+      "sections": [
+        {
+          "id": "settings",
+          "label": "Configuração",
+          "order": 10
+        }
+      ]
+    },
+    "api_urls": "applications.med_nutrition.api_urls",
+    "configuration_fields": [],
+    "default_enabled": false,
+    "documentation_root": "docs",
+    "model_ui": [],
+    "navigation": [
+      {
+        "action": "read",
+        "label": "Nutrição",
+        "table_key": "med_nutrition.nutritionworkspace",
+        "url_name": "med_nutrition:home"
+      }
+    ],
+    "service_api": {
+      "classes": [
+        "NutritionService",
+        "AssessmentService",
+        "PregnancyService",
+        "SurveyService",
+        "PlanService",
+        "TemplateService",
+        "ProductService",
+        "PrescriptionService"
+      ],
+      "module": "applications.med_nutrition.service_api"
+    },
+    "urls": "applications.med_nutrition.urls"
+  },
+  "version": "0.0.0"
+}

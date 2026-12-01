@@ -1,0 +1,6 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Finalizar a avaliação" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><span translate="no">{{ info.header.code }}</span></p><h1>{% translate "Finalizar a avaliação" %}</h1><p class="page-description">{% translate "A avaliação finalizada é selada e não muda mais: uma correção é uma nova avaliação. Se ela estiver ligada a um atendimento seu em rascunho, o resumo vai para o atendimento." %}</p></div></div>
+{% include "med_nutrition/_assessment_results.html" %}
+<form method="post" class="form-actions">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}"><a class="btn btn-secondary" href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% translate "Voltar" %}</a><button type="submit" class="btn btn-primary">{% translate "Finalizar e selar" %}</button></form>
+{% endblock %}

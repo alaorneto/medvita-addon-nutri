@@ -1,0 +1,9 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Alimentos da clínica" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Alimentos" %}</p><h1>{% translate "Alimentos da clínica" %}</h1><p class="page-description">{% translate "Alimentos próprios e rótulos de industrializados, com os nutrientes por 100 g." %}</p></div>
+{% if library.writable %}<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-primary" href="{% url 'med_foods:custom_food_new' organization_id %}">{% translate "Novo alimento" %}</a></nav>{% endif %}</div>
+<div class="table-scroll table-stack mb-6"><table aria-label="{% translate "Alimentos da clínica" %}">
+<thead><tr><th scope="col">{% translate "Alimento" %}</th><th scope="col">{% translate "Origem" %}</th><th scope="col" class="col-number">{% translate "Energia (kcal/100 g)" %}</th><th scope="col">{% translate "Situação" %}</th></tr></thead>
+<tbody>{% for row in rows %}<tr><td data-label="{% translate "Alimento" %}"><a class="cell-primary" href="{% url 'med_foods:custom_food' organization_id row.food.sysid %}">{{ row.food.name }}</a>{% if row.food.brand %}<span class="cell-secondary">{{ row.food.brand }}</span>{% endif %}</td><td data-label="{% translate "Origem" %}">{% if row.food.label_source == "label" %}{% translate "Rótulo" %}{% else %}{% translate "Manual" %}{% endif %}</td><td class="col-number" data-label="{% translate "Energia (kcal/100 g)" %}">{{ row.energy|floatformat:"0" }}</td><td data-label="{% translate "Situação" %}">{% if row.food.is_active %}{% translate "Ativo" %}{% else %}{% translate "Desativado" %}{% endif %}</td></tr>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=4 message=_("Nenhum alimento da clínica.") hint=_("Cadastre um rótulo ou um alimento que as tabelas não têm.") %}{% endfor %}</tbody></table></div>
+{% endblock %}

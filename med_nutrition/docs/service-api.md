@@ -63,6 +63,35 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 
 O `expected_revision` dos itens é o do inquérito: toda mudança de item move a revisão dele.
 
+### `PlanService`
+
+Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeição, de um item ou de um substituto.
+
+| Método | O que faz |
+|---|---|
+| `draft(*, actor, chart_id, kind="calculated", title="", food_source="", energy_assessment_id=None, target_kcal=None, target_macros=(), starts_on=None, ends_on=None, template_id=None, idempotency_key)` | Rascunho; metas do gasto energético de uma avaliação do prontuário ou digitadas; de um modelo, refeições e alimentos fotografados de novo |
+| `plan(*, actor, plan_id)`, `plans(*, actor, chart_id)` | Leitura (com trilha) e lista do prontuário |
+| `set_details(...)`, `set_targets(...)` | Título, vigência, nota interna e orientações; metas |
+| `add_meal`, `update_meal`, `remove_meal`, `copy_meal` | Refeições (`time` em `"HH:MM"`) |
+| `add_item`, `update_item`, `remove_item`, `move_item(direction="up"/"down" ou meal_id=...)` | Itens fotografados; o alimento é da tabela do plano ou da clínica |
+| `totals(*, actor, plan_id)` | Totais por refeição e no dia, % das metas, energia por macronutriente e DRI |
+| `alerts(*, actor, plan_id)` | Alergias do prontuário e restrições do perfil contra os alimentos |
+| `finalize(*, actor, plan_id, acknowledge_alerts=False, expected_revision)` | Sela; `Conflict("alerts")` com alerta grave sem ciência; publica `plan_finalized` |
+| `supersede(*, actor, plan_id, idempotency_key)`, `archive(*, actor, plan_id, expected_revision)` | Plano novo a partir de um final; arquivar |
+| `change_food_source(*, actor, plan_id, food_source, confirm=False, expected_revision)` | Relatório da troca de tabela; grava só com `confirm` |
+| `suggest_substitutes(*, actor, plan_id, item_id, basis="group", query="")`, `add_substitute`, `remove_substitute` | Substituições por grupo ou por calorias |
+| `issue_document(*, actor, plan_id)` | Emite o plano final como documento do prontuário (idempotente) |
+
+`plan_of_document(*, actor, document_id)` (função do módulo) diz de que plano veio um documento, para quem lê o plano.
+
+### `TemplateService`
+
+| Método | O que faz |
+|---|---|
+| `templates(*, actor, include_inactive=False)` | Os da clínica e os pessoais do ator |
+| `create_from_plan(*, actor, plan_id, name, tags=(), personal=False, idempotency_key)` | Modelo a partir de um plano, sem dado do paciente |
+| `update(*, actor, template_id, name, tags=(), is_active=True, expected_revision)` | Renomear, etiquetar, desativar |
+
 ## DTOs
 
 | DTO | Campos |
@@ -75,13 +104,16 @@ O `expected_revision` dos itens é o do inquérito: toda mudança de item move a
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
 | `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
+| `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
 | `SurveyItemInput`, `SurveyItemInfo`, `SurveyHeader`, `SurveyInfo`, `DriComparisonInfo` | O item a incluir (`food_ref`, `quantity`, `measure` `""`/`"serving"`/sysid, `meal`, `times`, `period`), o item fotografado com as gramas por dia, o inquérito com os totais sem arredondar e `incomplete`, e cada nutriente contra a DRI (`status`, `percent`, `checked`) |
 | `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
 | `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
 
 ## Eventos publicados
 
-`med_nutrition.assessment_finalized` (`code`, `chart`, `patient`, `status`). O plano e a prescrição publicam os deles nos epics seguintes.
+`med_nutrition.assessment_finalized` e `med_nutrition.plan_finalized` (`code`, `chart`, `patient`, `status`). A prescrição publica o dela no epic seguinte.
+
+Tipo de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido).
 
 ## Histórico de versões
 | Versão | Mudança |

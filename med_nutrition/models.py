@@ -420,3 +420,185 @@ class DietarySurveyItem(OrganizationRecord):
 
     class Meta(OrganizationRecord.Meta):
         ordering = ("position", "sysid")
+
+
+class PlanTemplate(OrganizationRecord):
+    """A meal plan template of the clinic, or personal when ``author`` is set (RF-20); never patient data.
+
+    ``content`` is ``{"meals": [{"label", "time", "free_text", "items": [{"food_ref", "measure_key",
+    "quantity", "note"}]}]}``: the foods are read again (photographed) when a plan is made from it.
+    """
+
+    workspace = models.ForeignKey(NutritionWorkspace, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=120)
+    tags = models.JSONField(default=list, blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    kind = models.CharField(max_length=10, default="calculated")
+    content = models.JSONField(default=dict)
+    food_source_code = models.CharField(max_length=20, blank=True)
+    food_source_version = models.CharField(max_length=40, blank=True)
+    is_active = models.BooleanField(default=True)
+    immutable_fields = ("workspace_id", "author_id")
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("name", "sysid")
+
+
+class MealPlan(SealableMixin, ClinicalRecord):
+    """A meal plan (RF-16, RF-17): calculated (meals with photographed items) or free (meals with text).
+
+    The plan keeps the chosen food table (RN-05) and every item the photograph of its nutrients
+    (RN-06). Every change uses the plan revision as CAS; finalizing seals it with its meals, items
+    and substitutes. ``status`` and ``document`` stay outside the seal: a final plan may be archived
+    and issued as a document of the chart.
+    """
+
+    class Kind(models.TextChoices):
+        CALCULATED = "calculated", gettext_lazy("Calculado")
+        FREE = "free", gettext_lazy("Livre")
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", gettext_lazy("Rascunho")
+        FINAL = "final", gettext_lazy("Finalizado")
+        PUBLISHED = "published", gettext_lazy("Publicado")
+        ARCHIVED = "archived", gettext_lazy("Arquivado")
+
+    class Origin(models.TextChoices):
+        MANUAL = "manual", gettext_lazy("Manual")
+        TEMPLATE = "template", gettext_lazy("Modelo")
+        ASSISTANT = "assistant", gettext_lazy("Assistente")
+
+    code = models.CharField(max_length=20)
+    title = models.CharField(max_length=120, blank=True)
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.CALCULATED)
+    food_source_code = models.CharField(max_length=20, blank=True)
+    food_source_version = models.CharField(max_length=40, blank=True)
+    target_kcal = models.PositiveIntegerField(null=True, blank=True)
+    target_macros = models.JSONField(default=dict, blank=True)
+    energy_assessment = models.ForeignKey(
+        "EnergyAssessment", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    starts_on = models.DateField(null=True, blank=True)
+    ends_on = models.DateField(null=True, blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.DRAFT)
+    supersedes = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    template = models.ForeignKey(PlanTemplate, on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    internal_note = models.TextField(blank=True)
+    patient_guidance = models.TextField(blank=True)
+    origin = models.CharField(max_length=10, choices=Origin.choices, default=Origin.MANUAL)
+    approved_by = models.ForeignKey(
+        "sk_accounts.User", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    # Photographs of the patient for the DRI percentages, as in the survey.
+    sex = models.CharField(max_length=10)
+    age_months = models.PositiveIntegerField()
+    life_stage = models.CharField(max_length=10, blank=True)
+    # The serious alerts the author acknowledged when finalizing (RF-23).
+    acknowledged_alerts = models.JSONField(default=list, blank=True)
+    document = models.ForeignKey(
+        "med_records.ClinicalDocument", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    seal_fields = (
+        "code",
+        "title",
+        "kind",
+        "food_source_code",
+        "food_source_version",
+        "target_kcal",
+        "target_macros",
+        "starts_on",
+        "ends_on",
+        "internal_note",
+        "patient_guidance",
+        "origin",
+        "sex",
+        "age_months",
+        "life_stage",
+        "acknowledged_alerts",
+    )
+    immutable_fields = (
+        *ClinicalRecord.immutable_fields,
+        "code",
+        "author_id",
+        "supersedes_id",
+        "template_id",
+        "energy_assessment_id",
+    )
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(fields=("organization", "code"), name="med_nutrition_plan_code"),
+        ]
+        ordering = ("-created_at", "sysid")
+
+
+class Meal(OrganizationRecord):
+    """A meal of a plan; in a free plan only ``free_text``."""
+
+    plan = models.ForeignKey(MealPlan, on_delete=models.PROTECT, related_name="+")
+    label = models.CharField(max_length=60)
+    time = models.TimeField(null=True, blank=True)
+    position = models.PositiveSmallIntegerField()
+    free_text = models.TextField(blank=True)
+    seal_parent = "plan"
+    immutable_fields = ("plan_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("position", "sysid")
+
+
+class MealItem(OrganizationRecord):
+    """A food of a meal, photographed (RN-06). Access derives from the meal (two hops to the container);
+    the seal comes from the plan, kept here as an immutable reference."""
+
+    meal = models.ForeignKey(Meal, on_delete=models.PROTECT, related_name="+")
+    plan = models.ForeignKey(MealPlan, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveSmallIntegerField()
+    food_ref = models.CharField(max_length=40)
+    food_name = models.CharField(max_length=200)
+    source_code = models.CharField(max_length=20)
+    source_version = models.CharField(max_length=40)
+    group_code = models.CharField(max_length=40, blank=True)
+    nutrients_per_100g = models.JSONField(default=dict)
+    measure_key = models.CharField(max_length=40, blank=True)
+    measure_label = models.CharField(max_length=80, blank=True)
+    measure_grams = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True)
+    quantity = models.DecimalField(max_digits=8, decimal_places=3)
+    grams = models.DecimalField(max_digits=16, decimal_places=6)
+    note = models.CharField(max_length=200, blank=True)
+    # After a change of the food table, an item without an equivalent in the new table (RN-05).
+    source_mismatch = models.BooleanField(default=False)
+    seal_parent = "plan"
+    immutable_fields = ("meal_id", "plan_id")
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("position", "sysid")
+
+
+class MealItemSubstitute(OrganizationRecord):
+    """A substitute of an item (RF-18), by food group or by energy. Access derives from the plan: the core allows
+    three hops and the item is already the third (workspace, plan, meal, item)."""
+
+    class Basis(models.TextChoices):
+        GROUP = "group", gettext_lazy("Mesmo grupo")
+        KCAL = "kcal", gettext_lazy("Equivalência calórica")
+
+    item = models.ForeignKey(MealItem, on_delete=models.PROTECT, related_name="+")
+    plan = models.ForeignKey(MealPlan, on_delete=models.PROTECT, related_name="+")
+    food_ref = models.CharField(max_length=40)
+    food_name = models.CharField(max_length=200)
+    source_code = models.CharField(max_length=20)
+    source_version = models.CharField(max_length=40)
+    nutrients_per_100g = models.JSONField(default=dict)
+    measure_key = models.CharField(max_length=40, blank=True)
+    measure_label = models.CharField(max_length=80, blank=True)
+    measure_grams = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True)
+    quantity = models.DecimalField(max_digits=8, decimal_places=3)
+    grams = models.DecimalField(max_digits=16, decimal_places=6)
+    basis = models.CharField(max_length=5, choices=Basis.choices)
+    seal_parent = "plan"
+    immutable_fields = ("item_id", "plan_id")
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("created_at", "sysid")

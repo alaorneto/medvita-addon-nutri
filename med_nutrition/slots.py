@@ -145,8 +145,8 @@ def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
 
 
 def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
-    """Highlight of the patient header: last weight and BMI with its class, and "Gestante · N semanas"; nothing
-    before a finalized assessment or an active pregnancy."""
+    """Highlight of the patient header: last weight and BMI with its class, "Gestante · N semanas" and the plan in
+    force (at most three); nothing before a finalized assessment, an active pregnancy or a finalized plan."""
     from applications.med_records.service_api import RecordsService
     from skeleton.system.slots import Highlight
 
@@ -184,7 +184,39 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
                 )
             )
             break
+    current = _current_plan(actor, patient_id)
+    if current is not None:
+        items.append(
+            Highlight(
+                label=gettext("Plano alimentar"),
+                value=current.code,
+                tone="info",
+                href_name="med_nutrition:patient_section",
+                href_args=("patient_id",),
+            )
+        )
     return tuple(items[:3]) or None
+
+
+def _current_plan(actor: Any, patient_id: UUID) -> Any:
+    """The plan in force: the newest finalized (not archived) plan whose validity has not ended."""
+    from django.utils import timezone
+
+    from applications.med_records.service_api import RecordsService
+    from skeleton.service_api import NotFound
+
+    from .service_api import PlanService
+
+    today = timezone.localdate()
+    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
+        try:
+            plans = PlanService().plans(actor=actor, chart_id=chart.sysid)
+        except NotFound:
+            return None
+        for plan in plans:
+            if plan.status == "final" and (plan.ends_on is None or plan.ends_on >= today):
+                return plan
+    return None
 
 
 def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | None:
@@ -194,6 +226,16 @@ def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | N
         return None
     _record_assessment_read(actor, latest, "slot_med_nutrition_latest")
     return {"rows": rows[:5], "patient_id": patient_id}
+
+
+def _document_plan(*, request: Any, actor: Any, document_id: UUID) -> dict[str, Any] | None:
+    """Panel of an issued document of the chart: the plan it came from, for who reads that plan."""
+    from .service_api import plan_of_document
+
+    plan = plan_of_document(actor=actor, document_id=document_id)
+    if plan is None:
+        return None
+    return {"plan": plan}
 
 
 def contributions() -> tuple[Any, ...]:
@@ -236,6 +278,13 @@ def contributions() -> tuple[Any, ...]:
             method="post",
         ),
         made("med_patients.header_highlights", "med_nutrition.status", _("Nutrição"), context=_status),
+        made(
+            "med_records.document_panels",
+            "med_nutrition.source",
+            _("Plano alimentar"),
+            context=_document_plan,
+            template="med_nutrition/_document_plan_panel.html",
+        ),
         made(
             "med_patients.summary",
             "med_nutrition.latest_panel",

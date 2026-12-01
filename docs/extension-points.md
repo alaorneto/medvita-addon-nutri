@@ -13,7 +13,8 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 | `med_nutrition` | `AssessmentService` (avaliação antropométrica, composição corporal, curvas da OMS) | entregue (epic #19) |
 | `med_nutrition` | `PregnancyService` e o gasto energético no `AssessmentService` | entregue (epic #25) |
 | `med_nutrition` | `SurveyService` | entregue (epic #28) |
-| `med_nutrition` | `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #32 a #39) |
+| `med_nutrition` | `PlanService`, `TemplateService` | entregue (epic #32) |
+| `med_nutrition` | `ProductService`, `PrescriptionService` | planejado (epic #39) |
 
 ## Eventos de domínio
 
@@ -35,7 +36,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 
 | Encaixe (dono) | Contribuição | O que mostra | Situação |
 |---|---|---|---|
-| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com a classe (epic #19) e "Gestante · N semanas" (epic #25); plano vigente (planejado, epic #32) | parcial |
+| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com a classe (epic #19), "Gestante · N semanas" (epic #25) e o plano vigente (epic #32), até três | entregue |
 | `med_records.clinical_highlights` (Core) | `med_nutrition.clinical` | Padrão alimentar e restrições do perfil (entregue, epic #13); gestação e meta energética (planejado, epics #25 e #32) | parcial |
 | `med_patients.notices` (Core) | `med_nutrition.notices` | "Plano alimentar vence em N dias"; "Avaliação há mais de 90 dias" | planejado (epics #19 e #32) |
 | `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Últimas cinco avaliações (entregue, epic #19); plano vigente (planejado, epic #32) | parcial |
@@ -43,7 +44,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `med_records.chart_overview` (Core) | `med_nutrition.overview` | Perfil nutricional do prontuário (entregue, epic #13); avaliações, planos e prescrições (planejado) | parcial |
 | `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" (leva à aba Nutrição até a avaliação existir); "Plano alimentar" virá no epic #32 | entregue (epic #13) |
 | `med_scheduling.appointment_actions` (Core) | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento | entregue (epic #13) |
-| `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" | planejado (epic #32) |
+| `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" no documento emitido de um plano | entregue (epic #32) |
 | `med_portal.patient_home` (Business) | `med_nutrition.published_plan` | O plano publicado ao paciente (RN-15) | pendente até o portal do Business existir (epic #48) |
 | `med_portal.patient_menu` (Business) | `med_nutrition.plan_tab` | "Meu plano alimentar" | pendente até o portal do Business existir (epic #48) |
 

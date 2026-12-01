@@ -88,18 +88,22 @@ def clinical_row(
     """One clinical row by ``sysid``: ``NotFound`` when either side denies reading; ``Forbidden`` when
     the actor reads it but may not write (the workspace or the chart is read-only)."""
     pk = as_uuid(row_id, field=field)
-    row = clinical_queryset(model, actor=actor, action="read").filter(pk=pk).first()
-    if row is None:
-        raise NotFound()
     if write:
+        # The update side first (it also needs the chart readable); only a refusal asks the read side, to
+        # tell "not found" from "read only". One pass of the conjunction on the common path (RNF-12).
         writable = clinical_queryset(model, actor=actor, action="update").filter(pk=pk)
         if lock:
             writable = writable.select_for_update()
         found = writable.first()
         if found is None:
-            raise Forbidden()
+            if clinical_queryset(model, actor=actor, action="read").filter(pk=pk).exists():
+                raise Forbidden()
+            raise NotFound()
         clinical_chart(actor=actor, chart_id=found.chart_id, write=True)
         return found
+    row = clinical_queryset(model, actor=actor, action="read").filter(pk=pk).first()
+    if row is None:
+        raise NotFound()
     return row
 
 

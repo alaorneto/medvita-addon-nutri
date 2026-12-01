@@ -378,3 +378,168 @@ def register_surveys() -> None:
         )
     )
     register_sequence(SequenceSpec(key=SURVEY_SEQUENCE, period="none", template="I{number:08d}", owner_app=APP_LABEL))
+
+
+PLAN_SEQUENCE = "med_nutrition.plan"
+MEAL_PLAN_DOCUMENT = "med_nutrition.meal_plan"
+_PHOTO_FIELDS = (
+    "food_ref",
+    "food_name",
+    "source_code",
+    "source_version",
+    "nutrients_per_100g",
+    "measure_key",
+    "measure_label",
+    "measure_grams",
+    "quantity",
+    "grams",
+)
+_PHOTO_SENSITIVE = (
+    "food_ref",
+    "food_name",
+    "nutrients_per_100g",
+    "measure_label",
+    "measure_grams",
+    "quantity",
+    "grams",
+)
+
+
+def register_plans() -> None:
+    """The meal plan (sealed when finalized), its meals, items and substitutes, and the templates (#33 to #38)."""
+    from applications.med_records.service_api import DocumentKind, register_document_kind
+    from skeleton.events.registry import EventType, register_event_type
+    from skeleton.sequences.registry import SequenceSpec, register_sequence
+    from skeleton.system.registry import SealPolicy, TableSpec, register
+
+    from .models import Meal, MealItem, MealItemSubstitute, MealPlan, PlanTemplate
+
+    register(
+        TableSpec(
+            model=PlanTemplate,
+            description=_("Modelos de plano alimentar da clínica ou pessoais, sem dado de paciente."),
+            label=_("Modelos de plano alimentar"),
+            scope="organization",
+            read_fields=(
+                "workspace",
+                "name",
+                "tags",
+                "author",
+                "kind",
+                "content",
+                "food_source_code",
+                "food_source_version",
+                "is_active",
+            ),
+            write_fields=(),
+            sensitive_fields=(),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+    register(
+        TableSpec(
+            model=MealPlan,
+            description=_("Planos alimentares: rascunho do autor até a finalização, que sela o plano."),
+            label=_("Planos alimentares"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "code",
+                "title",
+                "kind",
+                "food_source_code",
+                "food_source_version",
+                "target_kcal",
+                "target_macros",
+                "energy_assessment",
+                "starts_on",
+                "ends_on",
+                "author",
+                "status",
+                "supersedes",
+                "template",
+                "internal_note",
+                "patient_guidance",
+                "origin",
+                "approved_by",
+                "sex",
+                "age_months",
+                "life_stage",
+                "acknowledged_alerts",
+                "document",
+                "seal_digest",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "title",
+                "target_kcal",
+                "target_macros",
+                "internal_note",
+                "patient_guidance",
+                "sex",
+                "age_months",
+                "life_stage",
+                "acknowledged_alerts",
+            ),
+            expose_api=False,
+            access_parent="workspace",
+            seal=SealPolicy(attachments="frozen", comments="frozen"),
+        )
+    )
+    register(
+        TableSpec(
+            model=Meal,
+            description=_("Refeições de cada plano alimentar."),
+            label=_("Refeições"),
+            scope="organization",
+            read_fields=("plan", "label", "time", "position", "free_text"),
+            write_fields=(),
+            sensitive_fields=("label", "time", "free_text"),
+            expose_api=False,
+            access_parent="plan",
+        )
+    )
+    register(
+        TableSpec(
+            model=MealItem,
+            description=_("Alimentos de cada refeição, fotografados com a tabela, a versão e os nutrientes."),
+            label=_("Itens das refeições"),
+            scope="organization",
+            read_fields=("meal", "plan", "position", *_PHOTO_FIELDS, "group_code", "note", "source_mismatch"),
+            write_fields=(),
+            sensitive_fields=(*_PHOTO_SENSITIVE, "note"),
+            expose_api=False,
+            access_parent="meal",
+        )
+    )
+    register(
+        TableSpec(
+            model=MealItemSubstitute,
+            description=_("Substitutos de cada item, por grupo ou por equivalência calórica."),
+            label=_("Substituições"),
+            scope="organization",
+            read_fields=("item", "plan", *_PHOTO_FIELDS, "basis"),
+            write_fields=(),
+            sensitive_fields=_PHOTO_SENSITIVE,
+            expose_api=False,
+            # The core allows at most 3 hops and the item is already the third (workspace, plan, meal, item).
+            access_parent="plan",
+        )
+    )
+    register_sequence(SequenceSpec(key=PLAN_SEQUENCE, period="none", template="P{number:08d}", owner_app=APP_LABEL))
+    register_event_type(
+        EventType(
+            code="med_nutrition.plan_finalized",
+            table_key="med_nutrition.mealplan",
+            payload_fields=("code", "chart", "patient", "status"),
+            owner_app=APP_LABEL,
+        )
+    )
+    register_document_kind(
+        DocumentKind(
+            code=MEAL_PLAN_DOCUMENT,
+            label=_("Plano alimentar"),
+            notice=_("Emitido pela nutrição clínica a partir de um plano finalizado; as tabelas ficam no plano."),
+        )
+    )

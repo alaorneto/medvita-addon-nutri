@@ -8,3 +8,7 @@
 .mn-median { stroke: var(--color-success); }
 .mn-sd2 { stroke: var(--color-warning); stroke-dasharray: 4 3; }
 .mn-sd3 { stroke: var(--color-danger); stroke-dasharray: 2 3; }
+
+/* Meal plan editor and printout. */
+.med-nutrition-quantity { width: 6rem; }
+@media print { .med-nutrition-no-print { display: none; } }

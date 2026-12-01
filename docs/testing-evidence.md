@@ -21,6 +21,8 @@ Ambiente: Windows 11, Python 3.14, núcleo `v0.15.0`, Medvita Core `v0.4.0`, Pos
 - `tests/test_end_to_end_consultation.py` → consulta chegou → avaliação pela consulta → gasto energético → resumo no atendimento → plano com as metas do gasto → substituição → plano emitido → atendimento assinado → selos do atendimento, do documento, do plano e da avaliação verificados; dados de demonstração fictícios e idempotentes.
 - `med_nutrition/tests/test_trail.py` → leituras de avaliação, inquérito, plano, prescrição, gestação, evolução, aba Nutrição e do destaque do cabeçalho na trilha do prontuário, com a origem; leitura negada não grava.
 - `tests/test_policies_conjunction.py` → nenhum `authorized_queryset` fora de `policies.py`; 12 métodos com prontuário × 3 casos incompletos → `NotFound`.
+- `tests/test_derived_contracts.py` → o contrato de derivação do núcleo (`assert_derived_access_contract`) passa para plano, refeição, item da refeição (a tabela de 3 saltos), substituto, item do inquérito e item da prescrição.
+- `tests/test_docs_links.py` → todo link relativo e âncora dos arquivos Markdown existe.
 - `python -m django check --fail-level WARNING`, `makemigrations --check`, `ruff check .`, `ruff format --check .` e `python -m skeleton.system.packages doctor` das duas apps → limpos.
 - CI: PRs #53 a #60 verdes (`lint`, `test` em 3.12 e 3.14, `packages`, `performance`, Verificação do PR); #61 e o do epic #43, conforme o CI deles.
 

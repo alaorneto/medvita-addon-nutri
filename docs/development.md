@@ -44,7 +44,7 @@ No PowerShell: `python tools/devenv.py --powershell | Invoke-Expression`.
 | `TEST_MIGRATION_DATABASE_URL` | o mesmo banco com a role `skeleton_owner` (migrations) |
 | `SKELETON_TEST_PG_DUMP` | opcional: caminho do `pg_dump` da mesma versão do servidor |
 
-As duas URLs têm senha: ficam no ambiente ou num `.env` na raiz, que o Git ignora e que os settings do hospedeiro leem. O script nunca as imprime.
+As duas URLs têm senha: ficam no ambiente ou num `.env` na raiz, que o Git ignora e que os settings do hospedeiro leem. O script nunca as imprime. No Windows, escreva os caminhos do `.env` com barra normal (`C:/.../pg_dump.exe`): carregado pelo bash (`set -a; . ./.env`), a barra invertida some, o `pg_dump` não é achado e cada teste migra o banco do zero.
 
 ## Banco de teste
 
@@ -78,6 +78,19 @@ Todos a partir da raiz, com o virtualenv e as variáveis carregados.
 | Diagnóstico de um pacote | `python -m skeleton.system.packages doctor med_foods --git-ref HEAD` (só enxerga o que está commitado) |
 
 Se `python -m django <comando>` não achar um comando do núcleo com os settings do hospedeiro, é defeito a relatar, não a contornar copiando um `manage.py`.
+
+## Tabelas de alimentos no ambiente
+
+O banco nasce sem tabela de composição: a migration nunca carrega catálogo. Para navegar com dados, carregue as amostras do carregador (que **não** são dados de referência, veja `med_foods/tests/data/README.md`) ou a tabela oficial convertida (`tools/README.md`):
+
+```bash
+python -m django load_food_groups --version v1 --confirm
+python -m django load_food_table taco med_foods/tests/data/taco_sample.csv --version taco-amostra --confirm
+python -m django load_food_table pof med_foods/tests/data/pof_sample.csv --version pof-amostra --confirm
+python -m django load_household_measures pof med_foods/tests/data/pof_measures_sample.csv --version pof-amostra --confirm
+```
+
+Sem `--confirm`, cada comando só valida. Uma versão carregada nunca muda: outra carga com o mesmo nome e outro conteúdo é recusada.
 
 ## Testes
 

@@ -8,7 +8,7 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 
 | App | Classes | Situação |
 |---|---|---|
-| `med_foods` | `FoodService` (busca, vetores de nutrientes, medidas, fontes, alimentos próprios, configuração) | planejado (epic #8) |
+| `med_foods` | `FoodService` (busca, vetores de nutrientes, medidas, fontes, alimentos próprios, configuração) e a soma pura `compute.sum_items` ([referência](../med_foods/docs/service-api.md)) | entregue (epic #8) |
 | `med_nutrition` | `NutritionService`, `AssessmentService`, `PregnancyService`, `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #13 a #39) |
 
 ## Eventos de domínio
@@ -52,10 +52,10 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `register_timeline_provider` (`med_patients`) | `med_nutrition.timeline` | Avaliações, planos e prescrições na linha do tempo, sem conteúdo | planejado (epic #13) |
 | `register_patient_data_provider` (`med_patients`) | `med_nutrition.data` | Datas e códigos no relatório do titular (LGPD) | planejado (epic #13) |
 | `register_retention_guard` (`med_patients`) | `med_nutrition.retention` | Veta anonimizar paciente com registro do Nutri nos últimos 20 anos | planejado (epic #13) |
-| `register_setup_step` (`med_patients`) | `med_foods.setup`, `med_nutrition.setup` | Passos "Carregar tabela de alimentos" e "Configurar nutrição" | planejado (epics #8 e #13) |
+| `register_setup_step` (`med_patients`) | `med_foods.setup`, `med_nutrition.setup` | Passos "Tabela de alimentos" (entregue, epic #8) e "Configurar nutrição" (planejado, epic #13) | parcial |
 | `register_consent_purpose` (`med_patients`) | `med_nutrition.patient_app` | Finalidade do envio do plano ao paciente | planejado (fase 2, epic #48) |
 | Escopo de exames por conselho (`med_records`) | `med_nutrition.council` | O que o nutricionista pode pedir, pela seleção da organização | planejado (epic #39) |
 
 ## Perfis de acesso
 
-`med_nutrition` declara os perfis Nutricionista (`med_nutrition.nutritionist`) e Nutrólogo (`med_nutrition.nutrologist`) e contribui para o perfil Profissional de saúde do Core (`med_patients.health_professional`) com as tabelas de `med_foods` e `med_nutrition` (planejado, epic #13). Perfil diz o que a pessoa acessa; o que ela pode prescrever vem do conselho na ficha do profissional.
+`med_foods` contribui com leitura e alteração da biblioteca de alimentos (`med_foods.foodlibrary`) para os perfis Profissional de saúde e Médico do Core (entregue, epic #8). `med_nutrition` declara os perfis Nutricionista (`med_nutrition.nutritionist`) e Nutrólogo (`med_nutrition.nutrologist`) e contribui para o perfil Profissional de saúde do Core (`med_patients.health_professional`) com as tabelas de `med_foods` e `med_nutrition` (planejado, epic #13). Perfil diz o que a pessoa acessa; o que ela pode prescrever vem do conselho na ficha do profissional.

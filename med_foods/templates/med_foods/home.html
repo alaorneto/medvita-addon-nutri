@@ -1,0 +1,14 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Alimentos" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Alimentos" %}</p><h1>{% translate "Alimentos" %}</h1><p class="page-description">{% translate "Tabelas de composição, alimentos próprios e rótulos de industrializados da clínica." %}</p></div>
+<nav class="toolbar" aria-label="{% translate "Ações" %}">{% if library %}<a class="btn btn-primary" href="{% url 'med_foods:food_search' organization_id %}">{% include "skeleton/web/components/icon.html" with name="search" class="size-4" %}{% translate "Buscar alimento" %}</a><a class="btn btn-secondary" href="{% url 'med_foods:custom_foods' organization_id %}">{% translate "Alimentos da clínica" %}</a>{% elif manager %}<a class="btn btn-primary" href="{% url 'med_foods:setup' organization_id %}">{% translate "Configurar a biblioteca" %}</a>{% endif %}</nav></div>
+{% if not library %}{% include "skeleton/web/components/empty-state.html" with message=_("A biblioteca de alimentos ainda não foi configurada.") hint=_("Configure a biblioteca para os profissionais buscarem alimentos e cadastrarem os da clínica.") %}
+{% else %}
+<h2 class="section-heading" id="sources-heading">{% translate "Tabelas de composição carregadas" %}</h2>
+<div class="table-scroll table-stack mb-6"><table aria-labelledby="sources-heading">
+<thead><tr><th scope="col">{% translate "Tabela" %}</th><th scope="col">{% translate "Versão" %}</th><th scope="col" class="col-date">{% translate "Carregada em" %}</th></tr></thead>
+<tbody>{% for item in sources %}<tr><td data-label="{% translate "Tabela" %}"><span class="cell-primary">{{ item.name }}</span><span class="cell-secondary">{{ item.citation }}</span></td><td data-label="{% translate "Versão" %}" translate="no">{{ item.version }}</td><td class="col-date" data-label="{% translate "Carregada em" %}">{{ item.loaded_at|moment:"date" }}</td></tr>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=3 message=_("Nenhuma tabela de composição carregada.") hint=_("Quem opera a instalação carrega a TACO e a POF pelo comando load_food_table.") %}{% endfor %}</tbody></table></div>
+<p class="helptext">{% blocktranslate count counter=own_count %}{{ counter }} alimento próprio ativo.{% plural %}{{ counter }} alimentos próprios ativos.{% endblocktranslate %}</p>
+{% endif %}
+{% endblock %}

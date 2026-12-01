@@ -17,7 +17,7 @@ from uuid import UUID
 # Load order of the Medvita Core apps: a dependency comes first. Each epic of this repository adds
 # its apps to NUTRI_APPS (and to tools/devenv.py and the CI) so the fixture opens and activates them.
 CORE_APPS = ("med_patients", "med_scheduling", "med_records", "med_finance")
-NUTRI_APPS: tuple[str, ...] = ()
+NUTRI_APPS: tuple[str, ...] = ("med_foods",)
 # The reference app of the harness (tests/apps), never published.
 REFERENCE_APPS = ("nutri_reference",)
 PASSWORD = "clinic-fixture-password"  # noqa: S105 - disposable identity of the test database

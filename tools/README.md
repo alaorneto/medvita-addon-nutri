@@ -1,0 +1,27 @@
+# Ferramentas de desenvolvimento
+
+Scripts que nunca entram num pacote.
+
+| Script | Para quê |
+|---|---|
+| `devenv.py` | Imprime as variáveis de desenvolvimento (`docs/development.md`) |
+| `convert_taco.py`, `convert_pof.py` | Convertem a planilha oficial, salva como CSV, no CSV canônico de `load_food_table` (convenções em `food_tables.py`) |
+
+## Tabelas de composição
+
+| Tabela | Onde baixar | Citação |
+|---|---|---|
+| TACO, 4ª edição revisada e ampliada | Núcleo de Estudos e Pesquisas em Alimentação da Unicamp: <https://www.nepa.unicamp.br/> (publicações, TACO) | Núcleo de Estudos e Pesquisas em Alimentação (NEPA). Tabela brasileira de composição de alimentos – TACO. 4. ed. rev. e ampl. Campinas: NEPA/UNICAMP, 2011. |
+| POF 2017–2018, Tabela de Composição Nutricional dos Alimentos Consumidos no Brasil | IBGE: <https://www.ibge.gov.br/> (Pesquisa de Orçamentos Familiares 2017-2018, publicação da tabela de composição nutricional) | Instituto Brasileiro de Geografia e Estatística (IBGE). Pesquisa de Orçamentos Familiares 2017-2018: tabela de composição nutricional dos alimentos consumidos no Brasil. Rio de Janeiro: IBGE, 2020. |
+
+A TBCA (USP/FoRC) não é carregada nesta versão: a licença dela (CC BY-NC-ND 4.0) proíbe uso comercial sem autorização (decisão D-04 do plano).
+
+## Passo a passo de uma carga
+
+1. Baixe a planilha oficial e salve a aba da composição como CSV (UTF-8).
+2. `python tools/convert_taco.py oficial.csv taco.csv --groups grupos_taco.csv`. O arquivo de grupos (`source_code;group_code`, com os códigos de `med_foods/refdata/food_groups_v1.csv`) é escrito por um nutricionista: as tabelas oficiais não trazem grupo de substituição. Confira as colunas que o script lista como não mapeadas.
+3. `python -m django load_food_table taco taco.csv --version taco-4ed` só valida; acrescente `--confirm` para gravar.
+4. Medidas caseiras (POF): `python -m django load_household_measures pof medidas.csv --version pof-2017 --confirm`, com o arquivo `source_code;label;grams`.
+5. Grupos de substituição: `python -m django load_food_groups --version v1 --confirm`.
+
+Uma versão carregada nunca muda: correção é uma versão nova (`taco-4ed-r2`), que vira a corrente; os planos e inquéritos antigos guardam a fotografia da versão que usaram.

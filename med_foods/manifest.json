@@ -58,6 +58,30 @@
             "table_key": "med_foods.foodlibrary"
           }
         ]
+      },
+      {
+        "profile": "med_nutrition.nutritionist",
+        "table_permissions": [
+          {
+            "actions": [
+              "read",
+              "update"
+            ],
+            "table_key": "med_foods.foodlibrary"
+          }
+        ]
+      },
+      {
+        "profile": "med_nutrition.nutrologist",
+        "table_permissions": [
+          {
+            "actions": [
+              "read",
+              "update"
+            ],
+            "table_key": "med_foods.foodlibrary"
+          }
+        ]
       }
     ],
     "administration": {

@@ -70,6 +70,10 @@ A segunda condição só restringe; se um lado nega, a resposta é negar, sem es
 - A recepção não recebe concessão nos contêineres clínicos; num consultório com arquivo por profissional, a separação do arquivo vale para o Nutri.
 - `med_foods` não tem dado de paciente: o contêiner basta.
 
+## Perfis de acesso
+
+Os perfis declarados pelas apps viram, em cada organização, um papel e um grupo geridos pelo núcleo. O Nutri declara Nutricionista e Nutrólogo e contribui para Profissional de saúde e Médico do Core com as tabelas dele; o administrador só põe e tira pessoas dos grupos. Perfil nunca dá capacidade, e o que a pessoa prescreve vem do conselho na ficha do profissional (CRM ou CRN ativo), não do perfil.
+
 ## Encaixes de interface
 
 O Nutri contribui nas telas do Core pelos encaixes declarados lá (cabeçalho e avisos do paciente, abas, resumo, faixa clínica do prontuário, ações da consulta e do atendimento, painéis do documento), sempre por nome (`skeleton.system.slots.contribute`). A lista está em [`extension-points.md`](extension-points.md). Contribuição para encaixe de pacote que a clínica não tem (portal do Business) fica inerte.

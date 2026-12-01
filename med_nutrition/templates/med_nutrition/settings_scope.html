@@ -1,0 +1,13 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "O que o nutricionista pode prescrever" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Nutrição" %}</p><h1>{% translate "O que o nutricionista pode prescrever" %}</h1><p class="page-description">{% translate "Só o que estiver marcado fica disponível ao nutricionista nas prescrições e nos pedidos de exame. O médico (CRM) não depende desta lista." %}</p></div></div>
+{% if not configure %}<div class="message info mb-4" role="status">{% include "skeleton/web/components/icon.html" with name="info" %}<div class="min-w-0">{% translate "Só um nutricionista com conselho ativo e acesso de administração altera esta lista." %}</div></div>{% endif %}
+{% if version.decided_at %}<p class="helptext mb-4">{% blocktranslate with who=version.decided_by_council_label count counter=version.enabled_count %}{{ counter }} item liberado. Última alteração por {{ who }}{% plural %}{{ counter }} itens liberados. Última alteração por {{ who }}{% endblocktranslate %}, {{ version.decided_at|moment }}.</p>{% else %}<p class="helptext mb-4">{% translate "Nada liberado ainda: o nutricionista não prescreve suplementos nem pede exames." %}</p>{% endif %}
+{% if not groups %}{% include "skeleton/web/components/empty-state.html" with message=_("A lista do pacote não foi carregada.") hint=_("Quem opera a instalação carrega a lista pelo comando load_scope_catalog.") %}
+{% else %}
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="token" value="{{ version.token }}">
+{% for group in groups %}<fieldset class="form-section"><legend>{{ group.label }}</legend><div class="form-stack">{% for item in group.items %}<label class="checkbox"><input type="checkbox" name="enabled" value="{{ item.kind }}:{{ item.code }}"{% if item.enabled %} checked{% endif %}{% if not configure %} disabled{% endif %}> <span>{{ item.label }}{% if item.group %} <span class="text-body-subtle">· {{ item.group }}</span>{% endif %}</span></label>{% endfor %}</div></fieldset>{% endfor %}
+{% if configure %}<div class="field"><label for="note">{% translate "Observação (opcional)" %}</label><input id="note" name="note" type="text" maxlength="300" autocomplete="off"></div>
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Salvar a lista" %}</button></div>{% endif %}</form>
+{% endif %}
+{% endblock %}

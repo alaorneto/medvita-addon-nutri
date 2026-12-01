@@ -121,18 +121,18 @@ def test_pages_of_the_app(clinic, subtests):
         from .helpers import arrived_appointment
 
         appointment = arrived_appointment(clinic, clinic.a, patient.sysid)
-        response = client_for(clinic.a.nutritionist).get(
-            reverse("med_nutrition:appointment_assess", args=(clinic.a.pk, appointment.sysid))
-        )
-        assert response.status_code == 302 and response["Location"].startswith(section)
+        address = reverse("med_nutrition:appointment_assess", args=(clinic.a.pk, appointment.sysid))
+        assert client_for(clinic.a.nutritionist).get(address).status_code == 405
+        response = client_for(clinic.a.nutritionist).post(address)
+        assert response.status_code == 302 and "/assessments/" in response["Location"]
         with clinic.as_user(clinic.a.nutritionist) as actor:
             encounter = RecordsService().start_encounter(actor=actor, chart_id=chart.sysid, idempotency_key="e1")
-        response = client_for(clinic.a.nutritionist).get(
+        response = client_for(clinic.a.nutritionist).post(
             reverse(
                 "med_nutrition:draft_assess", args=(clinic.a.pk, patient.sysid, chart.sysid, encounter.header.sysid)
             )
         )
-        assert response.status_code == 302 and str(chart.archive_id) in response["Location"]
+        assert response.status_code == 302 and response["Location"].endswith("/edit/")
     with subtests.test("setup page checks the clinical profiles"):
         form = client_for(clinic.a.admin).get(reverse("med_nutrition:setup", args=(clinic.a.pk,))).context["form"]
         assert str(clinic.a.groups["professionals"]) in form["member_groups"].value()

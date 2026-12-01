@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 from dataclasses import dataclass
 from datetime import datetime
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
@@ -33,7 +34,14 @@ APP_LABEL = "med_nutrition"
 TEXT_LIMIT = 2000
 
 __all__ = [
+    "AssessmentHeader",
+    "AssessmentInfo",
+    "AssessmentService",
+    "CompositionInfo",
     "CouncilScope",
+    "FinalizeResult",
+    "GrowthInfo",
+    "ProtocolOption",
     "NutritionService",
     "ProfileInfo",
     "ProfileInput",
@@ -440,3 +448,466 @@ class NutritionService(ServiceAPI):
             )
             created.append(info.sysid)
         return tuple(created)
+
+
+# ============================================================================ assessments (#23)
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentHeader:
+    """An assessment without its measures: what lists, the timeline and the slots show."""
+
+    sysid: UUID
+    code: str
+    chart_id: UUID
+    patient_id: UUID
+    assessed_at: datetime
+    status: str
+    author_id: UUID
+    weight_kg: Decimal | None
+    bmi: Decimal | None
+    bmi_class: str
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class CompositionInfo:
+    protocol_code: str
+    protocol_version: int
+    fat_formula: str
+    fat_formula_version: int
+    body_density: Decimal | None
+    fat_percent: Decimal
+    fat_mass_kg: Decimal | None
+    lean_mass_kg: Decimal | None
+    checked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class GrowthInfo:
+    indicator: str
+    reference: str
+    value: Decimal
+    zscore: Decimal
+    percentile: Decimal
+    classification: str
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentInfo:
+    header: AssessmentHeader
+    encounter_id: UUID | None
+    supersedes_id: UUID | None
+    sex: str
+    age_days: int
+    age_months: int
+    bmi_zscore: Decimal | None
+    note: str
+    measures: tuple[tuple[str, Decimal], ...]
+    compositions: tuple[CompositionInfo, ...]
+    growth: tuple[GrowthInfo, ...]
+    sealed: bool
+    seal_digest: str
+    writable: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ProtocolOption:
+    code: str
+    label: str
+    available: bool
+    reason: str
+    checked: bool
+
+
+@dataclass(frozen=True, slots=True)
+class FinalizeResult:
+    """The sealed assessment and what happened to the summary in the encounter of the chart."""
+
+    assessment: AssessmentInfo
+    summary_saved: bool
+    summary_reason: str
+
+
+def _assessment_header(row: Any, weight: Decimal | None) -> AssessmentHeader:
+    return AssessmentHeader(
+        row.pk,
+        row.code,
+        row.chart_id,
+        row.patient_id,
+        row.assessed_at,
+        row.status,
+        row.author_id,
+        weight,
+        row.bmi,
+        row.bmi_class,
+        row.revision,
+    )
+
+
+def _children(model: type, actor: Any, row: Any) -> Any:
+    return policies.child_queryset(model, actor=actor, action="read", field="assessment", parents=[row.pk])
+
+
+def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
+    from .models import AnthropometricMeasure, BodyCompositionResult, GrowthAssessment
+
+    measures = {item.measure: item.value for item in _children(AnthropometricMeasure, actor, row)}
+    compositions = tuple(
+        CompositionInfo(
+            item.protocol_code,
+            item.protocol_version,
+            item.fat_formula,
+            item.fat_formula_version,
+            item.body_density,
+            item.fat_percent,
+            item.fat_mass_kg,
+            item.lean_mass_kg,
+            item.checked,
+        )
+        for item in _children(BodyCompositionResult, actor, row).order_by("protocol_code")
+    )
+    growth_rows = tuple(
+        GrowthInfo(item.indicator, item.reference, item.value, item.zscore, item.percentile, item.classification)
+        for item in _children(GrowthAssessment, actor, row).order_by("indicator")
+    )
+    return AssessmentInfo(
+        _assessment_header(row, measures.get("weight_kg")),
+        row.encounter_id,
+        row.supersedes_id,
+        row.sex,
+        row.age_days,
+        row.age_months,
+        row.bmi_zscore,
+        row.note,
+        tuple(sorted(measures.items())),
+        compositions,
+        growth_rows,
+        row.sealed_at is not None,
+        row.seal_digest,
+        row.sealed_at is None and row.author_id == actor.pk,
+    )
+
+
+def _record_assessment_read(actor: Any, row: Any, via: str) -> None:
+    from applications.med_records.service_api import RecordsService
+
+    RecordsService().record_read(
+        actor=actor,
+        chart_id=row.chart_id,
+        target_app=APP_LABEL,
+        target_table="med_nutrition.assessment",
+        target_id=row.pk,
+        via=via,
+    )
+
+
+def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> Any:
+    """The actor's own draft, locked, with CAS: ``Conflict("final")`` once finalized, ``Forbidden`` for another author."""
+    from .models import Assessment
+
+    row = policies.clinical_row(
+        Assessment, actor=actor, row_id=assessment_id, field="assessment_id", write=True, lock=True
+    )
+    if row.sealed_at is not None:
+        raise Conflict("final", gettext("A avaliação já foi finalizada: corrija com uma nova avaliação."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem iniciou a avaliação a altera."))
+    common.check_revision(row, expected_revision)
+    return row
+
+
+def _touch_profile(actor: Any, chart_id: UUID, when: Any) -> None:
+    """The last entry of the Nutri in the chart (retention guard, RN-13), kept on the nutrition profile."""
+    profile = policies.clinical_queryset(NutritionProfile, actor=actor, action="update", chart_id=chart_id).first()
+    if profile is not None and profile.last_entry_at < when:
+        common.apply_changes(profile, {"last_entry_at": when})
+
+
+def _measure_message(reason: str) -> str:
+    if reason == "unknown":
+        return gettext("Medida desconhecida.")
+    if reason == "not_a_number":
+        return gettext("Use um número.")
+    return gettext("Fora da faixa válida.")
+
+
+def _create_assessment(
+    actor: Any, *, chart_id: UUID, encounter_id: UUID | None, idempotency_key: str, supersedes: Any = None
+) -> AssessmentInfo:
+    from django.utils import timezone
+
+    from applications.med_patients.service_api import PatientService
+    from applications.med_records.service_api import RecordsService
+    from skeleton.service_api.sequences import SequenceService
+
+    from .assessments import age_of
+    from .models import Assessment
+    from .registration import ASSESSMENT_SEQUENCE
+
+    key = common.key(idempotency_key)
+    container, chart = policies.require_clinical_create(Assessment, actor=actor, chart_id=chart_id)
+    sysid = common.deterministic_id("assessment", actor, key)
+    existing = Assessment.objects.filter(pk=sysid).first()
+    if existing is not None:
+        return _assessment_info(actor, existing)
+    encounter = None
+    if encounter_id is not None:
+        encounter = RecordsService().encounter(actor=actor, encounter_id=encounter_id).header
+        if encounter.chart_id != chart.sysid:
+            raise NotFound()
+    patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
+    now = timezone.now()
+    days, months = age_of(patient.birth_date, now.date()) if patient.birth_date else (0, 0)
+    row = Assessment(
+        sysid=sysid,
+        organization_id=container.organization_id,
+        workspace=container,
+        chart_id=chart.sysid,
+        archive_id=chart.archive_id,
+        patient_id=chart.patient_id,
+        code=SequenceService().next_number(actor=actor, key=ASSESSMENT_SEQUENCE).formatted,
+        assessed_at=now,
+        author_id=actor.pk,
+        encounter_id=encounter.sysid if encounter else None,
+        supersedes_id=supersedes.pk if supersedes is not None else None,
+        sex=patient.sex if patient.sex in ("male", "female") else "unknown",
+        age_days=days,
+        age_months=months,
+    )
+    row.save()
+    _touch_profile(actor, chart.sysid, now)
+    if supersedes is not None:
+        from .assessments import measures_of
+        from .models import AnthropometricMeasure
+
+        for code, value in measures_of(supersedes).items():
+            AnthropometricMeasure(organization_id=row.organization_id, assessment=row, measure=code, value=value).save()
+    return _assessment_info(actor, row)
+
+
+class AssessmentService(ServiceAPI):
+    """Nutrition assessments: measures, BMI, body composition and WHO growth, sealed when finalized (RF-09 to RF-11)."""
+
+    app_label = APP_LABEL
+
+    @service_method(read_only=False, since="0.1.0")
+    def start(
+        self, *, actor: Any, chart_id: UUID, encounter_id: UUID | None = None, idempotency_key: str
+    ) -> AssessmentInfo:
+        """Start a draft assessment of the chart's patient, optionally linked to an encounter of the chart.
+
+        The sex and the age are read from the patient (``PatientService.get``) and photographed.
+        Autorização: alteração no espaço **e** no prontuário; com ``encounter_id``, leitura do atendimento.
+        Erros: NotFound para prontuário, espaço ou atendimento ilegíveis (ou de outro prontuário);
+        Forbidden("chart_read_only"); Forbidden se só lê o espaço; InvalidInput para chave inválida.
+        Efeitos: grava o rascunho com o código da sequência; a mesma chave do mesmo ator devolve o já criado.
+        """
+        return _create_assessment(
+            actor=actor, chart_id=chart_id, encounter_id=encounter_id, idempotency_key=idempotency_key
+        )
+
+    @service_method(read_only=True, since="0.1.0")
+    def assessment(self, *, actor: Any, assessment_id: UUID) -> AssessmentInfo:
+        """One assessment with its measures and results; the read goes to the chart's trail.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: grava a leitura na trilha do prontuário (janela de 5 minutos do Core).
+        """
+        from .models import Assessment
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        _record_assessment_read(actor, row, "page_med_nutrition_assessment")
+        return _assessment_info(actor, row)
+
+    @service_method(read_only=True, since="0.1.0")
+    def assessments(self, *, actor: Any, chart_id: UUID) -> tuple[AssessmentHeader, ...]:
+        """The assessments of the chart, newest first (the last 200), with only the headline values.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import AnthropometricMeasure, Assessment
+
+        policies.workspace(actor)
+        rows = list(
+            policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).order_by(
+                "-assessed_at", "sysid"
+            )[:200]
+        )
+        weights = {
+            item.assessment_id: item.value
+            for item in policies.child_queryset(
+                AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
+            ).filter(measure="weight_kg")
+        }
+        return tuple(_assessment_header(row, weights.get(row.pk)) for row in rows)
+
+    @service_method(read_only=True, since="0.1.0")
+    def protocols(self, *, actor: Any, assessment_id: UUID) -> tuple[ProtocolOption, ...]:
+        """The body composition protocols with whether they apply to the assessment's measures, and why not.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        from .assessments import formula_values, measures_of
+        from .calc.registry import available
+        from .models import Assessment
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        values = formula_values(row, measures_of(row))
+        options = [*available("density", values), *available("fat_percent", values)]
+        return tuple(
+            ProtocolOption(item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked)
+            for item in sorted(options, key=lambda item: item.spec.code)
+        )
+
+    @service_method(read_only=False, since="0.1.0")
+    def set_measures(
+        self, *, actor: Any, assessment_id: UUID, measures: tuple[tuple[str, Decimal], ...], expected_revision: int
+    ) -> AssessmentInfo:
+        """Replace the measures of the actor's draft; the computed results are cleared (compute again).
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``measures.<código>`` para medida desconhecida, que não
+        é número ou fora da faixa válida; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: grava as medidas (exclusão lógica das retiradas) e limpa os resultados.
+        """
+        from .assessments import compute as recompute
+        from .calc.anthropometry import MeasureError, check_measure
+        from .models import AnthropometricMeasure
+
+        if not isinstance(measures, tuple) or not all(isinstance(item, tuple) and len(item) == 2 for item in measures):
+            raise InvalidInput({"measures": [gettext("Use pares (medida, valor).")]})
+        clean: dict[str, Decimal] = {}
+        errors: dict[str, list[str]] = {}
+        for code, value in measures:
+            if value in (None, ""):
+                continue
+            try:
+                clean[code] = check_measure(code, value)
+            except MeasureError as error:
+                errors[f"measures.{code}"] = [_measure_message(error.reason)]
+        if errors:
+            raise InvalidInput(errors)
+        row = _own_draft(actor, assessment_id, expected_revision)
+        current = {item.measure: item for item in AnthropometricMeasure.objects.filter(assessment=row)}
+        for code, item in current.items():
+            if code not in clean:
+                item.delete()
+            elif item.value != clean[code]:
+                common.apply_changes(item, {"value": clean[code]})
+        for code, value in clean.items():
+            if code not in current:
+                AnthropometricMeasure(
+                    organization_id=row.organization_id, assessment=row, measure=code, value=value
+                ).save()
+        recompute(row, ())
+        row.save(update_fields={"bmi", "bmi_class", "bmi_zscore", "bmi_formula_version"})
+        return _assessment_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def compute(
+        self, *, actor: Any, assessment_id: UUID, protocols: tuple[str, ...] = (), expected_revision: int
+    ) -> AssessmentInfo:
+        """Compute BMI and its class, the WHO indicators for the age and the chosen composition protocols.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``protocols.<código>`` com o motivo de cada protocolo
+        que não se aplica; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: substitui os resultados do rascunho, cada um com o código e a versão da fórmula (RN-06).
+        """
+        from .assessments import compute as recompute
+
+        if not isinstance(protocols, tuple) or len(protocols) > 10:
+            raise InvalidInput({"protocols": [gettext("Escolha até 10 protocolos.")]})
+        row = _own_draft(actor, assessment_id, expected_revision)
+        refused = recompute(row, tuple(dict.fromkeys(protocols)))
+        if refused:
+            raise InvalidInput({f"protocols.{code}": [reason] for code, reason in refused})
+        row.save(update_fields={"bmi", "bmi_class", "bmi_zscore", "bmi_formula_version"})
+        return _assessment_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def finalize(self, *, actor: Any, assessment_id: UUID, expected_revision: int) -> FinalizeResult:
+        """Finalize and seal the actor's draft; write the summary in the linked draft encounter of the same author.
+
+        The refusal of the records app (encounter signed or of another author) does not undo the
+        finalization: the result says what happened.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; Conflict("empty") sem peso nem estatura; Conflict("final") ou
+        Conflict("stale_revision").
+        Efeitos: sela a avaliação (medidas e resultados no selo), publica
+        ``med_nutrition.assessment_finalized`` (código, prontuário, paciente, situação) e atualiza o
+        último registro do Nutri no prontuário.
+        """
+        from django.db import transaction
+        from django.utils import timezone
+
+        from applications.med_records.service_api import RecordsService
+        from skeleton.records.sealing import seal_record
+        from skeleton.service_api import ServiceError
+        from skeleton.service_api.events import EventService
+
+        from .assessments import measures_of, seal_payload, summary_data
+        from .models import Assessment
+        from .sections import SUMMARY
+
+        row = _own_draft(actor, assessment_id, expected_revision)
+        if not {"weight_kg", "height_cm"} & set(measures_of(row)):
+            raise Conflict("empty", gettext("Registre ao menos o peso ou a estatura antes de finalizar."))
+        common.apply_changes(row, {"status": Assessment.Status.FINAL})
+        current = Assessment.objects.get(pk=row.pk)
+        sealed = seal_record(current, user=actor, expected_revision=current.revision, extra=seal_payload(current))
+        EventService().publish(
+            actor=actor,
+            event_type="med_nutrition.assessment_finalized",
+            record_id=sealed.pk,
+            data=(
+                ("code", sealed.code),
+                ("chart", str(sealed.chart_id)),
+                ("patient", str(sealed.patient_id)),
+                ("status", sealed.status),
+            ),
+        )
+        _touch_profile(actor, sealed.chart_id, timezone.now())
+        saved, reason = False, ""
+        if sealed.encounter_id is not None:
+            records = RecordsService()
+            try:
+                encounter = records.encounter(actor=actor, encounter_id=sealed.encounter_id).header
+                if encounter.signed or encounter.author_id != actor.pk:
+                    reason = gettext("O atendimento já foi assinado ou é de outro profissional.")
+                else:
+                    with transaction.atomic():
+                        records.save_section(
+                            actor=actor,
+                            encounter_id=encounter.sysid,
+                            section_type=SUMMARY,
+                            data=summary_data(sealed),
+                            expected_revision=encounter.revision,
+                        )
+                    saved = True
+            except ServiceError as error:
+                reason = str(error)
+        return FinalizeResult(_assessment_info(actor, sealed), saved, reason)
+
+    @service_method(read_only=False, since="0.1.0")
+    def supersede(self, *, actor: Any, assessment_id: UUID, idempotency_key: str) -> AssessmentInfo:
+        """Start a new draft that corrects a finalized assessment, with its measures copied (RN-12).
+
+        Autorização: leitura da avaliação e alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; Conflict("draft") para avaliação ainda em rascunho.
+        Efeitos: grava o rascunho novo com ``supersedes``; a mesma chave devolve o já criado.
+        """
+        from .models import Assessment
+
+        old = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        if old.sealed_at is None:
+            raise Conflict("draft", gettext("Corrija o próprio rascunho; só uma avaliação finalizada é substituída."))
+        return _create_assessment(
+            actor=actor, chart_id=old.chart_id, encounter_id=None, idempotency_key=idempotency_key, supersedes=old
+        )

@@ -26,6 +26,18 @@
 
 As docstrings trazem autorização, erros e efeitos de cada método.
 
+### `AssessmentService`
+
+| Método | O que faz |
+|---|---|
+| `start(*, actor, chart_id, encounter_id=None, idempotency_key)` | Rascunho de avaliação, com sexo e idade fotografados |
+| `assessment(*, actor, assessment_id)`, `assessments(*, actor, chart_id)` | Uma avaliação (leitura na trilha) e a lista do prontuário |
+| `protocols(*, actor, assessment_id)` | Protocolos de composição, aplicáveis ou com o motivo |
+| `set_measures(*, actor, assessment_id, measures, expected_revision)` | Troca as medidas do rascunho (faixas válidas); limpa os resultados |
+| `compute(*, actor, assessment_id, protocols=(), expected_revision)` | IMC, indicadores da OMS e os protocolos escolhidos |
+| `finalize(*, actor, assessment_id, expected_revision)` | Sela, publica o evento e grava o resumo no atendimento em rascunho do autor |
+| `supersede(*, actor, assessment_id, idempotency_key)` | Rascunho novo que corrige uma avaliação finalizada |
+
 ## DTOs
 
 | DTO | Campos |
@@ -36,10 +48,13 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `CouncilScope` | `council`, `council_label`, `active`, `allowed` (pares tipo, códigos; `None` = todos), `injectables`; `codes(kind)`, `allows(kind, code)`, `empty` |
 | `ScopeItemInfo` | `kind`, `code`, `label`, `group`, `reference`, `enabled` |
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
+| `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
+| `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
+| `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
 
 ## Eventos publicados
 
-Nenhum ainda. A avaliação, o plano e a prescrição publicam os deles nos epics seguintes (`docs/extension-points.md` da raiz).
+`med_nutrition.assessment_finalized` (`code`, `chart`, `patient`, `status`). O plano e a prescrição publicam os deles nos epics seguintes.
 
 ## Histórico de versões
 | Versão | Mudança |

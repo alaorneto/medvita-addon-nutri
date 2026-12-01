@@ -10,7 +10,8 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 |---|---|---|
 | `med_foods` | `FoodService` (busca, vetores de nutrientes, medidas, fontes, alimentos próprios, configuração) e a soma pura `compute.sum_items` ([referência](../med_foods/docs/service-api.md)) | entregue (epic #8) |
 | `med_nutrition` | `NutritionService` (espaço, perfil nutricional, escopo do conselho, seleção do nutricionista, modelos de atendimento; [referência](../med_nutrition/docs/service-api.md)) | entregue (epic #13) |
-| `med_nutrition` | `AssessmentService`, `PregnancyService`, `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #19 a #39) |
+| `med_nutrition` | `AssessmentService` (avaliação antropométrica, composição corporal, curvas da OMS) | entregue (epic #19) |
+| `med_nutrition` | `PregnancyService`, `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #25 a #39) |
 
 ## Eventos de domínio
 
@@ -18,7 +19,7 @@ Publicados pelos serviços, na mesma transação da escrita. O payload leva só 
 
 | Evento | Quando | Situação |
 |---|---|---|
-| `med_nutrition.assessment_finalized` | Avaliação nutricional finalizada (selada) | planejado (epic #19) |
+| `med_nutrition.assessment_finalized` | Avaliação nutricional finalizada (selada) | entregue (epic #19) |
 | `med_nutrition.plan_finalized` | Plano alimentar finalizado | planejado (epic #32) |
 | `med_nutrition.plan_published` | Plano publicado ao paciente | planejado (fase 2, epic #48) |
 | `med_nutrition.plan_withdrawn` | Publicação retirada | planejado (fase 2, epic #48) |
@@ -32,10 +33,10 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 
 | Encaixe (dono) | Contribuição | O que mostra | Situação |
 |---|---|---|---|
-| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com classificação (escore-z abaixo de 19 anos); "Gestante · N semanas"; plano vigente | planejado (epic #19, com a avaliação) |
+| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com a classe (entregue, epic #19); gestação e plano vigente (planejado, epics #25 e #32) | parcial |
 | `med_records.clinical_highlights` (Core) | `med_nutrition.clinical` | Padrão alimentar e restrições do perfil (entregue, epic #13); gestação e meta energética (planejado, epics #25 e #32) | parcial |
 | `med_patients.notices` (Core) | `med_nutrition.notices` | "Plano alimentar vence em N dias"; "Avaliação há mais de 90 dias" | planejado (epics #19 e #32) |
-| `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Mini evolução de peso e o plano vigente | planejado (epic #19) |
+| `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Últimas cinco avaliações (entregue, epic #19); plano vigente (planejado, epic #32) | parcial |
 | `med_patients.tabs` (Core) | `med_nutrition.nutrition_tab` | Aba Nutrição | entregue (epic #13) |
 | `med_records.chart_overview` (Core) | `med_nutrition.overview` | Perfil nutricional do prontuário (entregue, epic #13); avaliações, planos e prescrições (planejado) | parcial |
 | `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" (leva à aba Nutrição até a avaliação existir); "Plano alimentar" virá no epic #32 | entregue (epic #13) |

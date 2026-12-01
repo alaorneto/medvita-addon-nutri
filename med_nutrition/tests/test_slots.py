@@ -51,6 +51,28 @@ def draft_subject(both, organization):
     return {"patient_id": patient.sysid, "chart_id": chart.sysid, "encounter_id": encounter.header.sysid}
 
 
+def finalized_subject(both, organization):
+    from datetime import date
+    from decimal import Decimal
+
+    from ..service_api import AssessmentService
+
+    side = both.clinic.side(organization)
+    patient, chart = patient_with_chart(both.clinic, side, birth_date=date(1990, 1, 1), sex="female")
+    with both.clinic.as_user(side.nutritionist, organization) as actor:
+        draft = AssessmentService().start(actor=actor, chart_id=chart.sysid, idempotency_key=uuid4().hex)
+        info = AssessmentService().set_measures(
+            actor=actor,
+            assessment_id=draft.header.sysid,
+            measures=(("weight_kg", Decimal("60")), ("height_cm", Decimal("165"))),
+            expected_revision=draft.header.revision,
+        )
+        AssessmentService().finalize(
+            actor=actor, assessment_id=draft.header.sysid, expected_revision=info.header.revision
+        )
+    return {"patient_id": patient.sysid}
+
+
 def appointment_subject(both, organization):
     side = both.clinic.side(organization)
     patient, _chart_row = _chart(both, organization, profile=False)
@@ -63,6 +85,8 @@ CONTRACTS = {
     "med_nutrition.overview": chart_subject,
     "med_nutrition.assess": appointment_subject,
     "med_nutrition.assess_draft": draft_subject,
+    "med_nutrition.status": finalized_subject,
+    "med_nutrition.latest_panel": finalized_subject,
 }
 
 

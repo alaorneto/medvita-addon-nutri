@@ -113,6 +113,75 @@ def _assess_draft(*, request: Any, actor: Any, patient_id: UUID, chart_id: UUID,
         raise Forbidden()
 
 
+def _latest_finalized(actor: Any, patient_id: UUID) -> tuple[Any, list[Any]]:
+    """The patient's finalized assessments the actor reads (newest first), and the newest."""
+    from applications.med_records.service_api import RecordsService
+
+    from .service_api import AssessmentService
+
+    _service().workspace(actor=actor)
+    found = []
+    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
+        found += [
+            item
+            for item in AssessmentService().assessments(actor=actor, chart_id=chart.sysid)
+            if item.status == "final"
+        ]
+    found.sort(key=lambda item: item.assessed_at, reverse=True)
+    return (found[0] if found else None), found
+
+
+def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
+    from applications.med_records.service_api import RecordsService
+
+    RecordsService().record_read(
+        actor=actor,
+        chart_id=header.chart_id,
+        target_app=APP,
+        target_table="med_nutrition.assessment",
+        target_id=header.sysid,
+        via=via,
+    )
+
+
+def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
+    """Highlight of the patient header: last weight and BMI with its class; nothing before a finalized assessment."""
+    from skeleton.system.slots import Highlight
+
+    from .calc.anthropometry import ADULT_CLASSES
+
+    latest, _rows = _latest_finalized(actor, patient_id)
+    if latest is None:
+        return None
+    _record_assessment_read(actor, latest, "slot_med_nutrition_status")
+    labels = {code: str(label) for _low, code, label in ADULT_CLASSES}
+    items = []
+    if latest.weight_kg is not None:
+        items.append(Highlight(label=gettext("Peso"), value=str(latest.weight_kg), unit="kg", tone="info"))
+    if latest.bmi is not None:
+        items.append(
+            Highlight(
+                label=gettext("IMC"),
+                value=str(latest.bmi),
+                unit="kg/m²",
+                tone="info",
+                detail=labels.get(latest.bmi_class, ""),
+                href_name="med_nutrition:patient_section",
+                href_args=("patient_id",),
+            )
+        )
+    return tuple(items) or None
+
+
+def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | None:
+    """Panel of the "Resumo" tab: the last five weights; nothing before a finalized assessment."""
+    latest, rows = _latest_finalized(actor, patient_id)
+    if latest is None:
+        return None
+    _record_assessment_read(actor, latest, "slot_med_nutrition_latest")
+    return {"rows": rows[:5], "patient_id": patient_id}
+
+
 def contributions() -> tuple[Any, ...]:
     from skeleton.system.slots import SlotContribution
 
@@ -142,6 +211,7 @@ def contributions() -> tuple[Any, ...]:
             order=30,
             visible=_assess_fits,
             url_name="med_nutrition:appointment_assess",
+            method="post",
         ),
         made(
             "med_records.encounter_draft_actions",
@@ -149,6 +219,16 @@ def contributions() -> tuple[Any, ...]:
             _("Avaliação nutricional desta consulta"),
             context=_assess_draft,
             url_name="med_nutrition:draft_assess",
+            method="post",
+        ),
+        made("med_patients.header_highlights", "med_nutrition.status", _("Nutrição"), context=_status),
+        made(
+            "med_patients.summary",
+            "med_nutrition.latest_panel",
+            _("Nutrição"),
+            order=25,
+            context=_latest,
+            template="med_nutrition/_latest_panel.html",
         ),
     )
 

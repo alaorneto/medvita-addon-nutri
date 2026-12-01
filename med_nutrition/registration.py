@@ -93,3 +93,116 @@ def register_tables() -> None:
             access_parent="workspace",
         )
     )
+
+
+ASSESSMENT_SEQUENCE = "med_nutrition.assessment"
+
+
+def register_assessments() -> None:
+    """The assessment (sealed when finalized) and its measures, compositions and growth indicators."""
+    from skeleton.events.registry import EventType, register_event_type
+    from skeleton.sequences.registry import SequenceSpec, register_sequence
+    from skeleton.system.registry import SealPolicy, TableSpec, register
+
+    from .models import AnthropometricMeasure, Assessment, BodyCompositionResult, GrowthAssessment
+
+    register(
+        TableSpec(
+            model=Assessment,
+            description=_("Avaliações nutricionais: rascunho do autor até a finalização, que sela a avaliação."),
+            label=_("Avaliações nutricionais"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "code",
+                "assessed_at",
+                "author",
+                "encounter",
+                "supersedes",
+                "sex",
+                "age_days",
+                "age_months",
+                "status",
+                "bmi",
+                "bmi_class",
+                "bmi_zscore",
+                "bmi_formula_version",
+                "note",
+                "seal_digest",
+            ),
+            write_fields=(),
+            sensitive_fields=("sex", "age_days", "age_months", "bmi", "bmi_class", "bmi_zscore", "note"),
+            expose_api=False,
+            access_parent="workspace",
+            seal=SealPolicy(attachments="frozen", comments="frozen"),
+        )
+    )
+    for model, fields, sensitive, description, label in (
+        (
+            AnthropometricMeasure,
+            ("assessment", "measure", "value"),
+            ("measure", "value"),
+            _("Medidas de cada avaliação."),
+            _("Medidas antropométricas"),
+        ),
+        (
+            BodyCompositionResult,
+            (
+                "assessment",
+                "protocol_code",
+                "protocol_version",
+                "fat_formula",
+                "fat_formula_version",
+                "inputs",
+                "body_density",
+                "fat_percent",
+                "fat_mass_kg",
+                "lean_mass_kg",
+                "checked",
+                "source",
+            ),
+            ("inputs", "body_density", "fat_percent", "fat_mass_kg", "lean_mass_kg"),
+            _("Composição corporal de cada avaliação, com o protocolo e a versão."),
+            _("Composição corporal"),
+        ),
+        (
+            GrowthAssessment,
+            (
+                "assessment",
+                "indicator",
+                "reference",
+                "formula_version",
+                "value",
+                "zscore",
+                "percentile",
+                "classification",
+            ),
+            ("value", "zscore", "percentile", "classification"),
+            _("Indicadores de crescimento da OMS de cada avaliação."),
+            _("Indicadores de crescimento"),
+        ),
+    ):
+        register(
+            TableSpec(
+                model=model,
+                description=description,
+                label=label,
+                scope="organization",
+                read_fields=fields,
+                write_fields=(),
+                sensitive_fields=sensitive,
+                expose_api=False,
+                access_parent="assessment",
+            )
+        )
+    register_sequence(
+        SequenceSpec(key=ASSESSMENT_SEQUENCE, period="none", template="A{number:08d}", owner_app=APP_LABEL)
+    )
+    register_event_type(
+        EventType(
+            code="med_nutrition.assessment_finalized",
+            table_key="med_nutrition.assessment",
+            payload_fields=("code", "chart", "patient", "status"),
+            owner_app=APP_LABEL,
+        )
+    )

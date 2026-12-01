@@ -1,0 +1,121 @@
+# Desenvolvimento
+
+Como preparar o ambiente, rodar os testes e criar migrations das apps do Medvita Nutri. As regras de implementação estão no `AGENTS.md`; este guia é só o procedimento.
+
+## Ambiente
+
+```text
+medvita-addon-nutri/      <- raiz do repositório git; não é pacote Python
+  .venv/                  <- virtualenv só deste repositório, com o núcleo instalado
+  var/medvita-core/       <- checkout do Medvita Core na tag MEDVITA_CORE_REF (ignorado pelo Git)
+  med_foods/  med_nutrition/   <- um pacote por app
+  tests/apps/nutri_reference/  <- app de referência do harness (nunca publicada)
+```
+
+O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.15.0`; `MEDVITA_CORE_REF`, hoje `v0.4.0`):
+
+```bash
+uv venv --python 3.14 .venv
+uv pip install --python .venv/Scripts/python.exe "django-skeleton @ git+https://github.com/alaorneto/skeleton@<SKELETON_REF>"
+uv pip install --python .venv/Scripts/python.exe pytest==9.2.0 pytest-django==4.14.0 pytest-xdist==3.8.0 ruff==0.17.4
+git clone --depth 1 --branch <MEDVITA_CORE_REF> https://github.com/alaorneto/medvita-core var/medvita-core
+```
+
+Outro checkout do Core serve, desde que na mesma tag: aponte `MEDVITA_CORE_DIR` para ele. Para ler o código do núcleo, use o que está instalado em `.venv/Lib/site-packages/skeleton/`.
+
+## Variáveis
+
+`tools/devenv.py` imprime as variáveis de desenvolvimento, com os caminhos absolutos calculados, e avisa quando o checkout do Core falta ou não está na tag do CI:
+
+```bash
+eval "$(python tools/devenv.py)"
+```
+
+No PowerShell: `python tools/devenv.py --powershell | Invoke-Expression`.
+
+| Variável | Valor |
+|---|---|
+| `DJANGO_SETTINGS_MODULE` | `skeleton.testing.host.settings`: o projeto hospedeiro do núcleo, sem `config/` |
+| `SKELETON_DEV_APPS` | as quatro apps do Core (`med_patients`, `med_scheduling`, `med_records`, `med_finance`), as apps daqui e a app de referência, na ordem de carga |
+| `SKELETON_BUNDLED_APPS` | `calendar,ledger`: as apps first-party de que a agenda e o financeiro do Core dependem |
+| `SKELETON_TEST_ALLOW_SCHEMA_RESET` | `1`: autoriza recriar o schema do banco de teste |
+| `MEDVITA_CORE_DIR` | opcional: outro checkout do Core (padrão `var/medvita-core`) |
+| `TEST_DATABASE_URL` | banco de teste com a role `skeleton_runtime` (asserções) |
+| `TEST_MIGRATION_DATABASE_URL` | o mesmo banco com a role `skeleton_owner` (migrations) |
+| `SKELETON_TEST_PG_DUMP` | opcional: caminho do `pg_dump` da mesma versão do servidor |
+
+As duas URLs têm senha: ficam no ambiente ou num `.env` na raiz, que o Git ignora e que os settings do hospedeiro leem. O script nunca as imprime.
+
+## Banco de teste
+
+O nome do banco termina em `_skeleton_test` (qualquer outro é recusado pela fixture e pelo kit do núcleo), as migrations rodam como `skeleton_owner` e toda asserção roda como `skeleton_runtime`. Para provisionar num PostgreSQL que você administra, a partir do SQL que o núcleo distribui:
+
+```bash
+SKELETON_TEST_ADMIN_DATABASE_URL=postgres://postgres:<senha>@127.0.0.1:5432/postgres \
+SKELETON_TEST_OWNER_PASSWORD=<senha do owner> SKELETON_TEST_RUNTIME_PASSWORD=<senha do runtime> \
+python -m skeleton.testing.database provision --database nutri_skeleton_test
+```
+
+Para rodar em paralelo (`-n N`), provisione também um banco por worker: `nutri_gw0_skeleton_test` até `nutri_gw<N-1>_skeleton_test`. A fixture `skeleton_db` do `conftest.py` da raiz escolhe o banco do worker sozinha.
+
+Sem PostgreSQL instalado, o script `tools/dev_postgres.py` de um clone do Skeleton (na mesma tag) sobe um servidor descartável, sem Docker, com `local_skeleton_test` e um banco por worker (`start --workers 8`); `env` mostra as URLs a copiar para o `.env`. O servidor é por checkout do Skeleton: para não dividir o banco de teste com outro repositório, copie o script e o `deploy/postgres/bootstrap.sql` da tag para uma pasta só deste repositório (por exemplo `var/pgroot/tools/` e `var/pgroot/deploy/postgres/`, ignoradas pelo Git) e rode de lá.
+
+A fixture migra o schema uma vez por worker e, antes de cada teste, o recria a partir de um `pg_dump` dele. Sem `pg_dump`, ou com `MED_TEST_SCHEMA_TEMPLATE=0`, cada teste migra do zero.
+
+## Comandos
+
+Todos a partir da raiz, com o virtualenv e as variáveis carregados.
+
+| Para | Comando |
+|---|---|
+| Checks do Django e do núcleo | `python -m django check --fail-level WARNING` |
+| Criar migration | `python -m django makemigrations <label>`, depois `python -m django record_infrastructure <label> --write`, depois `migrations.leaves` do manifesto |
+| Conferir que não falta migration | `python -m django makemigrations --check --dry-run` |
+| Testes de uma app | `python -m pytest med_foods/tests -q` |
+| Suíte inteira | `python -m pytest -q -n auto` |
+| Orçamento de desempenho | `python -m pytest -q -m performance` (fora da suíte comum) |
+| Lint | `ruff check .` e `ruff format --check .` |
+| Diagnóstico de um pacote | `python -m skeleton.system.packages doctor med_foods --git-ref HEAD` (só enxerga o que está commitado) |
+
+Se `python -m django <comando>` não achar um comando do núcleo com os settings do hospedeiro, é defeito a relatar, não a contornar copiando um `manage.py`.
+
+## Testes
+
+| Fixture (`conftest.py` da raiz) | O que entrega |
+|---|---|
+| `skeleton_db` | O banco isolado da seção acima, com o schema recém-migrado e as asserções na role runtime (a mesma fixture do Medvita Core) |
+| `clinic` | As organizações A e B com as apps do Core, as daqui e a de referência abertas e ativas. Em cada uma: `admin` (dono), `reception`, `doctor` (CRM), `finance`, `nutrologist` (CRM), `nutritionist` (CRN) e `solo` (CRN); os grupos dos perfis do Core com as pessoas (`clinic.a.groups["professionals"]` etc.); o cadastro de pacientes, o consultório com a ficha de cada profissional (`clinic.a.professionals["nutritionist"]`), o arquivo clínico compartilhado (`clinic.a.shared_archive`, escrito pelos profissionais) e o arquivo pessoal de `solo` (`clinic.a.solo_archive`). `clinic.as_user(user, organization)` abre o contexto do ator; `clinic.new_patient(side)` e `clinic.open_chart(side, user, patient_id)` criam paciente e prontuário pelos serviços do Core |
+
+Regras:
+
+- Pré-requisito de outra app se cria pelo serviço público dela, nunca por `Model.objects.create` de outra app.
+- Testes de leitura dividem um preparo com `subtests`. Nada de `sleep`, porta fixa, arquivo fora de `tmp_path` ou dependência de ordem: a suíte roda em paralelo.
+- Toda asserção de isolamento roda na role runtime.
+- `tests/support.py` monta pessoas, organizações e grupos com as funções de provisionamento que o próprio kit do núcleo usa, como o `tests/support.py` do Medvita Core. Ele não entra em pacote nenhum; código e testes das apps importam do núcleo só as superfícies públicas.
+- Cada diretório de testes entra em `testpaths` do `pyproject.toml` por conta própria: o pytest descarta um caminho que fica dentro de outro da lista (`tests/apps/...` dentro de `tests`). Uma app nova acrescenta `<app>/tests`.
+
+## Versão
+
+Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `dev-workflow` escreve o mesmo número em todos os manifestos (`.github/dev-workflow.toml`, `[[versioning.files]]`, onde cada app entra no epic dela). O trem começa em 0.0.0; a primeira release sai 0.1.0, com o epic de integração da fase 1.
+
+## CI
+
+`.github/workflows/ci.yml` roda em todo PR e push na `main`:
+
+| Job | O que faz |
+|---|---|
+| `lint` | `ruff check .` e `ruff format --check .` |
+| `test` | PostgreSQL 16 de serviço; instala o núcleo da tag `SKELETON_REF`; faz checkout do Medvita Core na tag `MEDVITA_CORE_REF` em `var/medvita-core`; lê `SKELETON_DEV_APPS` do `tools/devenv.py`; provisiona `ci_skeleton_test` e um banco por worker; `django check --fail-level WARNING`; `makemigrations --check`; `pytest -n 4`. Em Python 3.12 e 3.14 |
+| `performance` | Só os testes marcados `performance` (`pytest -m performance`), sozinhos na máquina. Sem nenhum teste marcado, termina com aviso |
+| `packages` | Para cada app de `NUTRI_APPS`: `package doctor`, `package build` com chave descartável e `package validate`. Sem app, termina com aviso |
+| `CI` | Agregador: falha se qualquer job falhar. É o check que o ruleset da `main` exige, ao lado de "Verificação do PR" |
+
+Cada app nova entra em `NUTRI_APPS` do `ci.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.
+
+### Trocar o núcleo ou o Core
+
+É uma mudança própria. Suba na mesma mudança: `SKELETON_REF` e `MEDVITA_CORE_REF` no `ci.yml`; a faixa `compatibility.skeleton` dos manifestos (piso na versão da tag, teto no minor seguinte) e as faixas `io.medvita.*` das dependências do Core; os links fixados na tag (`AGENTS.md` da raiz e `docs/service-api.md` de cada app); e o checkout local (`git -C var/medvita-core fetch --depth 1 origin tag <ref> && git -C var/medvita-core checkout <ref>`).
+
+## PRs empilhados
+
+Um PR por epic. Enquanto o epic anterior não está na `main`, a base do PR é a branch dele. O GitHub só fecha as issues citadas com `Closes` quando o PR entra na branch padrão: mescle a pilha de baixo para cima, apagando a branch de cada PR depois do merge (o GitHub muda a base do seguinte para a `main`).

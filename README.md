@@ -1,8 +1,23 @@
 # Medvita Nutri
 
-Medvita Nutri é o add-on de nutrologia e nutrição clínica da suíte Medvita, sobre o [Skeleton](https://github.com/alaorneto/skeleton) e o [Medvita Core](https://github.com/alaorneto/medvita-core).
+[![CI](https://github.com/alaorneto/medvita-addon-nutri/actions/workflows/ci.yml/badge.svg)](https://github.com/alaorneto/medvita-addon-nutri/actions/workflows/ci.yml)
 
-Nenhuma app foi implementada ainda: a estrutura do repositório chega com o epic de fundação (#2).
+Medvita Nutri é o add-on de nutrologia e nutrição clínica da suíte Medvita, sobre o [Skeleton](https://github.com/alaorneto/skeleton). Ele se instala por cima do [Medvita Core](https://github.com/alaorneto/medvita-core) e se pluga nele pelos pontos de extensão, sem mudar as telas de lá. Cada app é publicada como um pacote `.skapp` assinado, contratada sozinha e ativada por organização.
+
+## Apps planejadas
+
+Nenhuma app foi implementada ainda: cada uma nasce no epic dela (veja as issues `epic` e o [plano de implantação](docs/plano-de-implantacao.md)).
+
+| Pacote e label | `app_id` | Nome exibido | Para quê |
+|---|---|---|---|
+| `med_foods` | `io.medvita.foods` | Alimentos | Tabelas de composição (TACO e POF/IBGE), medidas caseiras, grupos de substituição, alimentos e receitas da clínica; o cálculo de nutrientes de uma lista de itens |
+| `med_nutrition` | `io.medvita.nutrition` | Nutrição clínica | Avaliação, gasto energético, inquérito, plano alimentar, prescrição de suplementos, gestação, regras por conselho, documentos e publicação ao paciente |
+
+O núcleo e as apps do Medvita Core não são copiados para cá: entram no ambiente como dependências instaladas (o núcleo pelo pacote, o Core por um checkout na tag da release).
+
+## Como desenvolver
+
+As regras para agentes e desenvolvedores estão no [`AGENTS.md`](AGENTS.md); a arquitetura em [`docs/architecture.md`](docs/architecture.md); o ambiente, os testes e o CI em [`docs/development.md`](docs/development.md). O que cada camada da suíte garante em conformidade (LGPD, NGS2, guarda) está em [`docs/compliance.md`](docs/compliance.md), e o que as apps daqui oferecem a outras em [`docs/extension-points.md`](docs/extension-points.md).
 
 ## Licença
 

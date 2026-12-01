@@ -226,3 +226,41 @@ def clinic(skeleton_db: None) -> Any:
     from tests.support import build_clinic
 
     return build_clinic()
+
+
+def _set_enabled_in_dependency_order(app_label: str, admin: Any, *, enabled: bool) -> None:
+    """The core kit's ``_set_enabled`` with the dependents switched off outermost first.
+
+    In the core v0.15.0 the kit disables the dependents of an app in alphabetical order, so
+    ``med_foods`` comes before ``med_nutrition``, which depends on it, and the activation service
+    refuses. This shim orders them by dependency (an app before the ones it requires) and leaves
+    everything else to the kit's own function. Remove it once the core orders them itself.
+    """
+    from skeleton.system.app_registry import dependent_app_labels, required_app_labels
+
+    if enabled:
+        return _KIT_SET_ENABLED(app_label, admin, enabled=True)
+    from skeleton.system.applications import application_state, configure_application
+
+    found = frozenset(dependent_app_labels(app_label))
+    # The more of them an app requires, the further out it is: switch those off first.
+    dependents = sorted(found, key=lambda label: (-len(found & set(required_app_labels(label))), label))
+    for label in [*dependents, app_label]:
+        state = application_state(label)
+        if state["enabled"]:
+            configure_application(
+                label, user=admin, enabled=False, configuration=state["configuration"], revision=state["revision"]
+            )
+
+
+_KIT_SET_ENABLED = None
+
+
+@pytest.fixture(autouse=True)
+def _ordered_app_disabling(monkeypatch: Any) -> None:
+    global _KIT_SET_ENABLED
+    import skeleton.testing.service_api as kit
+
+    if _KIT_SET_ENABLED is None:
+        _KIT_SET_ENABLED = kit._set_enabled
+    monkeypatch.setattr(kit, "_set_enabled", _set_enabled_in_dependency_order)

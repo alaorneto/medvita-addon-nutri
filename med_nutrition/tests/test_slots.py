@@ -1,0 +1,120 @@
+"""The contributions of the clinical nutrition app to the slots of the Medvita Core, under the core's contract."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+
+from skeleton.testing.slots import SLOT_CONTRACT_STEPS, assert_slot_contract
+
+from .helpers import arrived_appointment, patient_with_chart, save_profile, setup_workspace
+
+
+@pytest.fixture
+def both(clinic):
+    """A and B with the workspace shared with the professionals, and one person of both in the professionals."""
+    for side in (clinic.a, clinic.b):
+        setup_workspace(clinic, side)
+    person = clinic.shared_person("nutri-slots", ("professionals",))
+    scenario = SimpleNamespace(a=clinic.org_a, b=clinic.org_b, admin_a=clinic.a.admin)
+    return SimpleNamespace(clinic=clinic, person=person, scenario=scenario)
+
+
+def _chart(both, organization, *, profile=True):
+    side = both.clinic.side(organization)
+    patient, chart = patient_with_chart(both.clinic, side)
+    if profile:
+        save_profile(both.clinic, side, side.nutritionist, chart.sysid)
+    return patient, chart
+
+
+def patient_subject(both, organization):
+    patient, _chart_row = _chart(both, organization, profile=False)
+    return {"patient_id": patient.sysid}
+
+
+def chart_subject(both, organization):
+    patient, chart = _chart(both, organization)
+    return {"patient_id": patient.sysid, "chart_id": chart.sysid}
+
+
+def draft_subject(both, organization):
+    from applications.med_records.service_api import RecordsService
+
+    side = both.clinic.side(organization)
+    patient, chart = _chart(both, organization)
+    with both.clinic.as_user(both.person, organization) as actor:
+        encounter = RecordsService().start_encounter(actor=actor, chart_id=chart.sysid, idempotency_key=uuid4().hex)
+    del side
+    return {"patient_id": patient.sysid, "chart_id": chart.sysid, "encounter_id": encounter.header.sysid}
+
+
+def appointment_subject(both, organization):
+    side = both.clinic.side(organization)
+    patient, _chart_row = _chart(both, organization, profile=False)
+    return {"appointment_id": arrived_appointment(both.clinic, side, patient.sysid).sysid}
+
+
+CONTRACTS = {
+    "med_nutrition.nutrition_tab": patient_subject,
+    "med_nutrition.clinical": chart_subject,
+    "med_nutrition.overview": chart_subject,
+    "med_nutrition.assess": appointment_subject,
+    "med_nutrition.assess_draft": draft_subject,
+}
+
+
+@pytest.mark.parametrize("name", sorted(CONTRACTS))
+def test_each_contribution_passes_the_core_slot_contract(both, name):
+    """Default deny (the reception), both apps switched off, organization B, a failing context and the links."""
+    steps = assert_slot_contract(
+        name,
+        scenario=both.scenario,
+        subject_factory=lambda organization: CONTRACTS[name](both, organization),
+        allowed_actor=both.person,
+        denied_actor=both.clinic.a.reception,
+    )
+    assert steps == tuple(SLOT_CONTRACT_STEPS)
+
+
+def test_every_contribution_is_registered_by_name():
+    from skeleton.service_api.inspection import app_slots
+
+    from ..slots import contributions
+
+    registered = {(item.slot, item.name) for item in app_slots()["med_nutrition"].contributions}
+    assert {(item.slot, item.name) for item in contributions()} == registered
+    assert {item.name for item in contributions()} == set(CONTRACTS)
+
+
+def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_read(both):
+    from applications.med_records.service_api import RecordsService
+    from skeleton.testing.slots import resolve_slot_for
+
+    clinic = both.clinic
+    patient, chart = _chart(both, clinic.org_a)
+    _solo_patient, solo_chart = patient_with_chart(clinic, archive="solo")
+    save_profile(clinic, clinic.a, clinic.a.solo, solo_chart.sysid)
+    items = resolve_slot_for(
+        "med_records.clinical_highlights",
+        actor=clinic.a.nutritionist,
+        organization=clinic.org_a,
+        patient_id=_solo_patient.sysid,
+        chart_id=solo_chart.sysid,
+    )
+    assert not [item for item in items if item.contribution.name == "med_nutrition.clinical"]
+    items = resolve_slot_for(
+        "med_records.clinical_highlights",
+        actor=clinic.a.nutritionist,
+        organization=clinic.org_a,
+        patient_id=patient.sysid,
+        chart_id=chart.sysid,
+    )
+    (mine,) = [item for item in items if item.contribution.name == "med_nutrition.clinical"]
+    (highlight,) = mine.data
+    assert highlight.value == "Vegetariano" and "Sem lactose" in highlight.detail
+    with clinic.as_user(clinic.a.admin) as admin:  # the trail is for who manages the archive's access
+        rows = RecordsService().access_log(actor=admin, chart_id=chart.sysid).items
+    assert any(row.target_app == "med_nutrition" and row.via == "slot_med_nutrition_clinical" for row in rows)

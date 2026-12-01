@@ -1,0 +1,21 @@
+source_code;name;group_code;edible_fraction;energy_kcal;protein_g;lipid_g;carbohydrate_g;fiber_g;calcium_mg;iron_mg;sodium_mg
+6301101;Arroz polido cozido;cereals;;128;2,5;0,2;28,1;1,6;4;0,1;1
+6302101;Feijão preto cozido;legumes;;77;4,5;0,5;14,0;8,4;29;1,5;2
+6303101;Macarrão cozido;cereals;;131;4,6;0,9;26,3;1,5;8;0,5;2
+6304101;Pão de forma;cereals;;253;9,4;2,7;49,9;2,5;74;3,3;472
+6305101;Batata-doce cozida;cereals;;77;0,6;0,1;18,4;2,2;17;0,2;3
+6306101;Cenoura cozida;vegetables;;30;0,8;0,2;6,7;2,6;26;0,1;12
+6307101;Abobrinha refogada;vegetables;;32;1,1;1,9;3,0;1,4;15;0,2;120
+6308101;Couve refogada;vegetables;;90;1,7;6,6;8,7;5,7;177;0,5;180
+6309101;Mamão papaia;fruits;;40;0,5;0,1;10,4;1,0;22;0,2;2
+6310101;Manga;fruits;;64;0,4;0,3;16,7;1,6;8;0,1;
+6311101;Abacaxi;fruits;;48;0,9;0,1;12,3;1,0;22;0,3;
+6312101;Iogurte natural;dairy;;51;4,1;3,0;1,9;;143;;52
+6313101;Queijo muçarela;dairy;;330;22,6;25,2;3,0;;875;0,3;581
+6314101;Carne bovina moída refogada;meats_eggs;;212;26,7;10,9;;;4;2,7;62
+6315101;Peixe assado;meats_eggs;;130;25,0;2,8;;;24;0,4;70
+6316101;Grão-de-bico cozido;legumes;;121;8,0;2,4;19,8;5,7;48;1,5;5
+6317101;Óleo de soja;oils_fats;;884;;100,0;;;;;
+6318101;Manteiga com sal;oils_fats;;726;0,4;82,4;0,1;;9;0,2;579
+6319101;Mel;sugars;;309;;;84,0;;10;0,3;6
+6320101;Chocolate ao leite;sugars;;540;7,2;30,3;59,6;2,2;191;1,6;76

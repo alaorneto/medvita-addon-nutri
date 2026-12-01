@@ -9,7 +9,7 @@
   },
   "conflicts": {},
   "dependencies": {
-    "io.medvita.foods": ">=0.0.0,<0.1.0",
+    "io.medvita.foods": ">=0.1.0,<0.2.0",
     "io.medvita.patients": ">=0.4.0,<0.5.0",
     "io.medvita.records": ">=0.4.0,<0.5.0",
     "io.medvita.scheduling": ">=0.4.0,<0.5.0"
@@ -153,5 +153,5 @@
     },
     "urls": "applications.med_nutrition.urls"
   },
-  "version": "0.0.0"
+  "version": "0.1.0"
 }

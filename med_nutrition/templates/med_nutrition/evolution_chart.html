@@ -1,0 +1,8 @@
+{% extends "skeleton/web/base.html" %}{% load i18n static skeleton_format %}{% block title %}{% translate "Evolução" %} · {{ site_name }}{% endblock %}
+{% block extrahead %}<link rel="stylesheet" href="{% static 'med_nutrition/med_nutrition.css' %}">{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Nutrição" %}</p><h1>{% translate "Evolução" %}</h1><p class="page-description">{% translate "Avaliações finalizadas do prontuário, com os valores em tabela abaixo de cada gráfico." %}</p></div></div>
+{% for chart in charts %}<section class="card mb-6" aria-labelledby="chart-{{ forloop.counter }}"><h2 class="section-heading" id="chart-{{ forloop.counter }}">{{ chart.title }}</h2>{{ chart.svg }}
+<div class="table-scroll table-stack mt-4"><table aria-label="{{ chart.title }}"><thead><tr><th scope="col" class="col-date">{% translate "Data" %}</th><th scope="col" class="col-number">{% translate "Valor" %}</th></tr></thead>
+<tbody>{% for moment, value in chart.points %}<tr><td class="col-date" data-label="{% translate "Data" %}">{{ moment|moment:"date" }}</td><td class="col-number" data-label="{% translate "Valor" %}">{{ value }}</td></tr>{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=2 message=_("Nenhuma avaliação finalizada.") %}{% endfor %}</tbody></table></div></section>{% endfor %}
+{% endblock %}

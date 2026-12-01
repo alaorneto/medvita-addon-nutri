@@ -1,0 +1,10 @@
+/* Charts of the clinical nutrition app: only the core's color tokens, readable in light and dark. */
+.mn-chart { width: 100%; height: auto; }
+.mn-axis { stroke: var(--color-default-medium, var(--color-body-subtle)); stroke-width: 1; }
+.mn-tick { fill: var(--color-body-subtle); font-size: 11px; }
+.mn-line { fill: none; stroke: var(--color-brand); stroke-width: 2; }
+.mn-point { fill: var(--color-brand); stroke: var(--color-neutral-primary); stroke-width: 1.5; }
+.mn-curve { fill: none; stroke-width: 1.5; }
+.mn-median { stroke: var(--color-success); }
+.mn-sd2 { stroke: var(--color-warning); stroke-dasharray: 4 3; }
+.mn-sd3 { stroke: var(--color-danger); stroke-dasharray: 2 3; }

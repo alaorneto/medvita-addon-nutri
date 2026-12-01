@@ -254,7 +254,14 @@ def patient_section(request: HttpRequest, organization_id: UUID, patient_id: UUI
                     "goal": profile.goal,
                 }
             form = nutrition_forms.ProfileForm(initial=initial)
+    assessments = ()
+    if chart is not None:
+        from .service_api import AssessmentService
+
+        assessments = AssessmentService().assessments(actor=request.user, chart_id=chart.sysid)
     context.update(
+        assessments=assessments,
+        can_assess=form is not None,
         profile=profile,
         profile_form=form,
         pattern_label=DietaryPattern(profile.dietary_pattern).label if profile else "",
@@ -315,34 +322,3 @@ def templates_create(request: HttpRequest, organization_id: UUID) -> HttpRespons
     else:
         messages.success(request, gettext("Modelos de atendimento de nutrologia e nutrição criados no prontuário."))
     return redirect("med_nutrition:home", organization_id)
-
-
-@require_GET
-@tenant_page()
-def appointment_assess(request: HttpRequest, organization_id: UUID, appointment_id: UUID) -> HttpResponse:
-    """The "Avaliação nutricional" of an appointment: the patient's nutrition tab (the assessment comes later)."""
-    from applications.med_scheduling.service_api import SchedulingService
-
-    try:
-        detail = SchedulingService().appointment(actor=request.user, appointment_id=appointment_id)
-    except NotFound:
-        raise Http404 from None
-    return redirect("med_nutrition:patient_section", organization_id, detail.appointment.patient_id)
-
-
-@require_GET
-@tenant_page()
-def draft_assess(
-    request: HttpRequest, organization_id: UUID, patient_id: UUID, chart_id: UUID, encounter_id: UUID
-) -> HttpResponse:
-    """The "Avaliação nutricional desta consulta" of the draft editor: the nutrition tab of the chart's archive."""
-    from applications.med_records.service_api import RecordsService
-
-    try:
-        chart = RecordsService().chart(actor=request.user, chart_id=chart_id)
-    except NotFound:
-        raise Http404 from None
-    if chart.patient_id != patient_id:
-        raise Http404
-    address = reverse("med_nutrition:patient_section", args=(organization_id, patient_id))
-    return redirect(f"{address}?archive={chart.archive_id}")

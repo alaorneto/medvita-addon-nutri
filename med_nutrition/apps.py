@@ -17,6 +17,7 @@ class MedNutritionConfig(AppConfig):
         from . import integration, registration, sections, slots
 
         registration.register_tables()
+        registration.register_assessments()
         sections.register()
         integration.register()
         slots.contribute_all()

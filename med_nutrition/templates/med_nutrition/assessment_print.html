@@ -1,0 +1,6 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Avaliação nutricional" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<article class="print-document"><h1>{% translate "Avaliação nutricional" %} <span translate="no">{{ info.header.code }}</span></h1><p>{{ info.header.assessed_at|moment }}{% if info.sealed %} · {% translate "Selada" %}{% endif %}</p>
+{% include "med_nutrition/_assessment_results.html" %}
+{% if info.sealed %}<p class="helptext" translate="no">{% translate "Selo" %}: {{ info.seal_digest }}</p>{% endif %}</article>
+{% endblock %}

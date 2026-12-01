@@ -1,6 +1,6 @@
 # Especificação: Nutrição clínica (`med_nutrition`)
 
-`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13): o espaço, o perfil nutricional, o acesso em conjunção, o que o nutricionista pode prescrever, as seções do prontuário, os encaixes e os perfis.
+`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13) e a avaliação antropométrica (epic #19).
 
 ## Contract
 
@@ -14,6 +14,25 @@
 | `NutritionistScopeSelection` | derivada (`workspace`) | `kind`, `item_code`, `enabled`, `decided_by`, `decided_by_council_label`, `decided_at`, `note` | O que a organização liberou ao nutricionista; um vivo por item |
 
 As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Archive`) e `patient` (`med_patients.Patient`) são integridade: o dado dessas apps é lido só pelos serviços delas.
+
+### Avaliação nutricional (epic #19)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `Assessment` | derivada (`workspace`), clínica, selável | `code` (`A` + 8 dígitos, sequência `med_nutrition.assessment`), `assessed_at`, `author`, `encounter` (opcional), `supersedes`, `sex`, `age_days` e `age_months` (fotografias), `status` (`draft`, `final`), `bmi`, `bmi_class`, `bmi_zscore`, `bmi_formula_version`, `note` | Finalizar sela (medidas e resultados entram no selo); correção é uma avaliação nova com `supersedes` |
+| `AnthropometricMeasure` | derivada (`assessment`), `seal_parent` | `measure`, `value` | Códigos e faixas válidas em `calc/anthropometry.py` |
+| `BodyCompositionResult` | derivada (`assessment`), `seal_parent` | `protocol_code`, `protocol_version`, `fat_formula`, `fat_formula_version`, `inputs`, `body_density`, `fat_percent`, `fat_mass_kg`, `lean_mass_kg`, `checked`, `source` | Um por protocolo calculado (RN-06) |
+| `GrowthAssessment` | derivada (`assessment`), `seal_parent` | `indicator`, `reference` (`who2006`, `who2007`), `formula_version`, `value`, `zscore`, `percentile`, `classification` | Só abaixo de 19 anos |
+
+**Motor de cálculo** (`calc/`, puro, `Decimal`): registro de fórmulas versionadas com impressões digitais congeladas (`tests/formula_fingerprints.json`); IMC e classes de adulto da OMS; composição corporal por JP3 (homens e mulheres), JP7, Durnin-Womersley, Faulkner e Petroski (homens e mulheres), com Siri e Brozek; escore-z e percentil pelas tabelas LMS oficiais da OMS (`refdata/who_growth`, conferidas pelo SHA-256), com a restrição da OMS além de ±3 nos indicadores de peso e as classes do SISVAN. RN-01: abaixo de 228 meses o IMC é classificado pelo escore-z; a partir daí, pelas faixas de adulto.
+
+**Fórmulas não conferidas.** Por decisão de 2026-12-01, os coeficientes das equações de composição corporal (e as faixas do SISVAN) vêm da literatura secundária: cada `FormulaSpec` tem `checked=False`, as telas mostram "Fórmula não conferida contra a publicação original" e os casos de referência de `tests/unit/calc_cases` são um cálculo independente da mesma equação. A conferência contra a publicação original, por um profissional, é item do gate G1 (`docs/testing-evidence.md`). As tabelas da OMS são os arquivos oficiais (`checked=True`), e 108 valores de desvio-padrão publicados nas planilhas da OMS reproduzem o escore-z com duas casas.
+
+**Serviço** `AssessmentService`: `start` (fotografa sexo e idade do paciente), `assessment` (grava a leitura na trilha), `assessments`, `protocols` (aplicáveis e o motivo dos outros), `set_measures` (faixas válidas; limpa os resultados), `compute` (IMC, indicadores da OMS para a idade e os protocolos escolhidos, cada um com código e versão), `finalize` (sela, publica `med_nutrition.assessment_finalized` com código, prontuário, paciente e situação, e grava a seção `assessment_summary` no atendimento em rascunho do mesmo autor; a recusa do Core não desfaz a finalização) e `supersede`. Só o autor altera o rascunho.
+
+**Telas**: aba Nutrição com as avaliações e "Nova avaliação"; `assessment_edit` (medidas em grade, protocolos aplicáveis, resultados), `assessment_finalize` (página de confirmação), `assessment` e a impressão, `evolution_chart` (peso e IMC das avaliações finalizadas) e `growth_chart` (curvas da OMS de z −3 a +3 com os pontos), em SVG desenhado no servidor (`charts.py`, sem `style=` nem script) com tabela alternativa. As entradas pela consulta e pelo rascunho do atendimento são POST: a da consulta abre o prontuário e o atendimento pelo serviço do Core, como "Atender".
+
+**Encaixes**: `med_nutrition.status` no cabeçalho do paciente (último peso e IMC com a classe) e `med_nutrition.latest_panel` no Resumo (últimas cinco avaliações), a partir da primeira avaliação finalizada; a leitura vai para a trilha.
 
 ### Acesso em conjunção
 

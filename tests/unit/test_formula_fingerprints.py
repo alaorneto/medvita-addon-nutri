@@ -38,6 +38,6 @@ def test_every_version_has_a_fingerprint():
     new = sorted(set(current) - set(frozen))
     if new and os.environ.get("FORMULA_FINGERPRINTS_ADD") == "1":
         frozen.update({key: current[key] for key in new})
-        FILE.write_text(json.dumps(frozen, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+        FILE.write_text(json.dumps(frozen, indent=2, sort_keys=True) + "\n", encoding="utf-8", newline="\n")
         pytest.skip(f"added {new}")
     assert not new, f"Versão sem impressão digital: {new}. Rode com FORMULA_FINGERPRINTS_ADD=1 para acrescentar."

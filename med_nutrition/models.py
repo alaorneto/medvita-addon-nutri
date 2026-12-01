@@ -13,7 +13,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils.translation import gettext_lazy
 
-from skeleton.common.models import OrganizationRecord, SecuredRecord, SystemRecord
+from skeleton.common.models import OrganizationRecord, SealableMixin, SecuredRecord, SystemRecord
 
 
 class NutritionWorkspace(SecuredRecord):
@@ -146,3 +146,115 @@ class NutritionistScopeSelection(OrganizationRecord):
             ),
         ]
         ordering = ("kind", "item_code")
+
+
+class Assessment(SealableMixin, ClinicalRecord):
+    """A nutrition assessment of a consultation: measures, BMI, body composition and growth. Finalizing seals it
+    (RN-12); a correction is a new assessment that ``supersedes`` it."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", gettext_lazy("Rascunho")
+        FINAL = "final", gettext_lazy("Finalizada")
+
+    code = models.CharField(max_length=20)
+    assessed_at = models.DateTimeField()
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    encounter = models.ForeignKey(
+        "med_records.Encounter", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    supersedes = models.ForeignKey("self", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    # Photographs of the patient at the assessment: the sex and the age the formulas used.
+    sex = models.CharField(max_length=10)
+    age_days = models.PositiveIntegerField()
+    age_months = models.PositiveIntegerField()
+    status = models.CharField(max_length=6, choices=Status.choices, default=Status.DRAFT)
+    bmi = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    bmi_class = models.CharField(max_length=20, blank=True)
+    bmi_zscore = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    bmi_formula_version = models.PositiveSmallIntegerField(null=True, blank=True)
+    note = models.TextField(blank=True)
+    seal_fields = (
+        "code",
+        "assessed_at",
+        "sex",
+        "age_days",
+        "age_months",
+        "status",
+        "bmi",
+        "bmi_class",
+        "bmi_zscore",
+        "bmi_formula_version",
+        "note",
+    )
+    immutable_fields = (*ClinicalRecord.immutable_fields, "code", "author_id", "encounter_id", "supersedes_id")
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(fields=("organization", "code"), name="med_nutrition_assessment_code"),
+        ]
+        ordering = ("-assessed_at", "sysid")
+
+
+class AnthropometricMeasure(OrganizationRecord):
+    """One measure of an assessment (codes and valid ranges in ``calc/anthropometry.py``); frozen with its seal."""
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, related_name="+")
+    measure = models.CharField(max_length=40)
+    value = models.DecimalField(max_digits=8, decimal_places=2)
+    seal_parent = "assessment"
+    immutable_fields = ("assessment_id", "measure")
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.UniqueConstraint(
+                fields=("assessment", "measure"),
+                condition=Q(deleted_at__isnull=True),
+                name="med_nutrition_one_measure_per_code",
+                violation_error_code="unique",
+            ),
+        ]
+        ordering = ("measure",)
+
+
+class BodyCompositionResult(OrganizationRecord):
+    """One body composition protocol computed, with the formula code and version (RN-06) and its inputs."""
+
+    class Source(models.TextChoices):
+        CALCULATED = "calculated", gettext_lazy("Calculado pelas dobras")
+        BIOIMPEDANCE = "bioimpedance", gettext_lazy("Bioimpedância")
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, related_name="+")
+    protocol_code = models.CharField(max_length=40)
+    protocol_version = models.PositiveSmallIntegerField()
+    fat_formula = models.CharField(max_length=20, blank=True)
+    fat_formula_version = models.PositiveSmallIntegerField(default=0)
+    inputs = models.JSONField(default=dict)
+    body_density = models.DecimalField(max_digits=7, decimal_places=5, null=True, blank=True)
+    fat_percent = models.DecimalField(max_digits=4, decimal_places=1)
+    fat_mass_kg = models.DecimalField(max_digits=6, decimal_places=1, null=True, blank=True)
+    lean_mass_kg = models.DecimalField(max_digits=6, decimal_places=1, null=True, blank=True)
+    checked = models.BooleanField(default=False)
+    source = models.CharField(max_length=12, choices=Source.choices, default=Source.CALCULATED)
+    seal_parent = "assessment"
+    immutable_fields = ("assessment_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("protocol_code",)
+
+
+class GrowthAssessment(OrganizationRecord):
+    """One WHO growth indicator of an assessment below 19 years: the z-score, the percentile and the class."""
+
+    assessment = models.ForeignKey(Assessment, on_delete=models.PROTECT, related_name="+")
+    indicator = models.CharField(max_length=30)
+    reference = models.CharField(max_length=10)
+    formula_version = models.PositiveSmallIntegerField()
+    value = models.DecimalField(max_digits=8, decimal_places=2)
+    zscore = models.DecimalField(max_digits=5, decimal_places=2)
+    percentile = models.DecimalField(max_digits=4, decimal_places=1)
+    classification = models.CharField(max_length=30)
+    seal_parent = "assessment"
+    immutable_fields = ("assessment_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("indicator",)

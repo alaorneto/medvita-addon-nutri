@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from . import views
+from . import assessment_views, views
 
 app_name = "med_nutrition"
 urlpatterns = [
@@ -14,10 +14,25 @@ urlpatterns = [
     path("templates/create/", views.templates_create, name="templates_create"),
     path("patients/<uuid:patient_id>/", views.patient_section, name="patient_section"),
     path("patients/<uuid:patient_id>/charts/<uuid:chart_id>/profile/", views.profile_save, name="profile_save"),
-    path("appointments/<uuid:appointment_id>/assess/", views.appointment_assess, name="appointment_assess"),
+    path("appointments/<uuid:appointment_id>/assess/", assessment_views.appointment_assess, name="appointment_assess"),
     path(
         "patients/<uuid:patient_id>/charts/<uuid:chart_id>/encounters/<uuid:encounter_id>/assess/",
-        views.draft_assess,
+        assessment_views.draft_assess,
         name="draft_assess",
+    ),
+    path("charts/<uuid:chart_id>/assessments/new/", assessment_views.assessment_new, name="assessment_new"),
+    path("charts/<uuid:chart_id>/evolution/", assessment_views.evolution_chart, name="evolution_chart"),
+    path("assessments/<uuid:assessment_id>/", assessment_views.assessment_view, name="assessment"),
+    path("assessments/<uuid:assessment_id>/edit/", assessment_views.assessment_edit, name="assessment_edit"),
+    path(
+        "assessments/<uuid:assessment_id>/finalize/", assessment_views.assessment_finalize, name="assessment_finalize"
+    ),
+    path(
+        "assessments/<uuid:assessment_id>/supersede/",
+        assessment_views.assessment_supersede,
+        name="assessment_supersede",
+    ),
+    path(
+        "assessments/<uuid:assessment_id>/growth/<slug:indicator>/", assessment_views.growth_chart, name="growth_chart"
     ),
 ]

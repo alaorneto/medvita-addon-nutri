@@ -135,3 +135,15 @@ def require_workspace_create(model: type, *, actor: Any) -> NutritionWorkspace:
     except PermissionDenied:
         raise Forbidden() from None
     return container
+
+
+def child_queryset(model: type, *, actor: Any, action: str, field: str, parents: Any) -> Any:
+    """Rows of a table derived from a clinical row (the measures of an assessment...) whose ``field`` is in
+    ``parents``, parents already authorized by the conjunction; the core checks the derivation again."""
+    from skeleton.access.policies import authorized_queryset
+
+    try:
+        rows = authorized_queryset(model, user=actor, action=action)
+    except PermissionDenied:
+        return model.objects.none()
+    return rows.filter(**{f"{field}__in": parents})

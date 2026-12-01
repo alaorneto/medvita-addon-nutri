@@ -210,6 +210,15 @@ def pregnancy(request: HttpRequest, organization_id: UUID, chart_id: UUID) -> Ht
         raise Http404 from None
     initial = {}
     if current is not None:
+        from .trail import record
+
+        record(
+            request.user,
+            chart_id=chart_id,
+            table="pregnancyfollowup",
+            target_id=current.sysid,
+            via="page_med_nutrition_pregnancy",
+        )
         initial = {name: getattr(current, name) for name in PregnancyForm.base_fields}
     form = PregnancyForm(
         request.POST if request.method == "POST" and "end" not in request.POST else None, initial=initial

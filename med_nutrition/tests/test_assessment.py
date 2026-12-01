@@ -112,6 +112,17 @@ def test_a_finalized_assessment_does_not_change_by_sql(adult):
         ):
             with pytest.raises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
                 cursor.execute(statement, [str(draft.header.sysid)])
+        # The model refuses too, before the database.
+        from ..models import AnthropometricMeasure, Assessment
+
+        for row, field, value in (
+            (Assessment.objects.get(pk=draft.header.sysid), "note", "x"),
+            (AnthropometricMeasure.objects.filter(assessment_id=draft.header.sysid).first(), "value", Decimal("1")),
+        ):
+            setattr(row, field, value)
+            with pytest.raises(Exception) as refused, transaction.atomic():
+                row.save()
+            assert type(refused.value).__name__ == "RecordSealed"
 
 
 def test_finalize_needs_a_measure_and_only_the_author_writes(adult):

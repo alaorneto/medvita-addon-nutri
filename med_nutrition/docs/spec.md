@@ -1,6 +1,6 @@
 # Especificação: Nutrição clínica (`med_nutrition`)
 
-`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19), o gasto energético e a gestação (epic #25) o inquérito alimentar com a DRI (epic #28) o plano alimentar (epic #32) e a prescrição de suplementos com o escopo dos exames (epic #39).
+`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Cobre a fase 1: a fundação (epic #13), a avaliação antropométrica (#19), o gasto energético e a gestação (#25), o inquérito alimentar com a DRI (#28), o plano alimentar (#32), a prescrição de suplementos com o escopo dos exames (#39) e a integração com a trilha do prontuário (#43). A publicação ao paciente é da fase 2.
 
 ## Contract
 
@@ -96,6 +96,10 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 - **Exames (#42).** `register_lab_scope("med_nutrition.council", council.lab_scope)`: CRM pede tudo; CRN só os marcadores e painéis selecionados (um painel precisa também dos marcadores dele); outro conselho, nada. Com o Nutri desativado, o Core deixa de aplicar a regra.
 
 **Telas**: `products` (catálogo da clínica, com o que o ator pode prescrever marcado), `prescription_new` (em branco ou de um modelo por protocolo), `prescription_edit` (produto do catálogo ou fórmula manipulada, só com o que o ator pode prescrever; orientações; alertas de dose; emitir com "ciente"), `prescription` (leitura, nova a partir desta, salvar como modelo) e a impressão (`?print=1`, com o timbre do consultório e o conselho do autor).
+
+### Trilha de leitura (epic #43)
+
+Toda leitura de conteúdo clínico do Nutri vai para a trilha do prontuário do Core (`RecordsService.record_read`, pelo `trail.record` desta app) depois de autorizada: as páginas de avaliação, evolução, gestação, inquérito, plano (inclusive impressão) e prescrição, a aba Nutrição (uma linha por lista, pela linha mais nova) e os encaixes (`slot_med_nutrition_*`). A linha leva app, tabela, `sysid`, ação, origem e hora, nunca o conteúdo; leitura negada não grava. O Core guarda uma linha por pessoa, ação, alvo e origem da requisição a cada 5 minutos (o `via` não entra na chave).
 
 ### Acesso em conjunção
 

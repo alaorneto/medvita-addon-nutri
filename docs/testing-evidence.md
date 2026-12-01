@@ -11,6 +11,23 @@ Ambiente: <sistema>, Python <versão>, núcleo <tag>, Medvita Core <tag>, Postgr
 - CI do PR <link>: <jobs e situação>.
 ```
 
+## Fase 1 (epics #2 a #43, 2026-12-01)
+
+Ambiente: Windows 11, Python 3.14, núcleo `v0.15.0`, Medvita Core `v0.4.0`, PostgreSQL 16 descartável deste repositório (`var/pgroot`), asserções na role runtime.
+
+- `python -m pytest -q -n 7` → ver a última linha do PR do epic #43 (a suíte inteira roda em cada PR; cada PR registra o número dele).
+- `python -m pytest -m performance tests/test_performance_budget.py -s` → incluir um alimento num plano de 6 refeições × 8 itens e recalcular os totais: mediana 191 ms, máximo 219 ms em 20 execuções (orçamento de 300 ms do RNF-12).
+- `tests/test_isolation_matrix.py` → 80 casos: recepção, financeiro, profissional do arquivo compartilhado e do pessoal, administrador e organização B, para perfil, avaliação, inquérito, plano e gestação; quem não lê recebe o mesmo `NotFound` de um registro inexistente.
+- `tests/test_end_to_end_consultation.py` → consulta chegou → avaliação pela consulta → gasto energético → resumo no atendimento → plano com as metas do gasto → substituição → plano emitido → atendimento assinado → selos do atendimento, do documento, do plano e da avaliação verificados; dados de demonstração fictícios e idempotentes.
+- `med_nutrition/tests/test_trail.py` → leituras de avaliação, inquérito, plano, prescrição, gestação, evolução, aba Nutrição e do destaque do cabeçalho na trilha do prontuário, com a origem; leitura negada não grava.
+- `tests/test_policies_conjunction.py` → nenhum `authorized_queryset` fora de `policies.py`; 12 métodos com prontuário × 3 casos incompletos → `NotFound`.
+- `tests/test_derived_contracts.py` → o contrato de derivação do núcleo (`assert_derived_access_contract`) passa para plano, refeição, item da refeição (a tabela de 3 saltos), substituto, item do inquérito e item da prescrição.
+- `tests/test_docs_links.py` → todo link relativo e âncora dos arquivos Markdown existe.
+- `python -m django check --fail-level WARNING`, `makemigrations --check`, `ruff check .`, `ruff format --check .` e `python -m skeleton.system.packages doctor` das duas apps → limpos.
+- CI: PRs #53 a #60 verdes (`lint`, `test` em 3.12 e 3.14, `packages`, `performance`, Verificação do PR); #61 e o do epic #43, conforme o CI deles.
+
+**Não executado nesta fase** (cada um fica nas pendências do G1 abaixo): o JavaScript do editor do plano num navegador; o teste de usabilidade com profissionais; a conferência das fórmulas e tabelas contra as fontes primárias; a construção assinada pelo publicador `katua-tech` e a instalação numa homologação.
+
 ## Pendências do gate G1
 
 Itens que só uma pessoa qualificada fecha; cada um entra aqui com quem fez, quando e o resultado.
@@ -23,3 +40,5 @@ Itens que só uma pessoa qualificada fecha; cada um entra aqui com quem fez, qua
 - **UL dos ingredientes de suplemento** (`med_nutrition/refdata/supplement_ingredients_v1.csv`): da literatura secundária; conferir cada faixa contra as publicações do IOM citadas.
 - **Tabelas TACO e POF**: converter as planilhas oficiais e conferir a carga (as amostras dos testes são só de formato).
 - **Lista do que o nutricionista pode usar** e **grupos de substituição**: revisão de um nutricionista e conferência jurídica das referências.
+- **Pacotes da release 0.1.0** (#47): `package build` das duas apps assinado pelo publicador `katua-tech` (a chave é do dono), instalação numa homologação com o núcleo `v0.15.0` e o Core `v0.4.0`, ativação `med_foods` → `med_nutrition`, carga da TACO e da POF oficiais e do catálogo de escopo, recusa de pacote adulterado pela instância, e o fluxo do zero até um plano emitido pela clínica de demonstração (`tools/demo_data.py`).
+- **Editor do plano no navegador**: troca ao vivo dos totais e atalhos (`/`, `Enter`, `Ctrl+↑/↓`, `Ctrl+D`) em navegador atual, com leitor de tela nas páginas novas.

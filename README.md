@@ -11,7 +11,7 @@ Cada app nasce no epic dela (veja as issues `epic` e o [plano de implantação](
 | Pacote e label | `app_id` | Nome exibido | Para quê |
 |---|---|---|---|
 | `med_foods` | `io.medvita.foods` | Alimentos | Tabelas de composição (TACO e POF/IBGE), medidas caseiras, grupos de substituição e alimentos da clínica; o cálculo de nutrientes de uma lista de itens. Implementada ([especificação](med_foods/docs/spec.md)) |
-| `med_nutrition` | `io.medvita.nutrition` | Nutrição clínica | Avaliação, gasto energético, inquérito, plano alimentar, prescrição de suplementos, gestação, regras por conselho, documentos e publicação ao paciente. Em implementação: fundação pronta ([especificação](med_nutrition/docs/spec.md)) |
+| `med_nutrition` | `io.medvita.nutrition` | Nutrição clínica | Avaliação antropométrica com as curvas da OMS, gasto energético, gestação, inquérito alimentar com a DRI, plano alimentar com substituições e alertas, prescrição de suplementos por conselho, escopo dos pedidos de exame e documentos do prontuário. Fase 1 implementada ([especificação](med_nutrition/docs/spec.md)); a publicação ao paciente é da fase 2 |
 
 O núcleo e as apps do Medvita Core não são copiados para cá: entram no ambiente como dependências instaladas (o núcleo pelo pacote, o Core por um checkout na tag da release).
 

@@ -26,6 +26,8 @@ from uuid import UUID
 from django.utils.translation import gettext
 from django.utils.translation import gettext_lazy as _
 
+from .trail import record
+
 APP = "med_nutrition"
 PROFILE_TABLE = "med_nutrition.nutritionprofile"
 
@@ -175,6 +177,13 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
     for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
         pregnancy = PregnancyService().active(actor=actor, chart_id=chart.sysid)
         if pregnancy is not None and pregnancy.gestational_days is not None:
+            record(
+                actor,
+                chart_id=chart.sysid,
+                table="pregnancyfollowup",
+                target_id=pregnancy.sysid,
+                via="slot_med_nutrition_status",
+            )
             items.append(
                 Highlight(
                     label=gettext("Gestante"),
@@ -186,6 +195,9 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
             break
     current = _current_plan(actor, patient_id)
     if current is not None:
+        record(
+            actor, chart_id=current.chart_id, table="mealplan", target_id=current.sysid, via="slot_med_nutrition_status"
+        )
         items.append(
             Highlight(
                 label=gettext("Plano alimentar"),
@@ -235,6 +247,7 @@ def _document_plan(*, request: Any, actor: Any, document_id: UUID) -> dict[str, 
     plan = plan_of_document(actor=actor, document_id=document_id)
     if plan is None:
         return None
+    record(actor, chart_id=plan.chart_id, table="mealplan", target_id=plan.sysid, via="slot_med_nutrition_source")
     return {"plan": plan}
 
 

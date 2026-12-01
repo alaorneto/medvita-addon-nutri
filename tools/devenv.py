@@ -23,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 CORE_APPS = ("med_patients", "med_scheduling", "med_records", "med_finance")
 # The apps of this repository, in load order (a dependency comes first). Each epic adds its own.
-NUTRI_APPS: tuple[str, ...] = ("med_foods",)
+NUTRI_APPS: tuple[str, ...] = ("med_foods", "med_nutrition")
 REFERENCE_APPS = ("tests/apps/nutri_reference",)
 BUNDLED = ("calendar", "ledger")
 CORE_DIR_ENV = "MEDVITA_CORE_DIR"

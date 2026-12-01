@@ -9,7 +9,8 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 | App | Classes | Situação |
 |---|---|---|
 | `med_foods` | `FoodService` (busca, vetores de nutrientes, medidas, fontes, alimentos próprios, configuração) e a soma pura `compute.sum_items` ([referência](../med_foods/docs/service-api.md)) | entregue (epic #8) |
-| `med_nutrition` | `NutritionService`, `AssessmentService`, `PregnancyService`, `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #13 a #39) |
+| `med_nutrition` | `NutritionService` (espaço, perfil nutricional, escopo do conselho, seleção do nutricionista, modelos de atendimento; [referência](../med_nutrition/docs/service-api.md)) | entregue (epic #13) |
+| `med_nutrition` | `AssessmentService`, `PregnancyService`, `SurveyService`, `PlanService`, `TemplateService`, `ProductService`, `PrescriptionService` | planejado (epics #19 a #39) |
 
 ## Eventos de domínio
 
@@ -31,14 +32,14 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 
 | Encaixe (dono) | Contribuição | O que mostra | Situação |
 |---|---|---|---|
-| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com classificação (escore-z abaixo de 19 anos); "Gestante · N semanas"; plano vigente | planejado (epic #13) |
-| `med_records.clinical_highlights` (Core) | `med_nutrition.clinical` | Restrições e intolerâncias do perfil; gestação; meta energética vigente | planejado (epic #13) |
-| `med_patients.notices` (Core) | `med_nutrition.notices` | "Plano alimentar vence em N dias"; "Avaliação há mais de 90 dias" | planejado (epic #13) |
-| `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Mini evolução de peso e o plano vigente | planejado (epic #13) |
-| `med_patients.tabs` (Core) | `med_nutrition.nutrition_tab` | Aba Nutrição | planejado (epic #13) |
-| `med_records.chart_overview` (Core) | `med_nutrition.overview` | Avaliações, planos e prescrições do prontuário | planejado (epic #13) |
-| `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess`, `med_nutrition.plan` | "Avaliação nutricional desta consulta", "Plano alimentar" | planejado (epic #13) |
-| `med_scheduling.appointment_actions` (Core) | `med_nutrition.assess` | "Avaliação nutricional" | planejado (epic #13) |
+| `med_patients.header_highlights` (Core) | `med_nutrition.status` | Último peso e IMC com classificação (escore-z abaixo de 19 anos); "Gestante · N semanas"; plano vigente | planejado (epic #19, com a avaliação) |
+| `med_records.clinical_highlights` (Core) | `med_nutrition.clinical` | Padrão alimentar e restrições do perfil (entregue, epic #13); gestação e meta energética (planejado, epics #25 e #32) | parcial |
+| `med_patients.notices` (Core) | `med_nutrition.notices` | "Plano alimentar vence em N dias"; "Avaliação há mais de 90 dias" | planejado (epics #19 e #32) |
+| `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Mini evolução de peso e o plano vigente | planejado (epic #19) |
+| `med_patients.tabs` (Core) | `med_nutrition.nutrition_tab` | Aba Nutrição | entregue (epic #13) |
+| `med_records.chart_overview` (Core) | `med_nutrition.overview` | Perfil nutricional do prontuário (entregue, epic #13); avaliações, planos e prescrições (planejado) | parcial |
+| `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" (leva à aba Nutrição até a avaliação existir); "Plano alimentar" virá no epic #32 | entregue (epic #13) |
+| `med_scheduling.appointment_actions` (Core) | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento | entregue (epic #13) |
 | `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" | planejado (epic #32) |
 | `med_portal.patient_home` (Business) | `med_nutrition.published_plan` | O plano publicado ao paciente (RN-15) | pendente até o portal do Business existir (epic #48) |
 | `med_portal.patient_menu` (Business) | `med_nutrition.plan_tab` | "Meu plano alimentar" | pendente até o portal do Business existir (epic #48) |
@@ -47,15 +48,15 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 
 | Registry (app dona) | Código | Para quê | Situação |
 |---|---|---|---|
-| `register_section_type` (`med_records`) | `med_nutrition.nutrition_anamnesis`, `med_nutrition.assessment_summary` | Anamnese nutricional e resumo da avaliação como seções do atendimento | planejado (epic #13) |
+| `register_section_type` (`med_records`) | `med_nutrition.nutrition_anamnesis`, `med_nutrition.assessment_summary` | Anamnese nutricional e resumo da avaliação como seções do atendimento | entregue (epic #13) |
 | `register_document_kind` (`med_records`) | `med_nutrition.meal_plan`, `med_nutrition.supplement_prescription`, `med_nutrition.nutrition_report` | Documentos emitidos pelo prontuário, assináveis pelo Pro | planejado (epics #32 e #39) |
-| `register_timeline_provider` (`med_patients`) | `med_nutrition.timeline` | Avaliações, planos e prescrições na linha do tempo, sem conteúdo | planejado (epic #13) |
-| `register_patient_data_provider` (`med_patients`) | `med_nutrition.data` | Datas e códigos no relatório do titular (LGPD) | planejado (epic #13) |
-| `register_retention_guard` (`med_patients`) | `med_nutrition.retention` | Veta anonimizar paciente com registro do Nutri nos últimos 20 anos | planejado (epic #13) |
-| `register_setup_step` (`med_patients`) | `med_foods.setup`, `med_nutrition.setup` | Passos "Tabela de alimentos" (entregue, epic #8) e "Configurar nutrição" (planejado, epic #13) | parcial |
-| `register_consent_purpose` (`med_patients`) | `med_nutrition.patient_app` | Finalidade do envio do plano ao paciente | planejado (fase 2, epic #48) |
+| `register_timeline_provider` (`med_patients`) | `med_nutrition.timeline` | Perfil nutricional (entregue, epic #13); avaliações, planos e prescrições, sem conteúdo (planejado) | parcial |
+| `register_patient_data_provider` (`med_patients`) | `med_nutrition.data` | Contagens e datas no relatório do titular (LGPD) | entregue (epic #13) |
+| `register_retention_guard` (`med_patients`) | `med_nutrition.retention` | Veta anonimizar paciente com registro do Nutri nos últimos 20 anos | entregue (epic #13) |
+| `register_setup_step` (`med_patients`) | `med_foods.setup`, `med_nutrition.setup` | Passos "Tabela de alimentos" (epic #8) e "Nutrição clínica" (epic #13) | entregue |
+| `register_consent_purpose` (`med_patients`) | `med_nutrition.patient_app` | Finalidade do envio do plano ao paciente (registrada no epic #13, usada na fase 2, epic #48) | entregue |
 | Escopo de exames por conselho (`med_records`) | `med_nutrition.council` | O que o nutricionista pode pedir, pela seleção da organização | planejado (epic #39) |
 
 ## Perfis de acesso
 
-`med_foods` contribui com leitura e alteração da biblioteca de alimentos (`med_foods.foodlibrary`) para os perfis Profissional de saúde e Médico do Core (entregue, epic #8). `med_nutrition` declara os perfis Nutricionista (`med_nutrition.nutritionist`) e Nutrólogo (`med_nutrition.nutrologist`) e contribui para o perfil Profissional de saúde do Core (`med_patients.health_professional`) com as tabelas de `med_foods` e `med_nutrition` (planejado, epic #13). Perfil diz o que a pessoa acessa; o que ela pode prescrever vem do conselho na ficha do profissional.
+`med_nutrition` declara os perfis Nutricionista (`med_nutrition.nutritionist`) e Nutrólogo (`med_nutrition.nutrologist`), com leitura e alteração do espaço da nutrição clínica, e contribui com o mesmo para Profissional de saúde e Médico do Core; `med_foods` contribui com a biblioteca de alimentos para esses quatro perfis (entregue, epics #8 e #13). Perfil diz o que a pessoa acessa; o que ela pode prescrever vem do conselho na ficha do profissional e, para o nutricionista, da seleção da organização.

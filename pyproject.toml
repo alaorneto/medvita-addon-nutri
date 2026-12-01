@@ -5,6 +5,7 @@ DJANGO_SETTINGS_MODULE = "skeleton.testing.host.settings"
 # ("tests/apps/..." under "tests"), and norecursedirs keeps the apps out of a "tests" walk.
 testpaths = [
     "med_foods/tests",
+    "med_nutrition/tests",
     "tests/apps/nutri_reference/tests",
     "tests/test_*.py",
 ]

@@ -1,0 +1,137 @@
+"""The only access path of the clinical nutrition app (AGENTS.md of the root, "Acesso em conjunção").
+
+A clinical row needs **both**: the action on the app's container (``NutritionWorkspace``, through the
+core's ``authorized_queryset``/``require_parent_action``) and the chart of that patient readable
+(or writable) through the records service. The second only restricts: if either side denies, the
+answer is to deny. No other module of the app calls ``authorized_queryset``: a test parses every
+module with ``ast`` and fails otherwise.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from uuid import UUID
+
+from django.core.exceptions import PermissionDenied
+from django.utils.translation import gettext
+
+from skeleton.service_api import Forbidden, NotFound, as_uuid
+
+from .models import NutritionWorkspace
+
+
+def workspace(actor: Any, *, write: bool = False) -> NutritionWorkspace:
+    """The default workspace; ``NotFound`` when unreadable or not set up, ``Forbidden`` when only readable."""
+    from skeleton.access.policies import authorized_queryset
+
+    if write:
+        found = authorized_queryset(NutritionWorkspace, user=actor, action="update").filter(is_default=True).first()
+        if found is not None:
+            return found
+    found = authorized_queryset(NutritionWorkspace, user=actor, action="read").filter(is_default=True).first()
+    if found is None:
+        raise NotFound()
+    if write:
+        raise Forbidden()
+    return found
+
+
+def workspace_writable(actor: Any, row: NutritionWorkspace) -> bool:
+    from skeleton.access.policies import authorized_queryset
+
+    return authorized_queryset(NutritionWorkspace, user=actor, action="update").filter(pk=row.pk).exists()
+
+
+def clinical_chart(*, actor: Any, chart_id: object, write: bool = False) -> Any:
+    """The chart read by the records service.
+
+    ``NotFound`` when the actor does not read it (or it is of another organization);
+    ``Forbidden("chart_read_only")`` when ``write`` and the actor only reads it.
+    """
+    from applications.med_records.service_api import RecordsService
+
+    chart = RecordsService().chart(actor=actor, chart_id=as_uuid(chart_id, field="chart_id"))
+    if write and not chart.writable:
+        raise Forbidden(gettext("Você só lê este prontuário."), code="chart_read_only")
+    return chart
+
+
+def readable_archive_ids(actor: Any) -> list[UUID]:
+    """The clinical archives the actor reads, by the records service (the "which patients" side)."""
+    from applications.med_records.service_api import RecordsService
+
+    return [item.sysid for item in RecordsService().archives(actor=actor)]
+
+
+def clinical_queryset(model: type, *, actor: Any, action: str, chart_id: object | None = None) -> Any:
+    """Rows of a clinical table the actor may ``action``: authorized on the workspace **and** in a readable chart.
+
+    With ``chart_id``, only that chart's rows (``NotFound`` if the chart is unreadable); without it,
+    the rows of every archive the actor reads. An actor without the table permission gets an empty
+    queryset, never an error, so a list answers like "nothing".
+    """
+    from skeleton.access.policies import authorized_queryset
+
+    try:
+        rows = authorized_queryset(model, user=actor, action=action)
+    except PermissionDenied:
+        return model.objects.none()
+    if chart_id is not None:
+        chart = clinical_chart(actor=actor, chart_id=chart_id, write=action != "read")
+        return rows.filter(chart_id=chart.sysid)
+    return rows.filter(archive_id__in=readable_archive_ids(actor))
+
+
+def clinical_row(
+    model: type, *, actor: Any, row_id: object, field: str, write: bool = False, lock: bool = False
+) -> Any:
+    """One clinical row by ``sysid``: ``NotFound`` when either side denies reading; ``Forbidden`` when
+    the actor reads it but may not write (the workspace or the chart is read-only)."""
+    pk = as_uuid(row_id, field=field)
+    row = clinical_queryset(model, actor=actor, action="read").filter(pk=pk).first()
+    if row is None:
+        raise NotFound()
+    if write:
+        writable = clinical_queryset(model, actor=actor, action="update").filter(pk=pk)
+        if lock:
+            writable = writable.select_for_update()
+        found = writable.first()
+        if found is None:
+            raise Forbidden()
+        clinical_chart(actor=actor, chart_id=found.chart_id, write=True)
+        return found
+    return row
+
+
+def require_clinical_create(model: type, *, actor: Any, chart_id: object) -> tuple[NutritionWorkspace, Any]:
+    """The workspace (``create`` on the child table) **and** the writable chart, or the refusal of either side."""
+    from skeleton.access.policies import require_parent_action
+
+    chart = clinical_chart(actor=actor, chart_id=chart_id, write=True)
+    container = workspace(actor, write=True)
+    try:
+        require_parent_action(model, container, user=actor, action="create")
+    except PermissionDenied:
+        raise Forbidden() from None
+    return container, chart
+
+
+def workspace_queryset(model: type, *, actor: Any, action: str) -> Any:
+    """Rows of a non-clinical table of the workspace (the scope selection, templates, products)."""
+    from skeleton.access.policies import authorized_queryset
+
+    try:
+        return authorized_queryset(model, user=actor, action=action)
+    except PermissionDenied:
+        return model.objects.none()
+
+
+def require_workspace_create(model: type, *, actor: Any) -> NutritionWorkspace:
+    from skeleton.access.policies import require_parent_action
+
+    container = workspace(actor, write=True)
+    try:
+        require_parent_action(model, container, user=actor, action="create")
+    except PermissionDenied:
+        raise Forbidden() from None
+    return container

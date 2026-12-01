@@ -1,0 +1,14 @@
+{
+  "bmi.quetelet@1": "6e6c6ca8b1f136a36061b24b52309ff433e51e2e79bb479463f9ec339c0b1752",
+  "bmi.who_adult@1": "c2e83ed9a0146743c65ba39ca77a2b4824b42f185fdfc71d5541c6a814352f53",
+  "bodycomp.durnin_womersley@1": "3c0da41f33244304dd0d3da7dab1d3b1695db3a03ec82680127f906ca39d7e50",
+  "bodycomp.faulkner@1": "a17f38d27b3ea01544e9aa997b6e539274cffa70444efd1a39fab5ec7fd3bd01",
+  "bodycomp.jp3_female@1": "0e69ea21a7954b9d5e23cc65cf785024b8019515f6c848b7a315983139b9b635",
+  "bodycomp.jp3_male@1": "9e7c752c787fafacba3b8f819610c34c611f5aef3a8e545ed87b8f489c7be8c8",
+  "bodycomp.jp7@1": "786c4e190fa2e6d14669c571e074b6696591e0e34082efaffb1ee7857eb241d9",
+  "bodycomp.petroski_female@1": "1c21fbf1e82d0871d2c0f6392ed574df13f08e3a264ec46e6767eb33fc2fc5ab",
+  "bodycomp.petroski_male@1": "d913ab6cc9f42bf2c3751675ff7f18a8ab1def8edfe7d2be66bc581c971e3bf3",
+  "fat.brozek@1": "a1cc2f8d5135930cf170e08e130007ec02cef9b264b9e9cd95c500ea40e3377f",
+  "fat.siri@1": "88d14d83f08497a08b6abf9f4e1e5c2e0e4fdcec1034941d05c0b7cf8e88aa44",
+  "growth.who_zscore@1": "09bc7de7ee227cee51a2a01443aa598ab945da0e716bcc52ae22993c4541e71d"
+}

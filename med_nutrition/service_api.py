@@ -34,6 +34,17 @@ APP_LABEL = "med_nutrition"
 TEXT_LIMIT = 2000
 
 __all__ = [
+    "DoseAlertInfo",
+    "IngredientInfo",
+    "PrescriptionHeader",
+    "PrescriptionInfo",
+    "PrescriptionItemInfo",
+    "PrescriptionItemInput",
+    "PrescriptionService",
+    "PrescriptionTemplateInfo",
+    "ProductInfo",
+    "ProductInput",
+    "ProductService",
     "MealInfo",
     "MealTotalsInfo",
     "PlanAlertInfo",
@@ -3574,3 +3585,941 @@ def plan_of_document(*, actor: Any, document_id: UUID) -> PlanHeader | None:
 
     row = policies.clinical_queryset(MealPlan, actor=actor, action="read").filter(document_id=document_id).first()
     return _plan_header(row) if row is not None else None
+
+
+# ============================================================================ supplements and prescriptions (#40, #41)
+
+PRODUCT_KINDS = ("commercial", "compounded")
+RX_ITEM_LIMIT = 30
+
+
+@dataclass(frozen=True, slots=True)
+class ProductInput:
+    """A product or compounded formula: ``ingredients`` are ``(code, amount per unit, unit)`` of the catalog."""
+
+    name: str
+    kind: str
+    category: str
+    ingredients: tuple[tuple[str, Decimal, str], ...]
+    unit_label: str = "dose"
+    default_route: str = "oral"
+
+
+@dataclass(frozen=True, slots=True)
+class ProductInfo:
+    sysid: UUID
+    name: str
+    kind: str
+    category: str
+    ingredients: tuple[tuple[str, Decimal, str], ...]
+    unit_label: str
+    default_route: str
+    is_active: bool
+    allowed: bool
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class IngredientInfo:
+    code: str
+    name: str
+    category: str
+    unit: str
+    allowed: bool
+
+
+def _categories() -> set[str]:
+    codes = set(
+        ScopeCatalogItem.objects.filter(kind="supplement_category", is_current=True).values_list("code", flat=True)
+    )
+    return codes | {"injectable"}
+
+
+def _clean_product(data: object) -> dict[str, Any]:
+    from .calc.supplements import IngredientError, check_ingredients
+
+    if not isinstance(data, ProductInput):
+        raise InvalidInput({"data": [gettext("Use ProductInput.")]})
+    errors: dict[str, list[str]] = {}
+    if not isinstance(data.name, str) or not 1 <= len(data.name.strip()) <= 160:
+        errors["name"] = [gettext("Dê um nome (até 160 caracteres).")]
+    if data.kind not in PRODUCT_KINDS:
+        errors["kind"] = [gettext("Escolha produto industrializado ou fórmula manipulada.")]
+    if not isinstance(data.category, str) or data.category not in _categories():
+        errors["category"] = [gettext("Escolha a categoria.")]
+    for name, value in (("unit_label", data.unit_label), ("default_route", data.default_route)):
+        if not isinstance(value, str) or not 1 <= len(value.strip()) <= 40:
+            errors[name] = [gettext("Use de 1 a 40 caracteres.")]
+    clean: tuple[tuple[str, Decimal, str], ...] = ()
+    try:
+        clean = check_ingredients(data.ingredients if isinstance(data.ingredients, tuple) else ())
+    except IngredientError as error:
+        errors[f"ingredients.{error.code}" if error.code else "ingredients"] = [_ingredient_message(error.reason)]
+    if errors:
+        raise InvalidInput(errors)
+    return {
+        "name": data.name.strip(),
+        "kind": data.kind,
+        "category": data.category,
+        "ingredients": [{"code": code, "amount": str(amount), "unit": unit} for code, amount, unit in clean],
+        "unit_label": data.unit_label.strip(),
+        "default_route": data.default_route.strip(),
+    }
+
+
+def _ingredient_message(reason: str) -> str:
+    return {
+        "unknown": gettext("Ingrediente fora do catálogo."),
+        "repeated": gettext("Ingrediente repetido."),
+        "unit": gettext("Use a unidade do ingrediente no catálogo."),
+        "amount": gettext("Use uma quantidade maior que zero."),
+        "empty": gettext("Informe ao menos um ingrediente."),
+    }.get(reason, gettext("Ingrediente inválido."))
+
+
+def _formula_tuple(stored: list[dict[str, str]]) -> tuple[tuple[str, Decimal, str], ...]:
+    return tuple((entry["code"], Decimal(entry["amount"]), entry["unit"]) for entry in stored)
+
+
+def _product_info(row: Any, scope: CouncilScope) -> ProductInfo:
+    from .council import item_allowed
+
+    formula = _formula_tuple(row.ingredients)
+    return ProductInfo(
+        row.pk,
+        row.name,
+        row.kind,
+        row.category,
+        formula,
+        row.unit_label,
+        row.default_route,
+        row.is_active,
+        item_allowed(scope, category=row.category, kind=row.kind, ingredients=tuple(code for code, _a, _u in formula)),
+        row.revision,
+    )
+
+
+class ProductService(ServiceAPI):
+    """The clinic's catalog of supplement products and compounded formulas (RF-25)."""
+
+    app_label = APP_LABEL
+
+    @service_method(read_only=True, since="0.1.0")
+    def ingredients(self, *, actor: Any) -> tuple[IngredientInfo, ...]:
+        """The ingredients of the package catalog, with whether the actor may prescribe each one.
+
+        Autorização: leitura do espaço.
+        Erros: NotFound sem espaço legível.
+        Efeitos: nenhum.
+        """
+        from .calc.supplements import ingredients
+
+        policies.workspace(actor)
+        scope = council_scope(actor=actor)
+        return tuple(
+            IngredientInfo(
+                item.code, item.name, item.category, item.unit, scope.active and scope.allows("ingredient", item.code)
+            )
+            for item in ingredients().values()
+        )
+
+    @service_method(read_only=True, since="0.1.0")
+    def products(self, *, actor: Any, include_inactive: bool = False) -> tuple[ProductInfo, ...]:
+        """The products of the clinic by name, each with whether the actor may prescribe it (category, type, ingredients).
+
+        Autorização: leitura do espaço.
+        Erros: nenhum (sem leitura, a lista vem vazia).
+        Efeitos: nenhum.
+        """
+        from .models import SupplementProduct
+
+        rows = policies.workspace_queryset(SupplementProduct, actor=actor, action="read")
+        if not include_inactive:
+            rows = rows.filter(is_active=True)
+        scope = council_scope(actor=actor)
+        return tuple(_product_info(row, scope) for row in rows.order_by("name", "sysid")[:500])
+
+    @service_method(read_only=False, since="0.1.0")
+    def create(self, *, actor: Any, data: ProductInput, idempotency_key: str) -> ProductInfo:
+        """Add a product or formula to the clinic's catalog.
+
+        Autorização: criação no espaço.
+        Erros: NotFound; Forbidden; InvalidInput em ``name``, ``kind``, ``category`` (obrigatória, do catálogo),
+        ``ingredients.<código>`` (fora do catálogo, repetido, unidade errada, quantidade inválida),
+        ``unit_label`` ou ``default_route``.
+        Efeitos: grava o produto; a mesma chave devolve o já criado.
+        """
+        from .models import SupplementProduct
+
+        values = _clean_product(data)
+        key = common.key(idempotency_key)
+        container = policies.require_workspace_create(SupplementProduct, actor=actor)
+        sysid = common.deterministic_id("product", actor, key)
+        row = SupplementProduct.objects.filter(pk=sysid).first()
+        if row is None:
+            row = SupplementProduct(
+                sysid=sysid, organization_id=container.organization_id, workspace=container, **values
+            )
+            row.save()
+        return _product_info(row, council_scope(actor=actor))
+
+    @service_method(read_only=False, since="0.1.0")
+    def update(
+        self, *, actor: Any, product_id: UUID, data: ProductInput, is_active: bool = True, expected_revision: int
+    ) -> ProductInfo:
+        """Change a product (items already prescribed keep their photograph), or deactivate it.
+
+        Autorização: alteração no produto (derivada do espaço).
+        Erros: NotFound; Forbidden se só lê; InvalidInput como em ``create`` e em ``is_active``;
+        Conflict("stale_revision").
+        Efeitos: grava os campos que mudaram.
+        """
+        from .models import SupplementProduct
+
+        values = _clean_product(data)
+        if type(is_active) is not bool:
+            raise InvalidInput({"is_active": [gettext("Informe sim ou não.")]})
+        pk = as_uuid(product_id, field="product_id")
+        if not policies.workspace_queryset(SupplementProduct, actor=actor, action="read").filter(pk=pk).exists():
+            raise NotFound()
+        row = (
+            policies.workspace_queryset(SupplementProduct, actor=actor, action="update")
+            .select_for_update()
+            .filter(pk=pk)
+            .first()
+        )
+        if row is None:
+            raise Forbidden()
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, {**values, "is_active": is_active})
+        return _product_info(row, council_scope(actor=actor))
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionItemInput:
+    """A product of the catalog (``product_id``) or a compounded formula (``formula`` with ``category`` and
+    ``display_name``), with the posology: ``quantity`` units per take, ``times_per_day``, ``duration_days``."""
+
+    product_id: UUID | None = None
+    category: str = ""
+    display_name: str = ""
+    formula: tuple[tuple[str, Decimal, str], ...] = ()
+    quantity: Decimal = Decimal(1)
+    unit_label: str = ""
+    times_per_day: int = 1
+    duration_days: int | None = None
+    route: str = ""
+    instructions: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionItemInfo:
+    sysid: UUID
+    position: int
+    category: str
+    kind: str
+    product_ref: str
+    display_name: str
+    formula: tuple[tuple[str, Decimal, str], ...]
+    quantity: Decimal
+    unit_label: str
+    times_per_day: int
+    duration_days: int | None
+    route: str
+    instructions: str
+    # Whether the actor may prescribe it now; an item left out of the selection stays marked in a draft.
+    allowed: bool
+
+
+@dataclass(frozen=True, slots=True)
+class DoseAlertInfo:
+    item_id: UUID
+    ingredient: str
+    name: str
+    daily: Decimal
+    ul: Decimal
+    unit: str
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionHeader:
+    sysid: UUID
+    code: str
+    chart_id: UUID
+    patient_id: UUID
+    status: str
+    author_id: UUID
+    created_at: datetime
+    issued_at: datetime | None
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionInfo:
+    header: PrescriptionHeader
+    encounter_id: UUID | None
+    protocol_id: UUID | None
+    supersedes_id: UUID | None
+    patient_guidance: str
+    age_months: int
+    council_label: str
+    scope_token: str
+    items: tuple[PrescriptionItemInfo, ...]
+    alerts: tuple[DoseAlertInfo, ...]
+    acknowledged_alerts: tuple[str, ...]
+    sealed: bool
+    seal_digest: str
+    writable: bool
+    document_id: UUID | None
+    skipped: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class PrescriptionTemplateInfo:
+    sysid: UUID
+    name: str
+    protocol: str
+    personal: bool
+    item_count: int
+    is_active: bool
+    revision: int
+
+
+def _rx_header(row: Any) -> PrescriptionHeader:
+    return PrescriptionHeader(
+        row.pk,
+        row.code,
+        row.chart_id,
+        row.patient_id,
+        row.status,
+        row.author_id,
+        row.created_at,
+        row.issued_at,
+        row.revision,
+    )
+
+
+def _rx_info(actor: Any, row: Any, *, skipped: int = 0) -> PrescriptionInfo:
+    from .council import item_allowed
+    from .prescriptions import alerts, formula, items_of
+
+    items = items_of(row)  # ``row`` is authorized by the conjunction; the items derive from it
+    scope = council_scope(actor=actor)
+    return PrescriptionInfo(
+        _rx_header(row),
+        row.encounter_id,
+        row.protocol_id,
+        row.supersedes_id,
+        row.patient_guidance,
+        row.age_months,
+        row.council_label,
+        row.scope_token,
+        tuple(
+            PrescriptionItemInfo(
+                item.pk,
+                item.position,
+                item.category,
+                item.kind,
+                item.product_ref,
+                item.display_name,
+                formula(item),
+                item.quantity,
+                item.unit_label,
+                item.times_per_day,
+                item.duration_days,
+                item.route,
+                item.instructions,
+                item_allowed(
+                    scope,
+                    category=item.category,
+                    kind=item.kind,
+                    ingredients=tuple(code for code, _a, _u in formula(item)),
+                ),
+            )
+            for item in items
+        ),
+        tuple(
+            DoseAlertInfo(UUID(alert.key), alert.ingredient, alert.name, alert.daily, alert.ul, alert.unit)
+            for alert in alerts(row, items)
+        ),
+        tuple(row.acknowledged_alerts),
+        row.sealed_at is not None,
+        row.seal_digest,
+        row.sealed_at is None and row.author_id == actor.pk,
+        row.document_id,
+        skipped,
+    )
+
+
+def _own_rx(actor: Any, prescription_id: object, expected_revision: object) -> Any:
+    from .models import SupplementPrescription
+
+    row = policies.clinical_row(
+        SupplementPrescription, actor=actor, row_id=prescription_id, field="prescription_id", write=True, lock=True
+    )
+    if row.sealed_at is not None:
+        raise Conflict("issued", gettext("A prescrição já foi emitida: corrija com uma nova a partir dela."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem iniciou a prescrição a altera."))
+    common.check_revision(row, expected_revision)
+    return row
+
+
+def _rx_item_values(actor: Any, data: object, scope: CouncilScope) -> dict[str, Any]:
+    """The values of an item, from a product (photographed) or a formula, refused out of the actor's scope."""
+    from .calc.supplements import IngredientError, check_ingredients
+    from .council import item_allowed
+    from .models import SupplementProduct
+
+    if not isinstance(data, PrescriptionItemInput):
+        raise InvalidInput({"data": [gettext("Use PrescriptionItemInput.")]})
+    errors: dict[str, list[str]] = {}
+    try:
+        quantity = Decimal(str(data.quantity))
+        if not quantity.is_finite() or not Decimal(0) < quantity <= Decimal(1000) or quantity.as_tuple().exponent < -3:
+            raise ValueError
+    except (ValueError, ArithmeticError):
+        errors["quantity"] = [gettext("Use uma quantidade maior que zero.")]
+        quantity = Decimal(1)
+    if type(data.times_per_day) is not int or not 1 <= data.times_per_day <= 12:
+        errors["times_per_day"] = [gettext("Use de 1 a 12 vezes ao dia.")]
+    if data.duration_days is not None and (type(data.duration_days) is not int or not 1 <= data.duration_days <= 365):
+        errors["duration_days"] = [gettext("Use de 1 a 365 dias.")]
+    if not isinstance(data.instructions, str) or len(data.instructions) > 500:
+        errors["instructions"] = [gettext("Use até 500 caracteres.")]
+    for name in ("unit_label", "route"):
+        value = getattr(data, name)
+        if not isinstance(value, str) or len(value) > 40:
+            errors[name] = [gettext("Use até 40 caracteres.")]
+    if data.product_id is not None:
+        product = (
+            policies.workspace_queryset(SupplementProduct, actor=actor, action="read")
+            .filter(pk=as_uuid(data.product_id, field="product_id"), is_active=True)
+            .first()
+        )
+        if product is None:
+            errors["product_id"] = [gettext("Produto não encontrado no catálogo da clínica.")]
+            values: dict[str, Any] = {}
+        else:
+            values = {
+                "category": product.category,
+                "kind": product.kind,
+                "product_ref": str(product.pk),
+                "display_name": product.name,
+                "formula": product.ingredients,
+                "unit_label": data.unit_label.strip() or product.unit_label,
+                "route": data.route.strip() or product.default_route,
+            }
+    else:
+        values = {}
+        if not isinstance(data.category, str) or data.category not in _categories():
+            errors["category"] = [gettext("Escolha a categoria.")]
+        if not isinstance(data.display_name, str) or not 1 <= len(data.display_name.strip()) <= 160:
+            errors["display_name"] = [gettext("Dê um nome à fórmula (até 160 caracteres).")]
+        try:
+            clean = check_ingredients(data.formula if isinstance(data.formula, tuple) else ())
+        except IngredientError as error:
+            errors[f"formula.{error.code}" if error.code else "formula"] = [_ingredient_message(error.reason)]
+            clean = ()
+        values = {
+            "category": data.category,
+            "kind": "compounded",
+            "product_ref": "",
+            "display_name": str(data.display_name).strip(),
+            "formula": [{"code": code, "amount": str(amount), "unit": unit} for code, amount, unit in clean],
+            "unit_label": str(data.unit_label).strip() or gettext("dose"),
+            "route": str(data.route).strip() or "oral",
+        }
+    if errors:
+        raise InvalidInput(errors)
+    codes = tuple(entry["code"] for entry in values["formula"])
+    if not item_allowed(scope, category=values["category"], kind=values["kind"], ingredients=codes):
+        raise Forbidden(gettext("Este item está fora do que você pode prescrever."), code="council_scope")
+    return {
+        **values,
+        "quantity": quantity,
+        "times_per_day": data.times_per_day,
+        "duration_days": data.duration_days,
+        "instructions": data.instructions.strip(),
+    }
+
+
+def _readable_rx_templates(actor: Any, action: str = "read") -> Any:
+    from django.db.models import Q
+
+    from .models import PrescriptionTemplate
+
+    rows = policies.workspace_queryset(PrescriptionTemplate, actor=actor, action=action)
+    return rows.filter(Q(author__isnull=True) | Q(author_id=actor.pk))
+
+
+class PrescriptionService(ServiceAPI):
+    """Prescriptions of supplements and formulas (RF-25, RF-28): never an item out of the actor's council scope."""
+
+    app_label = APP_LABEL
+
+    @service_method(read_only=False, since="0.1.0")
+    def draft(
+        self,
+        *,
+        actor: Any,
+        chart_id: UUID,
+        encounter_id: UUID | None = None,
+        template_id: UUID | None = None,
+        idempotency_key: str,
+    ) -> PrescriptionInfo:
+        """Start a draft prescription of the chart's patient, optionally from a protocol template; the template's items
+        out of the actor's scope are left out (``skipped`` counts them).
+
+        Autorização: alteração no espaço **e** no prontuário; com ``encounter_id``, leitura do atendimento.
+        Erros: NotFound (prontuário, atendimento de outro prontuário, modelo ilegível); Forbidden.
+        Efeitos: grava o rascunho com o código da sequência; a mesma chave devolve o já criado.
+        """
+        from django.utils import timezone
+
+        from applications.med_patients.service_api import PatientService
+        from applications.med_records.service_api import RecordsService
+        from skeleton.service_api.sequences import SequenceService
+
+        from .assessments import age_of
+        from .models import PrescriptionItem, SupplementPrescription
+        from .registration import PRESCRIPTION_SEQUENCE
+
+        key = common.key(idempotency_key)
+        container, chart = policies.require_clinical_create(SupplementPrescription, actor=actor, chart_id=chart_id)
+        sysid = common.deterministic_id("prescription", actor, key)
+        existing = SupplementPrescription.objects.filter(pk=sysid).first()
+        if existing is not None:
+            return _rx_info(actor, existing)
+        encounter = None
+        if encounter_id is not None:
+            encounter = RecordsService().encounter(actor=actor, encounter_id=encounter_id).header
+            if encounter.chart_id != chart.sysid:
+                raise NotFound()
+        template = None
+        if template_id is not None:
+            template = _readable_rx_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
+            if template is None:
+                raise NotFound()
+        patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
+        _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
+        row = SupplementPrescription(
+            sysid=sysid,
+            organization_id=container.organization_id,
+            workspace=container,
+            chart_id=chart.sysid,
+            archive_id=chart.archive_id,
+            patient_id=chart.patient_id,
+            code=SequenceService().next_number(actor=actor, key=PRESCRIPTION_SEQUENCE).formatted,
+            author_id=actor.pk,
+            encounter_id=encounter.sysid if encounter else None,
+            protocol=template,
+            age_months=months,
+        )
+        row.save()
+        skipped = 0
+        if template is not None:
+            scope = council_scope(actor=actor)
+            position = 0
+            for entry in template.items[:RX_ITEM_LIMIT]:
+                try:
+                    values = _rx_item_values(actor, _template_input(entry), scope)
+                except (InvalidInput, Forbidden, KeyError, TypeError, ValueError, ArithmeticError):
+                    skipped += 1
+                    continue
+                position += 1
+                PrescriptionItem(
+                    organization_id=row.organization_id, prescription=row, position=position, **values
+                ).save()
+        _touch_profile(actor, chart.sysid, timezone.now())
+        return _rx_info(actor, row, skipped=skipped)
+
+    @service_method(read_only=True, since="0.1.0")
+    def prescription(self, *, actor: Any, prescription_id: UUID) -> PrescriptionInfo:
+        """One prescription with its items, the dose alerts and whether each item is in the actor's scope.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: grava a leitura na trilha do prontuário (janela de 5 minutos do Core).
+        """
+        from applications.med_records.service_api import RecordsService
+
+        from .models import SupplementPrescription
+
+        row = policies.clinical_row(
+            SupplementPrescription, actor=actor, row_id=prescription_id, field="prescription_id"
+        )
+        RecordsService().record_read(
+            actor=actor,
+            chart_id=row.chart_id,
+            target_app=APP_LABEL,
+            target_table="med_nutrition.supplementprescription",
+            target_id=row.pk,
+            via="page_med_nutrition_prescription",
+        )
+        return _rx_info(actor, row)
+
+    @service_method(read_only=True, since="0.1.0")
+    def prescriptions(self, *, actor: Any, chart_id: UUID) -> tuple[PrescriptionHeader, ...]:
+        """The prescriptions of the chart, newest first (the last 200).
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import SupplementPrescription
+
+        policies.workspace(actor)
+        rows = policies.clinical_queryset(SupplementPrescription, actor=actor, action="read", chart_id=chart_id)
+        return tuple(_rx_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
+
+    @service_method(read_only=False, since="0.1.0")
+    def add_item(
+        self, *, actor: Any, prescription_id: UUID, data: PrescriptionItemInput, expected_revision: int
+    ) -> PrescriptionInfo:
+        """Add a product or a formula to the actor's draft.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; o escopo do conselho do ator.
+        Erros: NotFound; Forbidden; Forbidden("council_scope") para categoria, tipo ou ingrediente fora do escopo
+        (injetável só com CRM ativo; CRN só o que a organização liberou); InvalidInput em ``product_id``,
+        ``category``, ``display_name``, ``formula.<código>``, ``quantity``, ``times_per_day``, ``duration_days``,
+        ``unit_label``, ``route`` ou ``instructions``; Conflict("full") acima de 30 itens; Conflict("issued") ou
+        Conflict("stale_revision").
+        Efeitos: grava o item (o produto fotografado) e move a revisão da prescrição.
+        """
+        from .models import PrescriptionItem
+        from .plans import next_position
+
+        row = _own_rx(actor, prescription_id, expected_revision)
+        values = _rx_item_values(actor, data, council_scope(actor=actor))
+        if PrescriptionItem.objects.filter(prescription=row).count() >= RX_ITEM_LIMIT:
+            raise Conflict("full", gettext("A prescrição chegou ao limite de 30 itens."))
+        PrescriptionItem(
+            organization_id=row.organization_id,
+            prescription=row,
+            position=next_position(PrescriptionItem, prescription=row),
+            **values,
+        ).save()
+        row.save(update_fields={"updated_at"})
+        return _rx_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def update_item(
+        self, *, actor: Any, prescription_id: UUID, item_id: UUID, data: PrescriptionItemInput, expected_revision: int
+    ) -> PrescriptionInfo:
+        """Replace an item of the actor's draft, with the same checks as ``add_item``.
+
+        Autorização: como em ``add_item``.
+        Erros: NotFound (inclusive item de outra prescrição); os de ``add_item``.
+        Efeitos: grava o item e move a revisão da prescrição.
+        """
+        from .models import PrescriptionItem
+
+        row = _own_rx(actor, prescription_id, expected_revision)
+        item = PrescriptionItem.objects.filter(prescription=row, pk=as_uuid(item_id, field="item_id")).first()
+        if item is None:
+            raise NotFound()
+        values = _rx_item_values(actor, data, council_scope(actor=actor))
+        common.apply_changes(item, values)
+        row.save(update_fields={"updated_at"})
+        return _rx_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def remove_item(
+        self, *, actor: Any, prescription_id: UUID, item_id: UUID, expected_revision: int
+    ) -> PrescriptionInfo:
+        """Remove an item of the actor's draft (logical deletion).
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; Conflict("issued") ou Conflict("stale_revision").
+        Efeitos: exclusão lógica e revisão movida.
+        """
+        from .models import PrescriptionItem
+
+        row = _own_rx(actor, prescription_id, expected_revision)
+        item = PrescriptionItem.objects.filter(prescription=row, pk=as_uuid(item_id, field="item_id")).first()
+        if item is None:
+            raise NotFound()
+        item.delete()
+        row.save(update_fields={"updated_at"})
+        return _rx_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def set_guidance(
+        self, *, actor: Any, prescription_id: UUID, patient_guidance: str, expected_revision: int
+    ) -> PrescriptionInfo:
+        """The guidance to the patient printed with the prescription.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput acima de 2000 caracteres; Conflict("issued") ou
+        Conflict("stale_revision").
+        Efeitos: grava o texto e move a revisão.
+        """
+        if not isinstance(patient_guidance, str) or len(patient_guidance) > TEXT_LIMIT:
+            raise InvalidInput({"patient_guidance": [gettext("Use até 2000 caracteres.")]})
+        row = _own_rx(actor, prescription_id, expected_revision)
+        if not common.apply_changes(row, {"patient_guidance": patient_guidance.strip()}):
+            row.save(update_fields={"updated_at"})
+        return _rx_info(actor, row)
+
+    @service_method(read_only=False, since="0.1.0")
+    def issue(
+        self, *, actor: Any, prescription_id: UUID, acknowledge_alerts: bool = False, expected_revision: int
+    ) -> PrescriptionInfo:
+        """Issue the actor's draft as a document of the chart (``med_nutrition.supplement_prescription``) with the
+        canonical text naming the author's council and state, photographing the version of the selection; seal it.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; o escopo do conselho de novo.
+        Erros: NotFound; Forbidden; Forbidden("council_scope") com item que saiu do escopo; Conflict("empty") sem
+        itens; Conflict("professional_required") sem ficha ativa com conselho; Conflict("dose_alerts") com dose
+        acima da UL sem ``acknowledge_alerts``; Conflict("issued") ou Conflict("stale_revision").
+        Efeitos: cria e emite o documento pelo Core, sela a prescrição e publica
+        ``med_nutrition.prescription_issued`` (código, prontuário, paciente, situação, documento).
+        """
+        from django.utils import timezone
+
+        from applications.med_records.service_api import RecordsService
+        from applications.med_scheduling.service_api import SchedulingService
+        from skeleton.records.sealing import seal_record
+        from skeleton.service_api.events import EventService
+
+        from .council import item_allowed
+        from .models import SupplementPrescription
+        from .prescriptions import alerts, formula, items_of, prescription_text, seal_payload
+        from .registration import PRESCRIPTION_DOCUMENT
+
+        if type(acknowledge_alerts) is not bool:
+            raise InvalidInput({"acknowledge_alerts": [gettext("Informe sim ou não.")]})
+        row = _own_rx(actor, prescription_id, expected_revision)
+        items = items_of(row)
+        if not items:
+            raise Conflict("empty", gettext("Inclua ao menos um item antes de emitir."))
+        professional = SchedulingService().my_professional(actor=actor)
+        if professional is None or not professional.is_active or not professional.council_label:
+            raise Conflict("professional_required", gettext("Só um profissional com conselho cadastrado emite."))
+        scope = council_scope(actor=actor)
+        for item in items:
+            codes = tuple(code for code, _a, _u in formula(item))
+            if not item_allowed(scope, category=item.category, kind=item.kind, ingredients=codes):
+                raise Forbidden(
+                    gettext("A prescrição tem item fora do que você pode prescrever."), code="council_scope"
+                )
+        found = alerts(row, items)
+        if found and not acknowledge_alerts:
+            raise Conflict("dose_alerts", gettext("Há dose acima do limite superior (UL): confirme que está ciente."))
+        token = _scope_version(list(_selection_rows(actor))).token
+        records = RecordsService()
+        body = prescription_text(row, author_name=professional.display_name, council_label=professional.council_label)
+        draft = records.draft_document(
+            actor=actor,
+            chart_id=row.chart_id,
+            kind=PRESCRIPTION_DOCUMENT,
+            title=gettext("Prescrição de suplementos %(code)s") % {"code": row.code},
+            body=body,
+            encounter_id=row.encounter_id,
+            idempotency_key=f"rx-{row.pk}",
+        )
+        issued = draft
+        if not draft.header.issued:
+            issued = records.issue_document(
+                actor=actor, document_id=draft.header.sysid, expected_revision=draft.header.revision
+            )
+        common.apply_changes(
+            row,
+            {
+                "status": SupplementPrescription.Status.ISSUED,
+                "issued_at": timezone.now(),
+                "document_id": issued.header.sysid,
+                "council": (professional.council or "").lower(),
+                "council_label": professional.council_label,
+                "scope_token": token,
+                "acknowledged_alerts": sorted(alert.ingredient for alert in found),
+            },
+        )
+        current = SupplementPrescription.objects.get(pk=row.pk)
+        sealed = seal_record(current, user=actor, expected_revision=current.revision, extra=seal_payload(current))
+        EventService().publish(
+            actor=actor,
+            event_type="med_nutrition.prescription_issued",
+            record_id=sealed.pk,
+            data=(
+                ("code", sealed.code),
+                ("chart", str(sealed.chart_id)),
+                ("patient", str(sealed.patient_id)),
+                ("status", sealed.status),
+                ("document", str(sealed.document_id)),
+            ),
+        )
+        _touch_profile(actor, sealed.chart_id, timezone.now())
+        return _rx_info(actor, sealed)
+
+    @service_method(read_only=False, since="0.1.0")
+    def supersede(self, *, actor: Any, prescription_id: UUID, idempotency_key: str) -> PrescriptionInfo:
+        """A new draft from an issued prescription, with the items still in the actor's scope (``skipped`` counts the
+        others).
+
+        Autorização: leitura da prescrição e alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; Conflict("draft") para rascunho.
+        Efeitos: grava o rascunho novo com ``supersedes``; a mesma chave devolve o já criado.
+        """
+        from django.utils import timezone
+
+        from skeleton.service_api.sequences import SequenceService
+
+        from .council import item_allowed
+        from .models import PrescriptionItem, SupplementPrescription
+        from .prescriptions import formula, items_of
+        from .registration import PRESCRIPTION_SEQUENCE
+
+        old = policies.clinical_row(
+            SupplementPrescription, actor=actor, row_id=prescription_id, field="prescription_id"
+        )
+        if old.sealed_at is None:
+            raise Conflict("draft", gettext("Altere o próprio rascunho; só uma prescrição emitida vira uma nova."))
+        key = common.key(idempotency_key)
+        container, chart = policies.require_clinical_create(SupplementPrescription, actor=actor, chart_id=old.chart_id)
+        sysid = common.deterministic_id("prescription", actor, key)
+        existing = SupplementPrescription.objects.filter(pk=sysid).first()
+        if existing is not None:
+            return _rx_info(actor, existing)
+        row = SupplementPrescription(
+            sysid=sysid,
+            organization_id=container.organization_id,
+            workspace=container,
+            chart_id=chart.sysid,
+            archive_id=chart.archive_id,
+            patient_id=chart.patient_id,
+            code=SequenceService().next_number(actor=actor, key=PRESCRIPTION_SEQUENCE).formatted,
+            author_id=actor.pk,
+            supersedes=old,
+            patient_guidance=old.patient_guidance,
+            age_months=old.age_months,
+        )
+        row.save()
+        scope = council_scope(actor=actor)
+        skipped = 0
+        position = 0
+        for item in items_of(old):
+            codes = tuple(code for code, _a, _u in formula(item))
+            if not item_allowed(scope, category=item.category, kind=item.kind, ingredients=codes):
+                skipped += 1
+                continue
+            position += 1
+            PrescriptionItem(
+                organization_id=row.organization_id,
+                prescription=row,
+                position=position,
+                **{
+                    name: getattr(item, name)
+                    for name in (
+                        "category",
+                        "kind",
+                        "product_ref",
+                        "display_name",
+                        "formula",
+                        "quantity",
+                        "unit_label",
+                        "times_per_day",
+                        "duration_days",
+                        "route",
+                        "instructions",
+                    )
+                },
+            ).save()
+        _touch_profile(actor, chart.sysid, timezone.now())
+        return _rx_info(actor, row, skipped=skipped)
+
+    @service_method(read_only=True, since="0.1.0")
+    def templates(self, *, actor: Any, include_inactive: bool = False) -> tuple[PrescriptionTemplateInfo, ...]:
+        """The clinic's prescription templates and the actor's own personal ones, by protocol and name.
+
+        Autorização: leitura do espaço.
+        Erros: nenhum (sem leitura, a lista vem vazia).
+        Efeitos: nenhum.
+        """
+        rows = _readable_rx_templates(actor)
+        if not include_inactive:
+            rows = rows.filter(is_active=True)
+        return tuple(_rx_template_info(row) for row in rows.order_by("protocol", "name", "sysid")[:200])
+
+    @service_method(read_only=False, since="0.1.0")
+    def create_template(
+        self,
+        *,
+        actor: Any,
+        prescription_id: UUID,
+        name: str,
+        protocol: str = "other",
+        personal: bool = False,
+        idempotency_key: str,
+    ) -> PrescriptionTemplateInfo:
+        """A protocol template from a prescription: its items and posology, nothing of the patient.
+
+        Autorização: leitura da prescrição (espaço **e** prontuário) e criação de modelo no espaço.
+        Erros: NotFound; Forbidden; InvalidInput em ``name``, ``protocol`` ou ``personal``.
+        Efeitos: grava o modelo; a mesma chave devolve o já criado.
+        """
+        from .models import PrescriptionTemplate, SupplementPrescription
+        from .prescriptions import items_of
+
+        if not isinstance(name, str) or not 1 <= len(name.strip()) <= 120:
+            raise InvalidInput({"name": [gettext("Dê um nome ao modelo (até 120 caracteres).")]})
+        if protocol not in PrescriptionTemplate.Protocol.values:
+            raise InvalidInput({"protocol": [gettext("Escolha o protocolo.")]})
+        if type(personal) is not bool:
+            raise InvalidInput({"personal": [gettext("Informe sim ou não.")]})
+        key = common.key(idempotency_key)
+        source = policies.clinical_row(
+            SupplementPrescription, actor=actor, row_id=prescription_id, field="prescription_id"
+        )
+        container = policies.require_workspace_create(PrescriptionTemplate, actor=actor)
+        sysid = common.deterministic_id("rx-template", actor, key)
+        row = PrescriptionTemplate.objects.filter(pk=sysid).first()
+        if row is None:
+            row = PrescriptionTemplate(
+                sysid=sysid,
+                organization_id=container.organization_id,
+                workspace=container,
+                name=name.strip(),
+                protocol=protocol,
+                author_id=actor.pk if personal else None,
+                items=[
+                    {
+                        "product_ref": item.product_ref,
+                        "category": item.category,
+                        "display_name": item.display_name,
+                        "formula": item.formula,
+                        "quantity": str(item.quantity),
+                        "unit_label": item.unit_label,
+                        "times_per_day": item.times_per_day,
+                        "duration_days": item.duration_days,
+                        "route": item.route,
+                        "instructions": item.instructions,
+                    }
+                    for item in items_of(source)
+                ],
+            )
+            row.save()
+        return _rx_template_info(row)
+
+
+def _rx_template_info(row: Any) -> PrescriptionTemplateInfo:
+    return PrescriptionTemplateInfo(
+        row.pk, row.name, row.protocol, row.author_id is not None, len(row.items), row.is_active, row.revision
+    )
+
+
+def _template_input(entry: dict[str, Any]) -> PrescriptionItemInput:
+    product = entry.get("product_ref") or None
+    return PrescriptionItemInput(
+        product_id=UUID(product) if product else None,
+        category=entry.get("category", ""),
+        display_name=entry.get("display_name", ""),
+        formula=tuple((item["code"], Decimal(item["amount"]), item["unit"]) for item in entry.get("formula", [])),
+        quantity=Decimal(str(entry.get("quantity", "1"))),
+        unit_label=entry.get("unit_label", ""),
+        times_per_day=int(entry.get("times_per_day", 1)),
+        duration_days=entry.get("duration_days"),
+        route=entry.get("route", ""),
+        instructions=entry.get("instructions", ""),
+    )

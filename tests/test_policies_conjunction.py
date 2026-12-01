@@ -66,6 +66,8 @@ def _services():
         service_api.AssessmentService,
         service_api.PregnancyService,
         service_api.SurveyService,
+        service_api.PlanService,
+        service_api.PrescriptionService,
     )
 
 
@@ -113,12 +115,18 @@ def test_every_clinical_method_denies_the_incomplete_cases(clinic, subtests):
         ("PregnancyService", "active"),
         ("SurveyService", "start"),
         ("SurveyService", "surveys"),
+        ("PlanService", "draft"),
+        ("PlanService", "plans"),
+        ("PrescriptionService", "draft"),
+        ("PrescriptionService", "prescriptions"),
     }
     for service, name, parameters in methods:
         for case, (user, chart_id) in cases.items():
             samples = _samples(chart_id)
             if service.__name__ == "PregnancyService":
                 samples["data"] = samples["pregnancy"]
+            if service.__name__ == "PlanService":
+                samples["kind"] = "calculated"
             missing = [item.name for item in parameters if item.name not in samples and item.default is inspect._empty]
             assert not missing, f"{service.__name__}.{name}: teach this test a sample for {missing}"
             kwargs = {item.name: samples[item.name] for item in parameters if item.name in samples}

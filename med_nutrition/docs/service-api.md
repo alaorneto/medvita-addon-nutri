@@ -92,6 +92,25 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `create_from_plan(*, actor, plan_id, name, tags=(), personal=False, idempotency_key)` | Modelo a partir de um plano, sem dado do paciente |
 | `update(*, actor, template_id, name, tags=(), is_active=True, expected_revision)` | Renomear, etiquetar, desativar |
 
+### `ProductService`
+
+| Método | O que faz |
+|---|---|
+| `ingredients(*, actor)` | Os ingredientes do catálogo do pacote, com o que o ator pode prescrever |
+| `products(*, actor, include_inactive=False)` | O catálogo da clínica, cada produto com `allowed` para o ator |
+| `create(*, actor, data, idempotency_key)`, `update(*, actor, product_id, data, is_active=True, expected_revision)` | Cadastro e alteração (ingrediente fora do catálogo, categoria ausente recusados) |
+
+### `PrescriptionService`
+
+| Método | O que faz |
+|---|---|
+| `draft(*, actor, chart_id, encounter_id=None, template_id=None, idempotency_key)` | Rascunho, em branco ou de um modelo (os itens fora do escopo ficam de fora, contados em `skipped`) |
+| `prescription(*, actor, prescription_id)`, `prescriptions(*, actor, chart_id)` | Leitura (com trilha), cada item com `allowed`; lista do prontuário |
+| `add_item`, `update_item`, `remove_item`, `set_guidance` | Itens (produto ou fórmula) e orientações; `Forbidden("council_scope")` fora do escopo |
+| `issue(*, actor, prescription_id, acknowledge_alerts=False, expected_revision)` | Emite como documento do prontuário e sela; `Conflict("dose_alerts")` sem ciência |
+| `supersede(*, actor, prescription_id, idempotency_key)` | Nova a partir de uma emitida |
+| `templates(*, actor, include_inactive=False)`, `create_template(*, actor, prescription_id, name, protocol="other", personal=False, idempotency_key)` | Modelos por protocolo |
+
 ## DTOs
 
 | DTO | Campos |
@@ -104,6 +123,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
 | `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
+| `ProductInput`, `ProductInfo`, `IngredientInfo`, `PrescriptionItemInput`, `PrescriptionItemInfo`, `PrescriptionHeader`, `PrescriptionInfo`, `DoseAlertInfo`, `PrescriptionTemplateInfo` | O catálogo, a prescrição com os itens (`allowed`), os alertas de dose e os modelos |
 | `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
 | `SurveyItemInput`, `SurveyItemInfo`, `SurveyHeader`, `SurveyInfo`, `DriComparisonInfo` | O item a incluir (`food_ref`, `quantity`, `measure` `""`/`"serving"`/sysid, `meal`, `times`, `period`), o item fotografado com as gramas por dia, o inquérito com os totais sem arredondar e `incomplete`, e cada nutriente contra a DRI (`status`, `percent`, `checked`) |
 | `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
@@ -111,9 +131,9 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 
 ## Eventos publicados
 
-`med_nutrition.assessment_finalized` e `med_nutrition.plan_finalized` (`code`, `chart`, `patient`, `status`). A prescrição publica o dela no epic seguinte.
+`med_nutrition.assessment_finalized` e `med_nutrition.plan_finalized` (`code`, `chart`, `patient`, `status`); `med_nutrition.prescription_issued` (os mesmos e `document`).
 
-Tipo de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido).
+Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e `med_nutrition.supplement_prescription`. Regra dos pedidos de exame do Core: `med_nutrition.council`.
 
 ## Histórico de versões
 | Versão | Mudança |

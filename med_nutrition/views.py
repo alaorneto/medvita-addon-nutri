@@ -269,10 +269,16 @@ def patient_section(request: HttpRequest, organization_id: UUID, patient_id: UUI
         from .service_api import PlanService
 
         plans = PlanService().plans(actor=request.user, chart_id=chart.sysid)
+    prescriptions = ()
+    if chart is not None:
+        from .service_api import PrescriptionService
+
+        prescriptions = PrescriptionService().prescriptions(actor=request.user, chart_id=chart.sysid)
     context.update(
         assessments=assessments,
         surveys=surveys,
         plans=plans,
+        prescriptions=prescriptions,
         can_assess=form is not None,
         profile=profile,
         profile_form=form,

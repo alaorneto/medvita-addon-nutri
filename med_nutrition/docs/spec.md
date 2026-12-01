@@ -1,6 +1,6 @@
 # Especificação: Nutrição clínica (`med_nutrition`)
 
-`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19), o gasto energético e a gestação (epic #25) o inquérito alimentar com a DRI (epic #28) e o plano alimentar (epic #32).
+`io.medvita.nutrition`. A nutrição clínica dos pacientes de uma clínica, plugada no prontuário do Medvita Core sem mudar as telas dele. Depende de Pacientes, Agenda médica e Prontuário (do Core) e de Alimentos (`med_foods`). Esta especificação cresce a cada epic; hoje cobre a fundação (epic #13), a avaliação antropométrica (epic #19), o gasto energético e a gestação (epic #25) o inquérito alimentar com a DRI (epic #28) o plano alimentar (epic #32) e a prescrição de suplementos com o escopo dos exames (epic #39).
 
 ## Contract
 
@@ -80,6 +80,23 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 
 **Telas**: aba Nutrição com os planos e "Novo plano"; `plan_new` (tipo, tabela, metas digitadas ou do gasto energético da última avaliação finalizada, vigência, modelo), `plan_edit` (refeições com nome e horário, duplicar, retirar; por refeição a busca por POST, escolher e incluir com medida; quantidades na tabela com "Recalcular"; subir, descer, mover para outra refeição; título, vigência, orientações e nota interna; metas; alertas no topo e no item; totais), `plan_substitutes`, `plan_source` (relatório e confirmação), `plan_finalize` (alertas e "ciente"), `plan` (leitura, plano novo a partir deste, arquivar, emitir no prontuário, salvar como modelo) e a impressão (`?print=1`, com o timbre do consultório do Core e o nome e o conselho do autor), `templates` e `template_edit`. Com `static/med_nutrition/med_nutrition.js` (opcional): os totais trocam ao vivo (o mesmo POST com `X-Requested-With` responde só o fragmento, trocado por `DOMParser`) e há atalhos, cada um com o botão equivalente: `/` busca, `Enter` envia a busca, `Ctrl+↑/↓` move o item, `Ctrl+D` duplica a refeição.
 
+### Suplementos, prescrição e exames (epic #39)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `SupplementProduct` | derivada (`workspace`) | `name`, `kind` (`commercial`, `compounded`), `category` (do catálogo do pacote, ou `injectable`), `ingredients` (código, quantidade por unidade, unidade), `unit_label`, `default_route`, `is_active` | Catálogo da clínica |
+| `PrescriptionTemplate` | derivada (`workspace`) | `name`, `protocol` (`hypertrophy`, `pregnancy`, `bariatric`, `other`), `items`, `author` (pessoal), `is_active` | Sem dado de paciente |
+| `SupplementPrescription` | derivada (`workspace`), clínica, selável | `code` (sequência `med_nutrition.prescription`, `S00000001`), `author`, `encounter`, `issued_at`, `status`, `document`, `protocol`, `supersedes`, `patient_guidance`, `age_months`, `council`, `council_label`, `scope_token`, `acknowledged_alerts` | Emitir sela, com o documento e a versão da seleção |
+| `PrescriptionItem` | derivada (`prescription`), `seal_parent` | `category`, `kind`, `product_ref`, `display_name`, `formula`, `quantity`, `unit_label`, `times_per_day`, `duration_days`, `route`, `instructions` | O produto é fotografado |
+
+- **Ingredientes (`refdata/supplement_ingredients_v1.csv`, `calc/supplements.py`).** Os mesmos códigos dos `ingredient` da lista do pacote, com a unidade e a UL para suplemento por faixa de idade; ingrediente fora do catálogo, unidade errada ou repetido são recusados.
+- **Escopo do conselho (RN-07, RN-08, `council.item_allowed`).** Um item precisa da categoria, do tipo de produto e de cada ingrediente dentro do escopo do ator: CRM ativo tudo, inclusive `injectable`; CRN ativo só a seleção da organização; o resto nada. O serviço recusa com `Forbidden("council_scope")` no acréscimo e de novo na emissão; a tela nem oferece o que está fora. Um item que sai da seleção depois fica marcado no rascunho e a emissão é recusada; o que já foi emitido não muda.
+- **Dose (RF-27).** A soma diária de cada ingrediente (quantidade por unidade × unidades por tomada × tomadas ao dia, somando os itens) acima da UL da idade gera alerta; emitir exige "ciente".
+- **Emissão (RN-09).** O texto canônico (`prescriptions.prescription_text`) traz o nome e o conselho com a UF do autor; vira um documento do prontuário do tipo `med_nutrition.supplement_prescription`, emitido pelo Core; a prescrição grava a versão da seleção (`scope_token`), é selada e publica `med_nutrition.prescription_issued`. Sem ficha ativa com conselho, `Conflict("professional_required")`.
+- **Exames (#42).** `register_lab_scope("med_nutrition.council", council.lab_scope)`: CRM pede tudo; CRN só os marcadores e painéis selecionados (um painel precisa também dos marcadores dele); outro conselho, nada. Com o Nutri desativado, o Core deixa de aplicar a regra.
+
+**Telas**: `products` (catálogo da clínica, com o que o ator pode prescrever marcado), `prescription_new` (em branco ou de um modelo por protocolo), `prescription_edit` (produto do catálogo ou fórmula manipulada, só com o que o ator pode prescrever; orientações; alertas de dose; emitir com "ciente"), `prescription` (leitura, nova a partir desta, salvar como modelo) e a impressão (`?print=1`, com o timbre do consultório e o conselho do autor).
+
 ### Acesso em conjunção
 
 Ler ou escrever conteúdo clínico exige **as duas** coisas: a ação no `NutritionWorkspace` (serviços de acesso do núcleo) e o prontuário do paciente legível — `RecordsService().chart`; para escrever, `ChartInfo.writable`. Tudo passa por `policies.py`:
@@ -142,6 +159,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `assessment_new`, `assessment_edit`, `assessment_finalize`, `assessment`, `assessment_supersede`, `assessment_energy`, `evolution_chart`, `growth_chart` | Avaliação, gasto energético e gráficos (epics #19 e #25) |
 | `pregnancy` | Acompanhamento da gestação (epic #25) |
 | `survey_new`, `survey_edit`, `survey_finalize`, `survey` | Inquérito alimentar com a DRI (epic #28) |
+| `products`, `product_toggle`, `prescription_new`, `prescription_edit`, `prescription`, `prescription_command` | Catálogo de suplementos e prescrição (epic #39) |
 | `plan_new`, `plan_edit`, `plan_substitutes`, `plan_source`, `plan_finalize`, `plan`, `plan_command`, `templates`, `template_edit` | Plano alimentar, modelos e emissão (epic #32) |
 
 ## Acceptance

@@ -38,6 +38,12 @@ Termos que ligam uma alergia do prontuário (pela substância) ou uma restriçã
 
 **Origem.** Composição própria a partir dos alérgenos de declaração obrigatória da RDC 26/2015 da Anvisa e dos nomes de alimentos das tabelas carregadas. O alerta ajuda, não garante: um alimento cujo nome não cita o alérgeno não gera alerta. **Revisão** de um nutricionista no gate G1; uma correção é uma versão nova do arquivo.
 
+## `supplement_ingredients_v1.csv`
+
+Os ingredientes que um produto ou uma fórmula manipulada podem usar (`calc/supplements.py`): código (o mesmo dos `ingredient` de `scope_catalog_v1.csv`, conferido por teste), nome, categoria, unidade (`g`, `mg`, `mcg`, `ufc`) e a UL para suplemento por faixa de idade (1 a 3, 4 a 8, 9 a 13, 14 a 18 anos e adulto), com a observação de cada uma.
+
+**Origem.** UL das tabelas do IOM (1997 a 2011) para a forma de suplemento, da literatura secundária por decisão de 2026-12-01 e **não conferidas** contra as publicações: a conferência é item do gate G1. Sem UL, a coluna fica vazia (nenhum alerta). Uma correção é uma versão nova do arquivo.
+
 ## Integridade
 
-`SHA256SUMS` guarda o SHA-256 dos arquivos lidos em memória (`mets_v1.csv`, `dri_v1.csv`, `allergen_synonyms_v1.csv`); um teste confere. Mudar um deles sem versão nova reprova a suíte.
+`SHA256SUMS` guarda o SHA-256 dos arquivos lidos em memória (`mets_v1.csv`, `dri_v1.csv`, `allergen_synonyms_v1.csv`, `supplement_ingredients_v1.csv`); um teste confere. Mudar um deles sem versão nova reprova a suíte.

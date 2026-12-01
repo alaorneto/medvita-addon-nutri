@@ -68,3 +68,36 @@ def council_scope(*, actor: Any) -> CouncilScope:
     return CouncilScope(
         council, label, True, tuple((kind, tuple(sorted(codes))) for kind, codes in chosen.items()), False
     )
+
+
+def item_allowed(scope: CouncilScope, *, category: str, kind: str, ingredients: tuple[str, ...]) -> bool:
+    """Whether a prescription item is inside the actor's scope: its category, its product type and every ingredient.
+
+    ``injectable`` is a category only a physician uses (RN-07); everything else follows the scope (RN-08).
+    """
+    if not scope.active:
+        return False
+    if category == "injectable":
+        if not scope.injectables:
+            return False
+    elif not scope.allows("supplement_category", category):
+        return False
+    if kind and not scope.allows("product_type", kind):
+        return False
+    return all(scope.allows("ingredient", code) for code in ingredients)
+
+
+def lab_scope(*, actor: Any) -> Any:
+    """The rule of the lab orders of the Core (``register_lab_scope``): everything for an active CRM, the markers
+    and panels selected by the organization for an active CRN, nothing for anyone else."""
+    from applications.med_records.service_api import LabScope
+
+    scope = council_scope(actor=actor)
+    if not scope.active:
+        return LabScope(frozenset(), frozenset())
+    markers = scope.codes("lab_marker")
+    panels = scope.codes("lab_panel")
+    return LabScope(
+        None if markers is None else frozenset(markers),
+        None if panels is None else frozenset(panels),
+    )

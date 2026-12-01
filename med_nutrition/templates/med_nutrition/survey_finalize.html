@@ -1,0 +1,8 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Finalizar o inquérito" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><span translate="no">{{ info.header.code }}</span></p><h1>{% translate "Finalizar o inquérito" %}</h1><p class="page-description">{% translate "O inquérito finalizado é selado com os alimentos e não muda mais." %}</p></div></div>
+{% include "med_nutrition/_survey_items.html" %}
+<form method="post" class="card max-w-3xl">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+<div class="form-field"><label for="id_note">{% translate "Observação" %} <span class="text-body-subtle">({% translate "opcional" %})</span></label><textarea id="id_note" name="note" rows="3" maxlength="2000"></textarea></div>
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:survey_edit' organization_id info.header.sysid %}">{% translate "Voltar" %}</a><button type="submit" class="btn btn-primary">{% translate "Finalizar e selar" %}</button></div></form>
+{% endblock %}

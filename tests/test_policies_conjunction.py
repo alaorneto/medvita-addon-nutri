@@ -3,7 +3,7 @@
 Two guarantees:
 
 - no module of ``med_nutrition`` calls ``authorized_queryset`` except ``policies.py`` (parsed with ``ast``);
-- every method of ``NutritionService`` with a chart as target denies in the three incomplete cases:
+- every method of the clinical services with a chart as target denies in the three incomplete cases:
   workspace without the chart, chart without the workspace, neither. A new method with a parameter
   this test cannot fill fails the test until the sample below learns it.
 """
@@ -43,24 +43,43 @@ def test_authorized_queryset_only_in_policies():
 
 
 def _samples(chart_id):
-    from applications.med_nutrition.service_api import ProfileInput
+    from datetime import date
+    from decimal import Decimal
 
-    return {"chart_id": chart_id, "data": ProfileInput(), "expected_revision": 1}
+    from applications.med_nutrition.service_api import PregnancyInput, ProfileInput
+
+    return {
+        "chart_id": chart_id,
+        "data": ProfileInput(),
+        "expected_revision": 1,
+        "idempotency_key": "conjunction",
+        "kind": "recall_24h",
+        "pregnancy": PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=date(2026, 9, 1)),
+    }
+
+
+def _services():
+    from applications.med_nutrition import service_api
+
+    return (
+        service_api.NutritionService,
+        service_api.AssessmentService,
+        service_api.PregnancyService,
+        service_api.SurveyService,
+    )
 
 
 def _clinical_methods():
-    from applications.med_nutrition.service_api import NutritionService
-
-    for name, member in inspect.getmembers(NutritionService, inspect.isfunction):
-        if name.startswith("_"):
-            continue
-        parameters = inspect.signature(member).parameters
-        if "chart_id" in parameters:
-            yield name, [item for item in parameters.values() if item.name not in ("self", "actor")]
+    for service in _services():
+        for name, member in inspect.getmembers(service, inspect.isfunction):
+            if name.startswith("_"):
+                continue
+            parameters = inspect.signature(member).parameters
+            if "chart_id" in parameters:
+                yield service, name, [item for item in parameters.values() if item.name not in ("self", "actor")]
 
 
 def test_every_clinical_method_denies_the_incomplete_cases(clinic, subtests):
-    from applications.med_nutrition.service_api import NutritionService
     from applications.med_nutrition.tests.helpers import patient_with_chart, save_profile, setup_workspace
     from skeleton.service_api.access import AccessService
 
@@ -85,13 +104,24 @@ def test_every_clinical_method_denies_the_incomplete_cases(clinic, subtests):
         "neither": (clinic.a.reception, chart.sysid),
     }
     methods = list(_clinical_methods())
-    assert {name for name, _parameters in methods} >= {"profile", "update_profile"}
-    for name, parameters in methods:
+    assert {(service.__name__, name) for service, name, _parameters in methods} >= {
+        ("NutritionService", "profile"),
+        ("NutritionService", "update_profile"),
+        ("AssessmentService", "start"),
+        ("AssessmentService", "assessments"),
+        ("PregnancyService", "start"),
+        ("PregnancyService", "active"),
+        ("SurveyService", "start"),
+        ("SurveyService", "surveys"),
+    }
+    for service, name, parameters in methods:
         for case, (user, chart_id) in cases.items():
             samples = _samples(chart_id)
+            if service.__name__ == "PregnancyService":
+                samples["data"] = samples["pregnancy"]
             missing = [item.name for item in parameters if item.name not in samples and item.default is inspect._empty]
-            assert not missing, f"{name}: teach this test a sample for {missing}"
+            assert not missing, f"{service.__name__}.{name}: teach this test a sample for {missing}"
             kwargs = {item.name: samples[item.name] for item in parameters if item.name in samples}
-            with subtests.test(method=name, case=case), clinic.as_user(user) as actor:
+            with subtests.test(method=f"{service.__name__}.{name}", case=case), clinic.as_user(user) as actor:
                 with pytest.raises(NotFound):
-                    getattr(NutritionService(), name)(actor=actor, **kwargs)
+                    getattr(service(), name)(actor=actor, **kwargs)

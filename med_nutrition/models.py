@@ -333,3 +333,90 @@ class EnergyAssessment(OrganizationRecord):
                 violation_error_code="unique",
             ),
         ]
+
+
+class DietarySurvey(SealableMixin, ClinicalRecord):
+    """A dietary survey (RF-07): a 24-hour recall, a habitual day or a food frequency questionnaire.
+
+    The items photograph the food's name, source version and nutrients per 100 g, so the totals stay
+    the same after a new version of the food table (RN-05). Finalizing seals it with its items.
+    """
+
+    class Kind(models.TextChoices):
+        RECALL_24H = "recall_24h", gettext_lazy("Recordatório de 24 horas")
+        HABITUAL_DAY = "habitual_day", gettext_lazy("Dia alimentar habitual")
+        FFQ = "ffq", gettext_lazy("Questionário de frequência alimentar")
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", gettext_lazy("Rascunho")
+        FINAL = "final", gettext_lazy("Finalizado")
+
+    code = models.CharField(max_length=20)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    surveyed_at = models.DateTimeField()
+    reference_date = models.DateField(null=True, blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    encounter = models.ForeignKey(
+        "med_records.Encounter", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
+    # Photographs of the patient for the DRI: sex, age and life stage ("", "pregnancy", "lactation").
+    sex = models.CharField(max_length=10)
+    age_months = models.PositiveIntegerField()
+    life_stage = models.CharField(max_length=10, blank=True)
+    status = models.CharField(max_length=6, choices=Status.choices, default=Status.DRAFT)
+    # Daily totals per nutrient, unrounded (decimal strings), and the nutrients some item lacked.
+    totals = models.JSONField(default=dict, blank=True)
+    incomplete = models.JSONField(default=list, blank=True)
+    note = models.TextField(blank=True)
+    seal_fields = (
+        "code",
+        "kind",
+        "surveyed_at",
+        "reference_date",
+        "sex",
+        "age_months",
+        "life_stage",
+        "status",
+        "totals",
+        "incomplete",
+        "note",
+    )
+    immutable_fields = (*ClinicalRecord.immutable_fields, "code", "kind", "author_id", "encounter_id")
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(fields=("organization", "code"), name="med_nutrition_survey_code"),
+        ]
+        ordering = ("-surveyed_at", "sysid")
+
+
+class DietarySurveyItem(OrganizationRecord):
+    """One food of a survey, photographed: name, source and version, nutrients per 100 g, measure and amount."""
+
+    class Period(models.TextChoices):
+        DAY = "day", gettext_lazy("por dia")
+        WEEK = "week", gettext_lazy("por semana")
+        MONTH = "month", gettext_lazy("por mês")
+
+    survey = models.ForeignKey(DietarySurvey, on_delete=models.PROTECT, related_name="+")
+    position = models.PositiveSmallIntegerField()
+    meal = models.CharField(max_length=60, blank=True)
+    food_ref = models.CharField(max_length=40)
+    food_name = models.CharField(max_length=200)
+    source_code = models.CharField(max_length=20)
+    source_version = models.CharField(max_length=40)
+    nutrients_per_100g = models.JSONField(default=dict)
+    # The measure chosen: "" (grams), "serving" (the label's serving) or the sysid of a household measure.
+    measure_key = models.CharField(max_length=40, blank=True)
+    measure_label = models.CharField(max_length=80, blank=True)
+    measure_grams = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True)
+    quantity = models.DecimalField(max_digits=8, decimal_places=3)
+    # quantity × measure, exact (never rounded before the totals).
+    grams = models.DecimalField(max_digits=16, decimal_places=6)
+    times = models.PositiveSmallIntegerField(default=1)
+    period = models.CharField(max_length=5, choices=Period.choices, default=Period.DAY)
+    seal_parent = "survey"
+    immutable_fields = ("survey_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        ordering = ("position", "sysid")

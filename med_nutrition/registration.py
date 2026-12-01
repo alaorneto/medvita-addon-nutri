@@ -286,3 +286,95 @@ def register_energy_and_pregnancy() -> None:
             access_parent="workspace",
         )
     )
+
+
+SURVEY_SEQUENCE = "med_nutrition.survey"
+
+
+def register_surveys() -> None:
+    """The dietary survey (sealed when finalized) and its photographed items (#29)."""
+    from skeleton.sequences.registry import SequenceSpec, register_sequence
+    from skeleton.system.registry import SealPolicy, TableSpec, register
+
+    from .models import DietarySurvey, DietarySurveyItem
+
+    register(
+        TableSpec(
+            model=DietarySurvey,
+            description=_("Inquéritos alimentares: recordatório de 24 h, dia habitual e frequência alimentar."),
+            label=_("Inquéritos alimentares"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "code",
+                "kind",
+                "surveyed_at",
+                "reference_date",
+                "author",
+                "encounter",
+                "sex",
+                "age_months",
+                "life_stage",
+                "status",
+                "totals",
+                "incomplete",
+                "note",
+                "seal_digest",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "kind",
+                "reference_date",
+                "sex",
+                "age_months",
+                "life_stage",
+                "totals",
+                "incomplete",
+                "note",
+            ),
+            expose_api=False,
+            access_parent="workspace",
+            seal=SealPolicy(attachments="frozen", comments="frozen"),
+        )
+    )
+    register(
+        TableSpec(
+            model=DietarySurveyItem,
+            description=_("Alimentos de cada inquérito, fotografados com a versão da tabela e os nutrientes."),
+            label=_("Itens dos inquéritos alimentares"),
+            scope="organization",
+            read_fields=(
+                "survey",
+                "position",
+                "meal",
+                "food_ref",
+                "food_name",
+                "source_code",
+                "source_version",
+                "nutrients_per_100g",
+                "measure_key",
+                "measure_label",
+                "measure_grams",
+                "quantity",
+                "grams",
+                "times",
+                "period",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "meal",
+                "food_ref",
+                "food_name",
+                "nutrients_per_100g",
+                "measure_label",
+                "measure_grams",
+                "quantity",
+                "grams",
+                "times",
+                "period",
+            ),
+            expose_api=False,
+            access_parent="survey",
+        )
+    )
+    register_sequence(SequenceSpec(key=SURVEY_SEQUENCE, period="none", template="I{number:08d}", owner_app=APP_LABEL))

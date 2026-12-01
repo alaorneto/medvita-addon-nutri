@@ -1,0 +1,6 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Novo inquérito alimentar" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><h1>{% translate "Novo inquérito alimentar" %}</h1><p class="page-description">{% translate "Escolha o tipo. O sexo, a idade e a gestação ativa do paciente são registrados para a comparação com a DRI." %}</p></div></div>
+<form method="post" class="card max-w-3xl">{% csrf_token %}{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Começar" %}</button></div></form>
+{% endblock %}

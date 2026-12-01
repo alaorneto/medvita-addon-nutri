@@ -48,6 +48,21 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `active(*, actor, chart_id)` | A gestação ativa, com idade gestacional, trimestre e faixa do IOM |
 | `update(*, actor, pregnancy_id, data, expected_revision)`, `end(*, actor, pregnancy_id, ended_on, expected_revision)` | Corrige ou encerra, com CAS |
 
+### `SurveyService`
+
+| Método | O que faz |
+|---|---|
+| `start(*, actor, chart_id, kind, reference_date=None, encounter_id=None, lactating=False, idempotency_key)` | Rascunho de inquérito; fotografa sexo, idade e fase (gestação ativa ou lactante) |
+| `survey(*, actor, survey_id)` | O inquérito com itens e totais; grava a leitura na trilha do prontuário |
+| `surveys(*, actor, chart_id)` | Os inquéritos do prontuário, com a energia do dia |
+| `add_item(*, actor, survey_id, data, expected_revision)` | Inclui um alimento, fotografado da biblioteca, e recalcula os totais |
+| `update_item(*, actor, survey_id, item_id, data, expected_revision)` | Muda quantidade, medida, refeição ou frequência; o alimento fica |
+| `remove_item(*, actor, survey_id, item_id, expected_revision)` | Retira o item (exclusão lógica) e recalcula |
+| `finalize(*, actor, survey_id, note="", expected_revision)` | Sela o inquérito com os itens; `Conflict("empty")` sem itens |
+| `adequacy(*, actor, survey_id)` | A comparação dos totais com a DRI do perfil fotografado |
+
+O `expected_revision` dos itens é o do inquérito: toda mudança de item move a revisão dele.
+
 ## DTOs
 
 | DTO | Campos |
@@ -60,6 +75,7 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
 | `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
+| `SurveyItemInput`, `SurveyItemInfo`, `SurveyHeader`, `SurveyInfo`, `DriComparisonInfo` | O item a incluir (`food_ref`, `quantity`, `measure` `""`/`"serving"`/sysid, `meal`, `times`, `period`), o item fotografado com as gramas por dia, o inquérito com os totais sem arredondar e `incomplete`, e cada nutriente contra a DRI (`status`, `percent`, `checked`) |
 | `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
 | `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
 

@@ -1,0 +1,41 @@
+# Só configuração de ferramentas: o repositório não é um pacote pip. Cada app é publicada em .skapp.
+[tool.pytest.ini_options]
+DJANGO_SETTINGS_MODULE = "skeleton.testing.host.settings"
+# Each test directory is listed on its own: pytest drops a path nested under another one in the list
+# ("tests/apps/..." under "tests"), and norecursedirs keeps the apps out of a "tests" walk.
+testpaths = [
+    "tests/apps/nutri_reference/tests",
+    "tests/test_*.py",
+]
+# The reference app is collected by its own test path, under the name Django loads it with.
+norecursedirs = ["tests/apps", ".*", "node_modules", "*.egg", "venv", ".venv", "var"]
+# Importa os testes de cada app como applications.<pacote>.tests.*, o nome com que o Django carregou a app.
+# O orçamento de desempenho roda num job próprio: `pytest -m performance` troca o filtro abaixo.
+addopts = "-p skeleton.testing.host.pytest_plugin -m 'not performance'"
+markers = [
+    "performance: orçamento de tempo (RNF-12); roda no job performance do CI, nunca junto da suíte",
+]
+# WhiteNoise looks for collected static files, which tests never collect.
+filterwarnings = ["ignore:No directory at:UserWarning"]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 120
+extend-exclude = [".claude", "var"]
+
+[tool.ruff.lint]
+select = ["F", "E9", "B", "UP", "DJ", "I", "DTZ", "BLE", "S"]
+ignore = ["DJ012"]
+
+[tool.ruff.lint.per-file-ignores]
+"**/tests/**" = ["DJ008", "DTZ", "BLE001", "S101", "S105", "S106"]
+"tests/**" = ["DJ008", "DTZ", "BLE001", "S101", "S105", "S106"]
+"conftest.py" = ["S101"]
+"**/migrations/**" = ["I", "E501"]
+"tools/**" = ["S603", "S607"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["applications", "skeleton"]
+
+[tool.ruff.format]
+exclude = ["**/migrations/**"]

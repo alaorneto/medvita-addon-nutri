@@ -109,7 +109,7 @@ Regras:
 
 ## Versão
 
-Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `dev-workflow` escreve o mesmo número em todos os manifestos (`.github/dev-workflow.toml`, `[[versioning.files]]`, onde cada app entra no epic dela). O trem começa em 0.0.0; a primeira release sai 0.1.0, com o epic de integração da fase 1.
+Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `dev-workflow` escreve o mesmo número em todos os manifestos (`.github/dev-workflow.toml`, `[[versioning.files]]`, onde cada app entra no epic dela). O trem começa em 0.0.0; a primeira release sai 0.1.0, com o epic de integração da fase 1. Como a versão vira pacotes assinados na release: [publicação](releasing.md).
 
 ## CI
 
@@ -123,7 +123,7 @@ Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `
 | `packages` | Para cada app de `NUTRI_APPS`: `package doctor`, `package build` com chave descartável, `package validate` e a recusa do mesmo pacote com um byte trocado. Sem app, termina com aviso. Só em Linux: o núcleo recusa construir e validar sem `O_NOFOLLOW` (Windows) |
 | `CI` | Agregador: falha se qualquer job falhar. É o check que o ruleset da `main` exige, ao lado de "Verificação do PR" |
 
-Cada app nova entra em `NUTRI_APPS` do `ci.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.
+Cada app nova entra em `NUTRI_APPS` do `ci.yml`, em `PACKAGES` do `publish.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.
 
 ### Trocar o núcleo ou o Core
 

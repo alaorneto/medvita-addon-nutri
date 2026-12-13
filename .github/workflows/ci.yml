@@ -112,9 +112,9 @@ jobs:
         run: python -m pytest -q -n "${WORKERS}"
 
   performance:
-    # O orçamento de tempo (RNF-12) roda sozinho, sem concorrer com outros testes pela CPU.
+    # O orçamento de tempo (RNF-12) e o das páginas (#68) rodam sozinhos, sem concorrer com outros testes pela CPU.
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16.15

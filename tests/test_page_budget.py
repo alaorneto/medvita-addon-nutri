@@ -6,9 +6,9 @@ add-on. This test measures them with it, the way the Medvita Core measures its o
 (``tests/test_page_budget.py`` there): each person opens the home of each app and follows the links,
 as far as they go inside the apps of the suite and of the add-on. A *page* is a ``GET`` answered with
 HTML that is not a region asked by ``site.js``. One URL of each route is measured per person: once to
-warm up and to count its SQL statements, then ``REPEAT`` times; the median must stay within the
-budget. A route over it is measured once more before it counts. The first ``GET`` of a URL, which finds
-its links, is also its warm-up.
+warm up, once more to count its SQL statements (apart: the capture slows the page down), then
+``REPEAT`` times; the median must stay within the budget. A route over it is measured once more before
+it counts. The first ``GET`` of a URL, which finds its links, is also its warm-up.
 
 Two patients are measured on every tab of their page, for each person, with the add-on on and off:
 
@@ -131,24 +131,26 @@ def is_page(response) -> bool:
 
 
 def measure(client: Client, path: str) -> tuple[float, int]:
-    """The median time of ``path``, already opened once (warm), and its SQL statements on the first timed run.
+    """The median time of ``path``, already opened once (warm), and its SQL statements.
 
-    Every run is timed under the same capture, so the runs compare among themselves; the page is opened
-    ``REPEAT`` times, ``REPEAT`` more only when over the budget (the CI job has a time limit).
+    The statements are counted on a request of their own, before the timed ones: capturing them costs
+    time on every statement, which would push a page near the budget over it (the Medvita Core times
+    its pages without capture). The page is timed ``REPEAT`` times, ``REPEAT`` more only when over the
+    budget (the CI job has a time limit).
     """
+    with CaptureQueriesContext(connection) as captured:
+        client.get(path)
+    statements = len(captured.captured_queries)
 
-    def timed() -> tuple[float, int]:
-        with CaptureQueriesContext(connection) as captured:
-            started = time.perf_counter()
-            client.get(path)
-            elapsed = (time.perf_counter() - started) * 1000
-        return elapsed, len(captured.captured_queries)  # Read now: the next request clears the log.
+    def timed() -> float:
+        started = time.perf_counter()
+        client.get(path)
+        return (time.perf_counter() - started) * 1000
 
-    runs = [timed() for _ in range(REPEAT)]
-    elapsed = statistics.median(ms for ms, _count in runs)
+    elapsed = statistics.median(timed() for _ in range(REPEAT))
     if elapsed > budget_ms():
-        elapsed = min(elapsed, statistics.median(timed()[0] for _ in range(REPEAT)))
-    return elapsed, runs[0][1]
+        elapsed = min(elapsed, statistics.median(timed() for _ in range(REPEAT)))
+    return elapsed, statements
 
 
 def crawl(user, organization_id) -> dict[str, tuple[float, int]]:

@@ -7,16 +7,16 @@ Medvita Nutri é um repositório com duas apps do Skeleton, num só trem de vers
 ```text
 Medvita Nutri      (add-on de especialidade: este repositório)
         ▲
-Medvita Business   (clínica, pessoa jurídica)   ← nenhuma dependência: o Nutri contribui nos encaixes do portal
+Medvita Business   (fiscal, assinatura, mensagens, portal, clínica) ← nenhuma dependência: o Nutri contribui nos encaixes do portal
         ▲
-Medvita Pro        (avançado)                   ← nenhuma dependência declarada; o Pro se pluga sozinho
-        ▲
-Medvita Core       (pacientes, agenda, prontuário, financeiro)   ← dependência obrigatória
+Medvita Core       (pacientes, agenda, prontuário, financeiro)      ← dependência obrigatória
         ▲
 Skeleton           (núcleo)
 ```
 
-A seta aponta para quem se instala por cima. O Skeleton não tem dependência opcional entre apps: tudo em `dependencies` é obrigatório. Por isso as apps daqui dependem só do Medvita Core. O que o Pro acrescenta (assinatura ICP-Brasil, envio por WhatsApp) chega sem dependência, porque o documento que o Nutri emite é um documento do prontuário. O que aparece nas telas de outro pacote entra por encaixe de interface do núcleo: sem o pacote, a contribuição fica pendente, inerte.
+A seta aponta para quem se instala por cima. O Skeleton não tem dependência opcional entre apps: tudo em `dependencies` é obrigatório. Por isso as apps daqui dependem só do Medvita Core. O que o Business acrescenta (assinatura ICP-Brasil, envio por WhatsApp) chega sem dependência, porque o documento que o Nutri emite é um documento do prontuário. O que aparece nas telas de outro pacote entra por encaixe de interface do núcleo: sem o pacote, a contribuição fica pendente, inerte.
+
+No trilho do Medvita (**sistema de design v6**, `medvita-core/DESIGN.md`, prancha `E0` e tela `C15`), os aplicativos são agrupados por assunto — nunca por suíte nem por add-on: o add-on nutricional entra em **Atendimento** quando contratado e não aparece no menu quando não contratado (planos, suítes e add-ons ficam em **Configurações › Plano e aplicativos**).
 
 ## Apps
 

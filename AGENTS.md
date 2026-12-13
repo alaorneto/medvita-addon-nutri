@@ -20,7 +20,7 @@ Em divergência, vale o do núcleo; depois, o do Medvita Core. Este arquivo guar
 ## Fronteiras do repositório
 
 - A raiz não é pacote Python. Cada app é um diretório com o nome do pacote (`med_<nome>`) e o `manifest.json` na raiz dele; `app_id` `io.medvita.<nome>`, `publisher` `katua-tech`. Cada app tem o próprio `AGENTS.md`, criado no epic dela, que aponta para este.
-- As apps daqui dependem só das apps do Medvita Core e, entre si, no sentido `med_foods` ← `med_nutrition` (`docs/architecture.md`). Nunca de uma app do Medvita Pro ou do Business: o que depende delas entra por encaixe de interface e fica pendente sem elas.
+- As apps daqui dependem só das apps do Medvita Core e, entre si, no sentido `med_foods` ← `med_nutrition` (`docs/architecture.md`). Nunca de uma app do Medvita Business: o que depende dela entra por encaixe de interface e fica pendente sem ela.
 - Uma app só importa de outra o `service_api` dela. O sentido contrário é feito por eventos de domínio do núcleo, pelos registries exportados no `service_api` e pelos encaixes de interface.
 - Quando falta um ponto de extensão no Medvita Core (ou no núcleo), a mudança é uma issue lá; nunca se contorna lendo modelo de outra app nem sobrescrevendo template.
 - `tests/` da raiz guarda o harness, a app de referência (`tests/apps/nutri_reference`) e os cenários que cruzam apps; `tools/` guarda scripts de desenvolvimento, que nunca entram num pacote.
@@ -51,9 +51,13 @@ Tabelas de alimentos, curvas da OMS, DRI, METs e catálogos chegam só por coman
 
 Vem da seleção feita na organização por um nutricionista com conselho ativo e acesso de administração, a partir da lista pré-preenchida do pacote (seção 22.5 do plano), nunca de código. Sem seleção, nada fica liberado (falha fechada). O conselho vem da ficha do profissional na agenda, nunca do perfil de acesso. A regra é conferida no serviço, não só na tela.
 
-### Telas de outros pacotes
+### Telas de outros pacotes e interface (v6)
 
-O Nutri aparece nas telas do Core (e, quando existirem, do Pro e do Business) só pelos encaixes de interface do núcleo (`skeleton.system.slots`), por nome. Nunca sobrescreve template de outra app nem do núcleo.
+O Nutri segue o sistema de design **v6** (Base Skeleton + Extensão Medvita em `medvita-core/DESIGN.md`; issue #72):
+
+- **Trilho por assunto (`LEIA-ME.md`, `E0`, `C15`):** o add-on nutricional é dado clínico do paciente e entra no grupo **Atendimento** do menu lateral (nunca num grupo de suíte ou add-on). Quando não contratado, não aparece no menu; a visão de planos e add-ons fica em **Configurações › Plano e aplicativos**.
+- **Encaixes de interface:** o Nutri aparece nas telas do Core (e, quando existirem, do Business) só pelos encaixes de interface do núcleo (`skeleton.system.slots`), por nome, em cartões padrão **sem selo de suíte ou add-on**. Nunca sobrescreve template de outra app nem do núcleo.
+- **Estados e componentes:** toda situação usa `status_badge` e `marker` nos cinco tons fixos da base (nunca `<span class="badge">` manual), e toda tabela segue o padrão da base (`table-scroll table-stack`, `empty-row.html` com próximo passo).
 
 ## Rastreabilidade
 

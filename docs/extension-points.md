@@ -18,7 +18,7 @@ Cada app publica as classes do `service_api.py` dela, declaradas em `runtime.ser
 
 ## Eventos de domínio
 
-Publicados pelos serviços, na mesma transação da escrita. O payload leva só `code`, `chart`, `patient`, `status` e, nos emitidos, `document` (`sysid`s, código comercial e situação), nunca conteúdo clínico. É deles que o Pro (lembretes) e o Business (portal, indicadores) partem.
+Publicados pelos serviços, na mesma transação da escrita. O payload leva só `code`, `chart`, `patient`, `status` e, nos emitidos, `document` (`sysid`s, código comercial e situação), nunca conteúdo clínico. É deles que o Business (mensagens, portal, indicadores) parte.
 
 | Evento | Quando | Situação |
 |---|---|---|
@@ -32,7 +32,7 @@ Pedido e resultado de exame são do Medvita Core (`med_records`): os eventos del
 
 ## Encaixes de interface onde o Nutri contribui
 
-Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`. A contribuição só aparece para quem lê o prontuário e o contêiner do Nutri (a recepção nunca vê), autoriza pelo serviço da própria app e grava na trilha do prontuário a leitura de conteúdo clínico. Contribuição para encaixe de pacote que a clínica não tem fica inerte, sem dependência declarada.
+Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`. A contribuição só aparece para quem lê o prontuário e o contêiner do Nutri (a recepção nunca vê), autoriza pelo serviço da própria app e grava na trilha do prontuário a leitura de conteúdo clínico. Contribuição para encaixe de pacote que a clínica não tem fica inerte, sem dependência declarada. Na **v6** (`E2`), painéis de extensão usam o cartão padrão da base com o nome do aplicativo e uma ação secundária, **sem selo de suíte ou add-on**, e estados usam sempre os cinco tons fixos da base via `status_badge`/`marker`.
 
 | Encaixe (dono) | Contribuição | O que mostra | Situação |
 |---|---|---|---|
@@ -53,7 +53,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | Registry (app dona) | Código | Para quê | Situação |
 |---|---|---|---|
 | `register_section_type` (`med_records`) | `med_nutrition.nutrition_anamnesis`, `med_nutrition.assessment_summary` | Anamnese nutricional e resumo da avaliação como seções do atendimento | entregue (epic #13) |
-| `register_document_kind` (`med_records`) | `med_nutrition.meal_plan`, `med_nutrition.supplement_prescription`, `med_nutrition.nutrition_report` | Documentos emitidos pelo prontuário, assináveis pelo Pro | planejado (epics #32 e #39) |
+| `register_document_kind` (`med_records`) | `med_nutrition.meal_plan`, `med_nutrition.supplement_prescription`, `med_nutrition.nutrition_report` | Documentos emitidos pelo prontuário, assináveis pela Assinatura digital (Business) | planejado (epics #32 e #39) |
 | `register_timeline_provider` (`med_patients`) | `med_nutrition.timeline` | Perfil nutricional (entregue, epic #13); avaliações, planos e prescrições, sem conteúdo (planejado) | parcial |
 | `register_patient_data_provider` (`med_patients`) | `med_nutrition.data` | Contagens e datas no relatório do titular (LGPD) | entregue (epic #13) |
 | `register_retention_guard` (`med_patients`) | `med_nutrition.retention` | Veta anonimizar paciente com registro do Nutri nos últimos 20 anos | entregue (epic #13) |

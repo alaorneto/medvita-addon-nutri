@@ -48,6 +48,7 @@ Itens que só uma pessoa qualificada fecha; cada um entra aqui com quem fez, qua
 Ambiente: Windows 11, Python 3.14, núcleo v0.15.0, Medvita Core v0.4.0, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
 
 - `python -m pytest tests/test_page_budget.py -q -s -m performance` → 1 passou em 12 min 54 s, com 310 páginas (rota × pessoa). Rotas alcançadas: `med_patients` 13, `med_scheduling` 8, `med_records` 8, `med_finance` 2, `med_nutrition` 19, `med_foods` 6.
+- O job `performance` do CI excedeu o limite de 20 minutos com esse teste, sem nenhuma falha. Para caber, o nutrólogo saiu do percurso (lê como o médico e o nutricionista) e a primeira abertura de cada URL passou a servir de aquecimento. O limite do job subiu para 35 minutos. Depois disso, `python -m pytest -q -m performance` → 2 passaram em 9 min 30 s, com 251 páginas e as mesmas rotas alcançadas.
 - A primeira execução reprovou porque o financeiro do Core alcançou só 2 telas e a assertiva exigia 5. Isso mostra que a assertiva de percurso reprova em vez de passar vazia. Agora ela exige que cada app do Core seja alcançada, que cada app do add-on tenha 3 rotas e que a aba do paciente do Nutri seja medida.
 
 Páginas do paciente com o add-on ligado e desligado (mediana de 3, instruções SQL da segunda abertura):

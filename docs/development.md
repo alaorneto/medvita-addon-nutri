@@ -74,6 +74,7 @@ Todos a partir da raiz, com o virtualenv e as variáveis carregados.
 | Testes de uma app | `python -m pytest med_foods/tests -q` |
 | Suíte inteira | `python -m pytest -q -n auto` |
 | Orçamento de desempenho | `python -m pytest -q -m performance` (fora da suíte comum) |
+| Orçamento das páginas (#68), com o relatório | `python -m pytest tests/test_page_budget.py -q -s -m performance`, sem `-n`: tempo e instruções SQL de cada página acima de 80 % do orçamento e as páginas do paciente com o add-on ligado e desligado |
 | Lint | `ruff check .` e `ruff format --check .` |
 | Diagnóstico de um pacote | `python -m skeleton.system.packages doctor med_foods --git-ref HEAD` (só enxerga o que está commitado) |
 

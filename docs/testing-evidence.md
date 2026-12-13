@@ -42,3 +42,23 @@ Itens que só uma pessoa qualificada fecha; cada um entra aqui com quem fez, qua
 - **Lista do que o nutricionista pode usar** e **grupos de substituição**: revisão de um nutricionista e conferência jurídica das referências.
 - **Pacotes da release 0.1.0** (#47): `package build` das duas apps assinado pelo publicador `katua-tech` (a chave é do dono), instalação numa homologação com o núcleo `v0.15.0` e o Core `v0.4.0`, ativação `med_foods` → `med_nutrition`, carga da TACO e da POF oficiais e do catálogo de escopo, recusa de pacote adulterado pela instância, e o fluxo do zero até um plano emitido pela clínica de demonstração (`tools/demo_data.py`).
 - **Editor do plano no navegador**: troca ao vivo dos totais e atalhos (`/`, `Enter`, `Ctrl+↑/↓`, `Ctrl+D`) em navegador atual, com leitor de tela nas páginas novas.
+
+## Orçamento das páginas do paciente com o add-on (#68, 2026-12-13)
+
+Ambiente: Windows 11, Python 3.14, núcleo v0.15.0, Medvita Core v0.4.0, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
+
+- `python -m pytest tests/test_page_budget.py -q -s -m performance` → 1 passou em 12 min 54 s, com 310 páginas (rota × pessoa). Rotas alcançadas: `med_patients` 13, `med_scheduling` 8, `med_records` 8, `med_finance` 2, `med_nutrition` 19, `med_foods` 6.
+- A primeira execução reprovou porque o financeiro do Core alcançou só 2 telas e a assertiva exigia 5. Isso mostra que a assertiva de percurso reprova em vez de passar vazia. Agora ela exige que cada app do Core seja alcançada, que cada app do add-on tenha 3 rotas e que a aba do paciente do Nutri seja medida.
+
+Páginas do paciente com o add-on ligado e desligado (mediana de 3, instruções SQL da segunda abertura):
+
+| Paciente | Pessoa | Página | Ligado | Desligado |
+|---|---|---|---|---|
+| Cinco prontuários | médico | ficha (`med_patients:detail`) | 1359 ms, 832 | 510 ms, 341 |
+| Cinco prontuários | nutricionista | aba Nutrição | 981 ms, 579 | — |
+| Cinco prontuários | recepção | ficha | 299 ms, 225 | 277 ms, 201 |
+| Gestante, várias avaliações | médico | ficha | 681 ms, 455 | 319 ms, 237 |
+| Gestante, várias avaliações | nutricionista | aba Nutrição | 672 ms, 406 | — |
+| Gestante, várias avaliações | recepção | ficha | 303 ms, 225 | 279 ms, 201 |
+
+O destaque de nutrição no cabeçalho de toda página do paciente custa, para quem lê os prontuários, de 200 a 490 instruções por página, conforme o número de prontuários. Por isso todas as abas do paciente estão em `KNOWN_OVER`, ligadas à #69. Parte do custo é do Medvita Core v0.4.0: com o add-on desligado, a ficha do paciente com cinco prontuários ainda passa de 300 ms para o médico.

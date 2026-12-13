@@ -59,6 +59,10 @@ O Nutri segue o sistema de design **v6** (Base Skeleton + Extensão Medvita em `
 - **Encaixes de interface:** o Nutri aparece nas telas do Core (e, quando existirem, do Business) só pelos encaixes de interface do núcleo (`skeleton.system.slots`), por nome, em cartões padrão **sem selo de suíte ou add-on**. Nunca sobrescreve template de outra app nem do núcleo.
 - **Estados e componentes:** toda situação usa `status_badge` e `marker` nos cinco tons fixos da base (nunca `<span class="badge">` manual), e toda tabela segue o padrão da base (`table-scroll table-stack`, `empty-row.html` com próximo passo).
 
+### Orçamento de tempo das páginas
+
+`tests/test_page_budget.py` (#68) mede as páginas do paciente e as telas do Nutri com o add-on ativo, contra o orçamento de 300 ms do núcleo. Uma rota acima dele, ou a menos de 15 % dele, só passa se estiver em `KNOWN_OVER`, com a issue que a traz de volta. A lista só diminui: uma rota sai com a mudança que a deixa rápida, e nenhuma entra sem issue.
+
 ## Rastreabilidade
 
 O fluxo deste repositório é o skill `dev-workflow` (`.claude/skills/dev-workflow/`, configurado em

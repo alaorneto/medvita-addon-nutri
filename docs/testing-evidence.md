@@ -63,3 +63,26 @@ Páginas do paciente com o add-on ligado e desligado (mediana de 3, instruções
 | Gestante, várias avaliações | recepção | ficha | 303 ms, 225 | 279 ms, 201 |
 
 O destaque de nutrição no cabeçalho de toda página do paciente custa, para quem lê os prontuários, de 200 a 490 instruções por página, conforme o número de prontuários. Por isso todas as abas do paciente estão em `KNOWN_OVER`, ligadas à #69. Parte do custo é do Medvita Core v0.4.0: com o add-on desligado, a ficha do paciente com cinco prontuários ainda passa de 300 ms para o médico.
+
+## Estado nutricional do paciente numa leitura (#69, 2026-12-13)
+
+Ambiente: Windows 11, Python 3.14, núcleo v0.15.0, Medvita Core v0.4.0, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
+
+- `python -m pytest med_nutrition/tests/test_patient_status.py -q` → passou. Instruções SQL da segunda chamada de cada contribuição, com paciente de 1 prontuário e 2 avaliações contra paciente de 5 prontuários e 12 avaliações:
+
+| Contribuição | Antes (1 / 5 prontuários) | Depois (1 / 5 prontuários) |
+|---|---|---|
+| Destaque do cabeçalho (`med_nutrition.status`) | 119 / 379 | 49 / 49 |
+| Painel do Resumo (`med_nutrition.latest_panel`) | 52 / 152 | 42 / 42 |
+
+- `python -m pytest -q -n 8` → 278 passaram.
+- `python -m pytest tests/test_page_budget.py -q -s -m performance` (seis pessoas, antes da correção do CI do #74) → 1 passou em 11 min 3 s. Instruções SQL das páginas do paciente com cinco prontuários, add-on ligado:
+
+| Pessoa | Página | #68 | #69 | Add-on desligado |
+|---|---|---|---|---|
+| nutricionista | ficha | 829 | 469 | 341 |
+| nutricionista | aba Nutrição | 579 | 329 | — |
+| nutricionista | cadastro | 423 | 176 | 100 |
+| médico | ficha | 832 | 469 | 344 |
+
+Os tempos dessa execução variaram mais que os da #68: a mesma página com o add-on desligado mediu de 510 a 796 ms para o médico. Por isso a comparação usa as instruções SQL. Todas as rotas da lista `KNOWN_OVER` continuam acima de 300 ms para alguém, também com o add-on desligado, por causa do Medvita Core v0.4.0. A lista não muda.

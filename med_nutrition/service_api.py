@@ -258,6 +258,66 @@ class NutritionService(ServiceAPI):
         row = policies.workspace(actor)
         return _workspace_info(row, writable=policies.workspace_writable(actor, row))
 
+    @service_method(read_only=True, since="0.2.0")
+    def patient_status(self, *, actor: Any, patient_id: UUID) -> PatientNutritionStatus:
+        """What the patient pages show of nutrition: the newest finalized assessments (at most five, newest
+        first), the active pregnancy and the plan in force, in every chart of the patient the actor reads.
+
+        One query per kind for all the charts, with filter and limit in the database: the cost does not
+        grow with the charts or the history. A patient without a readable chart (of another organization,
+        of an archive the actor does not read, or that does not exist) gets the empty status.
+
+        Autorização: leitura do espaço **e** de cada prontuário (os ilegíveis ficam de fora).
+        Erros: NotFound sem espaço legível; InvalidInput para identificador inválido.
+        Efeitos: nenhum; quem mostra o estado registra a leitura na trilha do prontuário.
+        """
+        from django.db.models import Q
+        from django.utils import timezone
+
+        from .models import AnthropometricMeasure, Assessment, MealPlan, PregnancyFollowUp
+
+        policies.workspace(actor)
+        charts = policies.patient_charts(actor=actor, patient_id=patient_id)
+        if not charts:
+            return PatientNutritionStatus((), None, None)
+        order = {chart.sysid: index for index, chart in enumerate(charts)}
+        rows = list(
+            policies.charts_queryset(Assessment, actor=actor, charts=charts)
+            .filter(status="final")
+            .order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
+        )
+        weights = {
+            item.assessment_id: item.value
+            for item in policies.child_queryset(
+                AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
+            ).filter(measure="weight_kg")
+        }
+        # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
+        pregnancies = [
+            _pregnancy_info(row)
+            for row in policies.charts_queryset(PregnancyFollowUp, actor=actor, charts=charts).filter(
+                status=PregnancyFollowUp.Status.ACTIVE
+            )
+        ]
+        pregnancy = min(
+            pregnancies, key=lambda item: (item.gestational_days is None, order[item.chart_id]), default=None
+        )
+        # The plan in force: in the first chart that has one, its newest finalized plan whose validity has not ended.
+        today = timezone.localdate()
+        newest: dict[UUID, Any] = {}
+        for row in (
+            policies.charts_queryset(MealPlan, actor=actor, charts=charts)
+            .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today), status="final")
+            .order_by("-created_at", "sysid")[:200]
+        ):
+            newest.setdefault(row.chart_id, row)
+        plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
+        return PatientNutritionStatus(
+            tuple(_assessment_header(row, weights.get(row.pk)) for row in rows),
+            pregnancy,
+            _plan_header(plan) if plan is not None else None,
+        )
+
     @service_method(read_only=True, since="0.1.0")
     def is_set_up(self, *, actor: Any) -> bool:
         """Whether the organization has its workspace (for the clinic setup list).
@@ -1417,6 +1477,20 @@ class PregnancyService(ServiceAPI):
         common.check_revision(row, expected_revision)
         common.apply_changes(row, {"status": PregnancyFollowUp.Status.ENDED, "ended_on": ended_on})
         return _pregnancy_info(row)
+
+
+# ============================================================================ the patient's status (#69)
+
+STATUS_ASSESSMENTS = 5
+
+
+@dataclass(frozen=True, slots=True)
+class PatientNutritionStatus:
+    """``NutritionService.patient_status``: what the header highlight and the summary panel show."""
+
+    assessments: tuple[AssessmentHeader, ...]
+    pregnancy: PregnancyInfo | None
+    plan: PlanHeader | None
 
 
 def pregnancy_status(*, actor: Any, patient_id: UUID, on: date) -> str | None:

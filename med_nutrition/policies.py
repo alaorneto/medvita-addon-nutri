@@ -63,6 +63,26 @@ def readable_archive_ids(actor: Any) -> list[UUID]:
     return [item.sysid for item in RecordsService().archives(actor=actor)]
 
 
+def patient_charts(*, actor: Any, patient_id: object) -> tuple[Any, ...]:
+    """The patient's charts the actor reads, by the records service (empty for a patient of another
+    organization, one the actor reads in no archive or one that does not exist)."""
+    from applications.med_records.service_api import RecordsService
+
+    return RecordsService().charts_for_patient(actor=actor, patient_id=as_uuid(patient_id, field="patient_id"))
+
+
+def charts_queryset(model: type, *, actor: Any, charts: tuple[Any, ...]) -> Any:
+    """Rows of a clinical table the actor reads in ``charts``, charts read by ``patient_charts``: the
+    workspace side here, the chart side already answered by the records service, in one query for all of them."""
+    from skeleton.access.policies import authorized_queryset
+
+    try:
+        rows = authorized_queryset(model, user=actor, action="read")
+    except PermissionDenied:
+        return model.objects.none()
+    return rows.filter(chart_id__in=[chart.sysid for chart in charts])
+
+
 def clinical_queryset(model: type, *, actor: Any, action: str, chart_id: object | None = None) -> Any:
     """Rows of a clinical table the actor may ``action``: authorized on the workspace **and** in a readable chart.
 

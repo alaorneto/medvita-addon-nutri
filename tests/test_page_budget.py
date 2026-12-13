@@ -71,10 +71,11 @@ pytestmark = [
 
 # Routes measured over the budget, each with the issue that brings it back under. The list only
 # shrinks: a route leaves it with the change that makes it fast, and a route not listed fails the test.
-# The header highlight of med_nutrition, drawn on every patient page, reads every chart of the patient
-# and every assessment and plan of each (#69): with five charts it adds up to ~490 statements a page.
-# Part of the cost is the Medvita Core's at MEDVITA_CORE_REF v0.4.0, before it read the patient once
-# per request: some pages stay over the budget with the add-on off (the numbers are in #68).
+# Since #69 the header highlight and the summary panel of med_nutrition read the patient's status in one
+# call whose cost does not grow with the charts; what is left is mostly the Medvita Core's at
+# MEDVITA_CORE_REF v0.4.0, before it read the patient once per request: these pages stay over the budget
+# with the add-on off. They leave with the move to a Medvita Core whose patient pages are within it and
+# with the panel deferred (#69, still open; the numbers are in #68 and #69).
 KNOWN_OVER: dict[str, int] = {
     "med_nutrition:patient_section": 69,
     "med_patients:consents": 69,

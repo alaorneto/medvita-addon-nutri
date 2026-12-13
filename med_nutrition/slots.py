@@ -115,24 +115,6 @@ def _assess_draft(*, request: Any, actor: Any, patient_id: UUID, chart_id: UUID,
         raise Forbidden()
 
 
-def _latest_finalized(actor: Any, patient_id: UUID) -> tuple[Any, list[Any]]:
-    """The patient's finalized assessments the actor reads (newest first), and the newest."""
-    from applications.med_records.service_api import RecordsService
-
-    from .service_api import AssessmentService
-
-    _service().workspace(actor=actor)
-    found = []
-    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
-        found += [
-            item
-            for item in AssessmentService().assessments(actor=actor, chart_id=chart.sysid)
-            if item.status == "final"
-        ]
-    found.sort(key=lambda item: item.assessed_at, reverse=True)
-    return (found[0] if found else None), found
-
-
 def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
     from applications.med_records.service_api import RecordsService
 
@@ -148,14 +130,14 @@ def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
 
 def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
     """Highlight of the patient header: last weight and BMI with its class, "Gestante · N semanas" and the plan in
-    force (at most three); nothing before a finalized assessment, an active pregnancy or a finalized plan."""
-    from applications.med_records.service_api import RecordsService
+    force (at most three); nothing before a finalized assessment, an active pregnancy or a finalized plan.
+    The whole status comes from one call of the service, whatever the charts and the history of the patient."""
     from skeleton.system.slots import Highlight
 
     from .calc.anthropometry import ADULT_CLASSES
-    from .service_api import PregnancyService
 
-    latest, _rows = _latest_finalized(actor, patient_id)
+    status = _service().patient_status(actor=actor, patient_id=patient_id)
+    latest = status.assessments[0] if status.assessments else None
     items = []
     if latest is not None:
         _record_assessment_read(actor, latest, "slot_med_nutrition_status")
@@ -174,26 +156,24 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
                     href_args=("patient_id",),
                 )
             )
-    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
-        pregnancy = PregnancyService().active(actor=actor, chart_id=chart.sysid)
-        if pregnancy is not None and pregnancy.gestational_days is not None:
-            record(
-                actor,
-                chart_id=chart.sysid,
-                table="pregnancyfollowup",
-                target_id=pregnancy.sysid,
-                via="slot_med_nutrition_status",
+    pregnancy = status.pregnancy
+    if pregnancy is not None and pregnancy.gestational_days is not None:
+        record(
+            actor,
+            chart_id=pregnancy.chart_id,
+            table="pregnancyfollowup",
+            target_id=pregnancy.sysid,
+            via="slot_med_nutrition_status",
+        )
+        items.append(
+            Highlight(
+                label=gettext("Gestante"),
+                value=str(pregnancy.gestational_days // 7),
+                unit=gettext("semanas"),
+                tone="info",
             )
-            items.append(
-                Highlight(
-                    label=gettext("Gestante"),
-                    value=str(pregnancy.gestational_days // 7),
-                    unit=gettext("semanas"),
-                    tone="info",
-                )
-            )
-            break
-    current = _current_plan(actor, patient_id)
+        )
+    current = status.plan
     if current is not None:
         record(
             actor, chart_id=current.chart_id, table="mealplan", target_id=current.sysid, via="slot_med_nutrition_status"
@@ -210,34 +190,13 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
     return tuple(items[:3]) or None
 
 
-def _current_plan(actor: Any, patient_id: UUID) -> Any:
-    """The plan in force: the newest finalized (not archived) plan whose validity has not ended."""
-    from django.utils import timezone
-
-    from applications.med_records.service_api import RecordsService
-    from skeleton.service_api import NotFound
-
-    from .service_api import PlanService
-
-    today = timezone.localdate()
-    for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
-        try:
-            plans = PlanService().plans(actor=actor, chart_id=chart.sysid)
-        except NotFound:
-            return None
-        for plan in plans:
-            if plan.status == "final" and (plan.ends_on is None or plan.ends_on >= today):
-                return plan
-    return None
-
-
 def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | None:
     """Panel of the "Resumo" tab: the last five weights; nothing before a finalized assessment."""
-    latest, rows = _latest_finalized(actor, patient_id)
-    if latest is None:
+    rows = _service().patient_status(actor=actor, patient_id=patient_id).assessments
+    if not rows:
         return None
-    _record_assessment_read(actor, latest, "slot_med_nutrition_latest")
-    return {"rows": rows[:5], "patient_id": patient_id}
+    _record_assessment_read(actor, rows[0], "slot_med_nutrition_latest")
+    return {"rows": rows, "patient_id": patient_id}
 
 
 def _document_plan(*, request: Any, actor: Any, document_id: UUID) -> dict[str, Any] | None:

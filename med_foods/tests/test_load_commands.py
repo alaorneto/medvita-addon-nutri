@@ -74,7 +74,7 @@ def test_measure_and_group_files():
 def foods_db(skeleton_db):
     from skeleton.testing.applications import open_app
 
-    for label in ("med_patients", "med_foods"):
+    for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods"):
         open_app(label)
 
 

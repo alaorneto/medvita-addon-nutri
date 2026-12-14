@@ -59,7 +59,7 @@ def test_load_scope_catalog(skeleton_db):
 
     from ..models import ScopeCatalogItem
 
-    for label in ("med_patients", "med_scheduling", "med_records", "med_foods", "med_nutrition"):
+    for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods", "med_nutrition"):
         open_app(label)
     out = StringIO()
     call_command("load_scope_catalog", "--version", "v1", stdout=out)
@@ -80,7 +80,7 @@ def _crn_admin(clinic):
             display_name="Nut. Admin",
             council="crn",
             council_number="99999",
-            council_state="SP",
+            council_region=3,
             membership_user_id=clinic.a.admin.pk,
             idempotency_key="admin-crn",
         )
@@ -216,7 +216,7 @@ def test_the_home_warns_who_can_configure_while_nothing_is_selected(scoped):
 def test_loading_a_different_list_under_the_same_version_is_refused(skeleton_db, tmp_path):
     from skeleton.testing.applications import open_app
 
-    for label in ("med_patients", "med_scheduling", "med_records", "med_foods", "med_nutrition"):
+    for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods", "med_nutrition"):
         open_app(label)
     load_scope_catalog()
     other = tmp_path / "list.csv"

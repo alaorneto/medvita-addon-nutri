@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 from typing import Any
+from unittest import mock
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -85,4 +86,29 @@ def arrived_appointment(clinic: Any, side: Any, patient_id: Any) -> Any:
             fit_in=True,
             idempotency_key=uuid4().hex,
         )
-        return scheduling.check_in(actor=actor, appointment_id=booked.sysid, expected_revision=booked.revision)
+        # The arrival is registered only on the day of the appointment (Medvita Core #205): the clock is Monday's.
+        with mock.patch("django.utils.timezone.now", return_value=next_monday_at(8).replace(minute=50)):
+            return scheduling.check_in(actor=actor, appointment_id=booked.sysid, expected_revision=booked.revision)
+
+
+def admin_trail(clinic: Any, chart_id: Any, side: Any = None, **options: Any) -> Any:
+    """The chart's read trail, as the organization's administrator reads it.
+
+    Since the Medvita Core v0.6 (medvita-core#218) the administrator reads no chart, nor its trail,
+    by her role: she grants herself the reading of the archives she manages, and the grant stays in
+    the core's audit. ``options`` go to ``RecordsService.access_log`` (``page_size``...).
+    """
+    from applications.med_records.service_api import RecordsService
+    from skeleton.service_api.access import AccessService
+
+    side = side or clinic.a
+    with clinic.as_user(side.admin, side.organization) as admin:
+        for archive in RecordsService().managed_archives(actor=admin):
+            AccessService().grant_record_access(
+                actor=admin,
+                table_key="med_records.archive",
+                record_id=archive.sysid,
+                action="read",
+                membership_user_id=admin.pk,
+            )
+        return RecordsService().access_log(actor=admin, chart_id=chart_id, **options).items

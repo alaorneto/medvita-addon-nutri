@@ -39,11 +39,12 @@ GROUP_MEMBERS = {
     "clinic_admins": ("admin",),
 }
 # The professional record of each clinical person: display name, council, number and state.
+# (name, council, number, UF, region): the CRM goes by UF; the CRN by region, without UF (CRN-3 is SP's).
 PROFESSIONALS = {
-    "doctor": ("Dra. Ana", "crm", "123456", "SP"),
-    "nutrologist": ("Dr. Caio", "crm", "654321", "SP"),
-    "nutritionist": ("Nut. Bia", "crn", "12345", "SP"),
-    "solo": ("Nut. Sol", "crn", "54321", "SP"),
+    "doctor": ("Dra. Ana", "crm", "123456", "SP", None),
+    "nutrologist": ("Dr. Caio", "crm", "654321", "SP", None),
+    "nutritionist": ("Nut. Bia", "crn", "12345", "", 3),
+    "solo": ("Nut. Sol", "crn", "54321", "", 3),
 }
 
 
@@ -187,13 +188,14 @@ def _set_up_core(admin: Any, people: dict[str, Any], groups: dict[str, UUID]) ->
         idempotency_key="practice",
     )
     professionals = {}
-    for role, (name, council, number, state) in PROFESSIONALS.items():
+    for role, (name, council, number, state, region) in PROFESSIONALS.items():
         professionals[role] = scheduling.register_professional(
             actor=admin,
             display_name=name,
             council=council,
             council_number=number,
             council_state=state,
+            council_region=region,
             membership_user_id=people[role].pk,
             idempotency_key=f"professional-{role}",
         ).sysid

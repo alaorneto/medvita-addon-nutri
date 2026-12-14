@@ -11,7 +11,7 @@ from django.urls import reverse
 from django.utils import timezone
 
 from applications.med_foods.service_api import CustomFoodInput, FoodService
-from applications.med_records.service_api import AccessLogEntry, RecordsService
+from applications.med_records.service_api import AccessLogEntry
 
 from ..service_api import (
     AssessmentService,
@@ -24,7 +24,7 @@ from ..service_api import (
     SurveyItemInput,
     SurveyService,
 )
-from .helpers import load_scope_catalog, patient_with_chart, setup_workspace
+from .helpers import admin_trail, load_scope_catalog, patient_with_chart, setup_workspace
 
 
 def test_each_clinical_read_is_in_the_trail_with_its_origin(clinic):
@@ -116,8 +116,7 @@ def test_each_clinical_read_is_in_the_trail_with_its_origin(clinic):
     reception = Client()
     reception.force_login(clinic.a.reception)
     assert reception.get(pages["page_med_nutrition_plan"]).status_code == 404
-    with clinic.as_user(clinic.a.admin) as admin:
-        rows = RecordsService().access_log(actor=admin, chart_id=chart.sysid, page_size=100).items
+    rows = admin_trail(clinic, chart.sysid, page_size=100)
     nutri = [row for row in rows if row.target_app == "med_nutrition"]
     seen = {(row.via, row.target_table) for row in nutri}
     expected = {

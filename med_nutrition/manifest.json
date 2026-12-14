@@ -5,14 +5,14 @@
   "compatibility": {
     "django": ">=6.1,<6.2",
     "python": ">=3.12,<3.15",
-    "skeleton": ">=0.15.0,<0.16.0"
+    "skeleton": ">=0.27.0,<0.28.0"
   },
   "conflicts": {},
   "dependencies": {
     "io.medvita.foods": ">=0.1.0,<0.2.0",
-    "io.medvita.patients": ">=0.4.0,<0.5.0",
-    "io.medvita.records": ">=0.4.0,<0.5.0",
-    "io.medvita.scheduling": ">=0.4.0,<0.5.0"
+    "io.medvita.patients": ">=0.12.0,<0.13.0",
+    "io.medvita.records": ">=0.12.0,<0.13.0",
+    "io.medvita.scheduling": ">=0.12.0,<0.13.0"
   },
   "description": "Nutrição clínica: avaliação, gasto energético, inquérito alimentar, plano alimentar, prescrição de suplementos e gestação, plugada no prontuário do Medvita Core.",
   "files": [],
@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0012_record_infrastructure"
+      "0013_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",

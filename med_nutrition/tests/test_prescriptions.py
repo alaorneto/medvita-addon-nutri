@@ -41,7 +41,7 @@ def _crn_admin(clinic):
             display_name="Nut. Admin",
             council="crn",
             council_number="99999",
-            council_state="SP",
+            council_region=3,
             membership_user_id=clinic.a.admin.pk,
             idempotency_key="admin-crn",
         )

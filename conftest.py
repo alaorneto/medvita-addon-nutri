@@ -229,28 +229,66 @@ def clinic(skeleton_db: None) -> Any:
 
 
 def _set_enabled_in_dependency_order(app_label: str, admin: Any, *, enabled: bool) -> None:
-    """The core kit's ``_set_enabled`` with the dependents switched off outermost first.
+    """The core kit's ``_set_enabled`` with the other apps switched in dependency order.
 
-    In the core v0.15.0 the kit disables the dependents of an app in alphabetical order, so
-    ``med_foods`` comes before ``med_nutrition``, which depends on it, and the activation service
-    refuses. This shim orders them by dependency (an app before the ones it requires) and leaves
-    everything else to the kit's own function. Remove it once the core orders them itself.
+    Two gaps of the kit in the core v0.27.0, both about the apps it switches along with ``app_label``:
+
+    - Off: it disables the dependents in alphabetical order, so ``med_foods`` comes before
+      ``med_nutrition``, which depends on it, and the activation service refuses; and a required
+      member of a suite goes off with its whole suite, whose other members have dependents of their
+      own (``med_foods`` of ``med_patients`` when ``med_records`` goes off). The dependents outside
+      any suite, of the app or of every member of its suite, go off here by dependency (an app before
+      the ones it requires).
+    - On: it enables each required app on its own, and a required member of a suite (the apps of
+      the Medvita Core) is only switched with its whole suite. Each such app goes to the kit, which
+      switches the suite; the others are enabled here, an app after the ones it requires.
+
+    The app itself always ends in the kit (a suite member with its suite); libraries are the kit's
+    alone. Remove it once the core does both itself.
     """
-    from skeleton.system.app_registry import dependent_app_labels, required_app_labels
-
-    if enabled:
-        return _KIT_SET_ENABLED(app_label, admin, enabled=True)
+    from skeleton.system.app_registry import (
+        dependent_app_labels,
+        is_library,
+        required_app_labels,
+        suite_member_labels,
+        suite_of,
+    )
     from skeleton.system.applications import application_state, configure_application
 
-    found = frozenset(dependent_app_labels(app_label))
+    if is_library(app_label):
+        return _KIT_SET_ENABLED(app_label, admin, enabled=enabled)
+    if enabled:
+        required = sorted(required_app_labels(app_label), key=lambda label: (len(required_app_labels(label)), label))
+        for label in required:
+            if suite_of(label) is not None or is_library(label):
+                _KIT_SET_ENABLED(label, admin, enabled=True)
+                continue
+            state = application_state(label)
+            if not state["enabled"]:
+                configure_application(
+                    label, user=admin, enabled=True, configuration=state["configuration"], revision=state["revision"]
+                )
+        if suite_of(app_label) is not None:
+            return _KIT_SET_ENABLED(app_label, admin, enabled=True)
+        state = application_state(app_label)
+        if not state["enabled"]:
+            configure_application(
+                app_label, user=admin, enabled=True, configuration=state["configuration"], revision=state["revision"]
+            )
+        return None
+
+    suite = suite_of(app_label)
+    switched = [app_label, *(suite_member_labels(suite).values() if suite is not None else ())]
+    found = frozenset(label for member in switched for label in dependent_app_labels(member) if suite_of(label) is None)
     # The more of them an app requires, the further out it is: switch those off first.
     dependents = sorted(found, key=lambda label: (-len(found & set(required_app_labels(label))), label))
-    for label in [*dependents, app_label]:
+    for label in dependents:
         state = application_state(label)
         if state["enabled"]:
             configure_application(
                 label, user=admin, enabled=False, configuration=state["configuration"], revision=state["revision"]
             )
+    return _KIT_SET_ENABLED(app_label, admin, enabled=False)
 
 
 _KIT_SET_ENABLED = None

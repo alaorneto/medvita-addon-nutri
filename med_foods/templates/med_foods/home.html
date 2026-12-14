@@ -8,7 +8,7 @@
 <div class="table-scroll table-stack mb-6"><table aria-labelledby="sources-heading">
 <thead><tr><th scope="col">{% translate "Tabela" %}</th><th scope="col">{% translate "Versão" %}</th><th scope="col" class="col-date">{% translate "Carregada em" %}</th></tr></thead>
 <tbody>{% for item in sources %}<tr><td data-label="{% translate "Tabela" %}"><span class="cell-primary">{{ item.name }}</span><span class="cell-secondary">{{ item.citation }}</span></td><td data-label="{% translate "Versão" %}" translate="no">{{ item.version }}</td><td class="col-date" data-label="{% translate "Carregada em" %}">{{ item.loaded_at|moment:"date" }}</td></tr>
-{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=3 message=_("Nenhuma tabela de composição carregada.") hint=_("Quem opera a instalação carrega a TACO e a POF pelo comando load_food_table.") %}{% endfor %}</tbody></table></div>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=3 message=_("Nenhuma tabela de composição carregada.") hint=_("Quem opera a instalação carrega a TACO e a POF pelo comando load_food_table.") icon="food_table"|concept_icon %}{% endfor %}</tbody></table></div>
 <p class="helptext">{% blocktranslate count counter=own_count %}{{ counter }} alimento próprio ativo.{% plural %}{{ counter }} alimentos próprios ativos.{% endblocktranslate %}</p>
 {% endif %}
 {% endblock %}

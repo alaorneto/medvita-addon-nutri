@@ -14,7 +14,7 @@ class MedNutritionConfig(AppConfig):
         from skeleton.system.app_registry import AppManifest, register_app
 
         register_app(AppManifest.from_json(Path(self.path) / "manifest.json", app_config=self))
-        from . import integration, registration, sections, slots
+        from . import integration, registration, sections, slots, vocabulary
 
         registration.register_tables()
         registration.register_assessments()
@@ -25,3 +25,4 @@ class MedNutritionConfig(AppConfig):
         sections.register()
         integration.register()
         slots.contribute_all()
+        vocabulary.register()

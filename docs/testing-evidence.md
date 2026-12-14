@@ -125,3 +125,12 @@ Das 24 instruções a mais na aba Prontuário, 8 vêm do núcleo ao rodar as con
 
 - Job `performance` do PR #75, com `KNOWN_OVER` vazio: a ficha, o cadastro, a linha do tempo e a aba Agenda ficaram dentro do orçamento nas duas execuções. Na primeira, só a aba Prontuário passou (321 a 331 ms, 88 a 93 instruções, contra 239 a 241 ms e 66 com o add-on desligado). Com o painel do prontuário também adiado e o peso lido junto com as avaliações, a segunda execução caiu para 83 a 85 instruções, mas o executor estava cerca de 30 % mais lento: a aba Prontuário mediu 320 ms **com o add-on desligado** (394 a 413 ligado), e os exames (303 a 310 ms) e a aba Nutrição (316 a 337 ms) também passaram.
 - As três rotas entraram em `KNOWN_OVER` com a #81, que traz de volta o que é do add-on e abre no Medvita Core o custo base da aba Prontuário. O que o add-on ainda acrescenta, cerca de 15 instruções por página, está detalhado lá.
+
+## Telas de nutrição no sistema de design v6 (#71, 2026-12-14)
+
+Ambiente: Windows 11, Python 3.14, núcleo v0.27.0, Medvita Core v0.12.0, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
+
+- `python -m pytest tests/test_ui_conventions.py -q` → 7 passaram (badges só pelo vocabulário, tom de cada situação, botões com verbo e objeto, menu em Atendimento com ícone próprio, gráficos sem tom de estado).
+- `python -m pytest med_nutrition med_foods tests -q -n 6` → 277 passaram, 1 pulado, 167 subtestes.
+- `python -m django check --fail-level WARNING` → nenhum problema; `makemigrations --check --dry-run` → nenhuma mudança.
+- Não rodou: smoke no navegador lado a lado com as pranchas v6 (claro, escuro e 375 px).

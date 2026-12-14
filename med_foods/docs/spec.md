@@ -61,6 +61,8 @@ Em `/o/<org>/apps/med_foods/`, só com componentes do núcleo, sem script, ender
 | `food`, `custom_food` | Nutrientes por 100 g ("não analisado" para o desconhecido) e medidas caseiras; no da clínica, editar, desativar e medidas próprias |
 | `custom_foods`, `custom_food_new`, `custom_food_edit` | Alimentos da clínica e o formulário do rótulo: os nutrientes da rotulagem brasileira por porção, convertidos para 100 g (`compute.per_100g`) |
 
+A entrada "Alimentos" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg` (sistema de design v6, #71). Os botões dizem o que fazem ("Salvar o alimento", "Buscar alimento"), e o aviso de alimento desativado usa o alerta do núcleo.
+
 O passo "Tabela de alimentos" entra na lista de configuração da clínica do Medvita Core (`register_setup_step`), feito quando a biblioteca existe e há tabela corrente.
 
 ## Acceptance

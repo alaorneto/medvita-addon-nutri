@@ -32,7 +32,7 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 
 **Telas**: aba Nutrição com as avaliações e "Nova avaliação"; `assessment_edit` (medidas em grade, protocolos aplicáveis, resultados), `assessment_finalize` (página de confirmação), `assessment` e a impressão, `evolution_chart` (peso e IMC das avaliações finalizadas) e `growth_chart` (curvas da OMS de z −3 a +3 com os pontos), em SVG desenhado no servidor (`charts.py`, sem `style=` nem script) com tabela alternativa. As entradas pela consulta e pelo rascunho do atendimento são POST: a da consulta abre o prontuário e o atendimento pelo serviço do Core, como "Atender".
 
-**Encaixes**: `med_nutrition.status` no cabeçalho do paciente (último peso e IMC com a classe) e `med_nutrition.latest_panel` no Resumo (últimas cinco avaliações), a partir da primeira avaliação finalizada; a leitura vai para a trilha.
+**Encaixes**: `med_nutrition.status` no cabeçalho do paciente (último peso e IMC com a classe) e `med_nutrition.latest_panel` no Resumo (últimas cinco avaliações), a partir da primeira avaliação finalizada; a leitura vai para a trilha. Os dois leem o estado por `NutritionService.patient_status`, uma consulta por tipo para todos os prontuários do paciente (#69): o custo não cresce com os prontuários nem com o histórico.
 
 ### Gasto energético e gestação (epic #25)
 
@@ -139,7 +139,7 @@ Registradas no Core por `register_section_type` (validadas, gravadas e seladas p
 |---|---|---|
 | `med_patients.tabs` | `med_nutrition.nutrition_tab` | Aba "Nutrição" (perfil nutricional, edição) |
 | `med_records.clinical_highlights` | `med_nutrition.clinical` | Padrão alimentar e restrições na faixa clínica |
-| `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba |
+| `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba; painel adiado, fora da primeira resposta (#69) |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento (leva à aba até a avaliação existir) |
 | `med_records.encounter_draft_actions` | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" no editor do rascunho |
 

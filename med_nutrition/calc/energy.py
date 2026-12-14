@@ -10,6 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal, localcontext
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
@@ -312,7 +313,9 @@ class Activity:
     edition: str
 
 
+@lru_cache(maxsize=1)
 def mets_catalog() -> tuple[Activity, ...]:
+    """The activities of the METs file, read once per process like the other reference files."""
     lines = METS_FILE.read_text(encoding="utf-8").splitlines()
     return tuple(
         Activity(*cells[:2], Decimal(cells[2]), cells[3]) for cells in (line.split(";") for line in lines[1:] if line)

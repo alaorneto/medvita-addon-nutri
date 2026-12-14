@@ -7,7 +7,7 @@ from uuid import uuid4
 
 import pytest
 
-from skeleton.testing.slots import SLOT_CONTRACT_STEPS, assert_slot_contract
+from skeleton.testing.slots import DEFERRED_PANEL_STEPS, SLOT_CONTRACT_STEPS, assert_slot_contract
 
 from .helpers import admin_trail, arrived_appointment, patient_with_chart, save_profile, setup_workspace
 
@@ -127,6 +127,9 @@ CONTRACTS = {
 }
 
 
+DEFERRED = {"med_nutrition.latest_panel", "med_nutrition.overview"}
+
+
 @pytest.mark.parametrize("name", sorted(CONTRACTS))
 def test_each_contribution_passes_the_core_slot_contract(both, name):
     """Default deny (the reception), both apps switched off, organization B, a failing context and the links."""
@@ -137,7 +140,8 @@ def test_each_contribution_passes_the_core_slot_contract(both, name):
         allowed_actor=both.person,
         denied_actor=both.clinic.a.reception,
     )
-    assert steps == tuple(SLOT_CONTRACT_STEPS)
+    deferred = name in DEFERRED  # a deferred panel also proves that only its route loads it
+    assert steps == (*SLOT_CONTRACT_STEPS, *(DEFERRED_PANEL_STEPS if deferred else ()))
 
 
 def test_every_contribution_is_registered_by_name():

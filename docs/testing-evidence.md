@@ -63,3 +63,22 @@ Páginas do paciente com o add-on ligado e desligado (mediana de 3, instruções
 | Gestante, várias avaliações | recepção | ficha | 303 ms, 225 | 279 ms, 201 |
 
 O destaque de nutrição no cabeçalho de toda página do paciente custa, para quem lê os prontuários, de 200 a 490 instruções por página, conforme o número de prontuários. Por isso todas as abas do paciente estão em `KNOWN_OVER`, ligadas à #69. Parte do custo é do Medvita Core v0.4.0: com o add-on desligado, a ficha do paciente com cinco prontuários ainda passa de 300 ms para o médico.
+
+## Núcleo v0.27.0 e Medvita Core v0.12.0 (#76, 2026-12-14)
+
+Ambiente: Windows 11, Python 3.14, núcleo `v0.27.0` (wheels da release, `tools/install_core.py`), Medvita Core `v0.12.0`, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime. A máquina dividia a CPU com a suíte de outro repositório durante as execuções.
+
+- `python -m django check --fail-level WARNING` e `python -m django makemigrations --check --dry-run` → limpos (depois das migrations de infraestrutura do `W074` e da estrutura de tabelas do `W069`).
+- `python -m pytest -q -n 8` → 274 passaram, 1 pulado, 172 subtestes.
+- `python -m skeleton.system.packages doctor med_foods --git-ref HEAD` e o mesmo para `med_nutrition` → `ok`, sem problemas.
+- `python -m pytest tests/test_page_budget.py -q -s -m performance` → 1 passou em 4 min 47 s. Com o add-on desligado, toda página do paciente fica dentro de 300 ms para todas as pessoas (a ficha com cinco prontuários: 114 ms e 58 instruções para o médico, contra 510 ms e 341 no Core v0.4.0). Com o add-on ligado, ainda sem a #69:
+
+| Paciente | Pessoa | Página | Ligado | Desligado |
+|---|---|---|---|---|
+| Cinco prontuários | médico | ficha (`med_patients:detail`) | 657 ms, 162 | 114 ms, 58 |
+| Cinco prontuários | médico | prontuário (`med_records:patient_section`) | 624 ms, 147 | 240 ms, 66 |
+| Cinco prontuários | nutricionista | aba Nutrição | 444 ms, 145 | — |
+| Gestante | médico | ficha | 246 ms, 108 | 89 ms, 58 |
+| Cinco prontuários | recepção | ficha | 129 ms, 68 | 116 ms, 56 |
+
+`KNOWN_OVER` perdeu as rotas que voltaram ao orçamento para todos (`med_patients:consents`, `coverages`, `guardians` e `privacy`); as outras sete continuam acima com o add-on ligado e ficam com a #69.

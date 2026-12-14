@@ -168,7 +168,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 
 ## Acceptance
 
-- Recepção, profissional de outro arquivo pessoal e organização B não leem o perfil; o administrador lê; com a app desativada, `Unavailable`.
+- Recepção, profissional de outro arquivo pessoal e organização B não leem o perfil; o administrador da organização também não, sem uma concessão do arquivo (regra do Medvita Core desde a v0.6, medvita-core#218); com a app desativada, `Unavailable`.
 - Escrita exige alteração no espaço **e** prontuário alterável; senão `NotFound`, `Forbidden` ou `Forbidden("chart_read_only")`; todo método com `chart_id` nega nos três casos incompletos (teste por introspecção).
 - Nenhum módulo da app chama `authorized_queryset` fora de `policies.py` (teste com `ast`).
 - Sem seleção, um nutricionista não pode nada; CRM ativo pode tudo; a seleção só muda por quem tem `apps.manage` e CRN ativo, com CAS e registro de quem decidiu.

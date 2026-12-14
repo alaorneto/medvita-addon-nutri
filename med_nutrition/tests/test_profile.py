@@ -60,10 +60,11 @@ def test_who_reads_the_profile(clinic, subtests):
     save_profile(clinic, clinic.a, clinic.a.nutritionist, chart.sysid)
     _solo_patient, solo_chart = patient_with_chart(clinic, archive="solo")
     save_profile(clinic, clinic.a, clinic.a.solo, solo_chart.sysid)
-    for role in ("nutritionist", "nutrologist", "doctor", "solo", "admin"):
+    for role in ("nutritionist", "nutrologist", "doctor", "solo"):
         with subtests.test(role=role, chart="shared"), clinic.as_user(getattr(clinic.a, role)) as actor:
             assert service().profile(actor=actor, chart_id=chart.sysid) is not None
-    for role in ("reception", "finance"):
+    # The administrator reads no chart without a grant of the record (medvita-core#218): no profile either.
+    for role in ("reception", "finance", "admin"):
         with subtests.test(role=role), clinic.as_user(getattr(clinic.a, role)) as actor, pytest.raises(NotFound):
             service().profile(actor=actor, chart_id=chart.sysid)
     for role in ("nutritionist", "doctor"):

@@ -1,8 +1,8 @@
-{% load i18n %}<h2 class="section-heading" id="measures-heading">{% translate "Medidas" %}</h2>
+{% load i18n skeleton_format %}<h2 class="section-heading" id="measures-heading">{% translate "Medidas" %}</h2>
 <div class="table-scroll table-stack mb-6"><table aria-labelledby="measures-heading">
 <thead><tr><th scope="col">{% translate "Medida" %}</th><th scope="col" class="col-number">{% translate "Valor" %}</th></tr></thead>
 <tbody>{% for row in measure_rows %}<tr><td data-label="{% translate "Medida" %}">{{ row.label }} <span class="text-body-subtle">({{ row.unit }})</span></td><td class="col-number" data-label="{% translate "Valor" %}">{{ row.value|floatformat:"-2" }}</td></tr>
-{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=2 message=_("Nenhuma medida registrada.") %}{% endfor %}</tbody></table></div>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=2 message=_("Nenhuma medida registrada.") icon="assessment"|concept_icon %}{% endfor %}</tbody></table></div>
 {% if info.header.bmi is not None %}<p class="mb-4"><strong>{% translate "IMC" %}:</strong> {{ info.header.bmi }} kg/m²{% if bmi_class_label %} · {{ bmi_class_label }}{% endif %}{% if info.bmi_zscore is not None %} · {% translate "escore-z" %} {{ info.bmi_zscore }}{% endif %}</p>{% endif %}
 {% if info.compositions %}<h2 class="section-heading" id="composition-heading">{% translate "Composição corporal" %}</h2>
 <div class="table-scroll table-stack mb-6"><table aria-labelledby="composition-heading">

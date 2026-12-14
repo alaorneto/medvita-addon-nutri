@@ -9,7 +9,7 @@ import pytest
 
 from skeleton.testing.slots import SLOT_CONTRACT_STEPS, assert_slot_contract
 
-from .helpers import arrived_appointment, patient_with_chart, save_profile, setup_workspace
+from .helpers import admin_trail, arrived_appointment, patient_with_chart, save_profile, setup_workspace
 
 
 @pytest.fixture
@@ -151,7 +151,6 @@ def test_every_contribution_is_registered_by_name():
 
 
 def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_read(both):
-    from applications.med_records.service_api import RecordsService
     from skeleton.testing.slots import resolve_slot_for
 
     clinic = both.clinic
@@ -176,6 +175,5 @@ def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_r
     (mine,) = [item for item in items if item.contribution.name == "med_nutrition.clinical"]
     (highlight,) = mine.data
     assert highlight.value == "Vegetariano" and "Sem lactose" in highlight.detail
-    with clinic.as_user(clinic.a.admin) as admin:  # the trail is for who manages the archive's access
-        rows = RecordsService().access_log(actor=admin, chart_id=chart.sysid).items
+    rows = admin_trail(clinic, chart.sysid)  # the trail is for who manages the archive's access
     assert any(row.target_app == "med_nutrition" and row.via == "slot_med_nutrition_clinical" for row in rows)

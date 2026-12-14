@@ -167,7 +167,7 @@ TABLES = {
 def test_nutri_tables_follow_the_workspace(skeleton_db, table):
     from applications.med_nutrition import models
 
-    for label in ("med_patients", "med_scheduling", "med_records", "med_foods", "med_nutrition"):
+    for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods", "med_nutrition"):
         open_app(label)
     name, make_child = TABLES[table]
     model = getattr(models, name)

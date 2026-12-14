@@ -29,7 +29,6 @@ from skeleton.web.views import tenant_page
 
 from .calc import dri
 from .service_api import AssessmentService, PlanItemInput, PlanService, TemplateService
-from .survey_views import BADGES
 
 KINDS = (("calculated", _("Calculado (refeições com alimentos e totais)")), ("free", _("Livre (texto por refeição)")))
 SOURCES = (("", _("Qualquer tabela")), ("taco", "TACO"), ("pof", "POF"))
@@ -98,8 +97,6 @@ def _totals_context(request: HttpRequest, info: Any) -> dict[str, Any]:
             "item": item,
             "label": described[item.nutrient].label if item.nutrient in described else item.nutrient,
             "unit": described[item.nutrient].unit if item.nutrient in described else "",
-            "status_label": dri.STATUS_LABELS[item.status],
-            "badge": BADGES.get(item.status, "badge-neutral"),
         }
         for item in totals.dri
         if item.status in dri.DEFICITS | dri.EXCESSES

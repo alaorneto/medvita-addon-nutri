@@ -114,7 +114,9 @@
     "navigation": [
       {
         "action": "read",
+        "icon_svg": "icons/menu.svg",
         "label": "Alimentos",
+        "subject": "Atendimento",
         "table_key": "med_foods.foodlibrary",
         "url_name": "med_foods:home"
       }

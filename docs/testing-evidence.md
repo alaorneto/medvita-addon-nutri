@@ -125,3 +125,39 @@ Das 24 instruções a mais na aba Prontuário, 8 vêm do núcleo ao rodar as con
 
 - Job `performance` do PR #75, com `KNOWN_OVER` vazio: a ficha, o cadastro, a linha do tempo e a aba Agenda ficaram dentro do orçamento nas duas execuções. Na primeira, só a aba Prontuário passou (321 a 331 ms, 88 a 93 instruções, contra 239 a 241 ms e 66 com o add-on desligado). Com o painel do prontuário também adiado e o peso lido junto com as avaliações, a segunda execução caiu para 83 a 85 instruções, mas o executor estava cerca de 30 % mais lento: a aba Prontuário mediu 320 ms **com o add-on desligado** (394 a 413 ligado), e os exames (303 a 310 ms) e a aba Nutrição (316 a 337 ms) também passaram.
 - As três rotas entraram em `KNOWN_OVER` com a #81, que traz de volta o que é do add-on e abre no Medvita Core o custo base da aba Prontuário. O que o add-on ainda acrescenta, cerca de 15 instruções por página, está detalhado lá.
+
+## Telas de nutrição no sistema de design v6 (#71, 2026-12-14)
+
+Ambiente: Windows 11, Python 3.14, núcleo v0.27.0, Medvita Core v0.12.0, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
+
+- `python -m pytest tests/test_ui_conventions.py -q` → 7 passaram (badges só pelo vocabulário, tom de cada situação, botões com verbo e objeto, menu em Atendimento com ícone próprio, gráficos sem tom de estado).
+- `python -m pytest med_nutrition med_foods tests -q -n 6` → 277 passaram, 1 pulado, 167 subtestes.
+- `python -m django check --fail-level WARNING` → nenhum problema; `makemigrations --check --dry-run` → nenhuma mudança.
+- Não rodou: smoke no navegador lado a lado com as pranchas v6 (claro, escuro e 375 px).
+
+## Abas do paciente com o add-on de volta ao orçamento, primeira parte (#81, 2026-12-14)
+
+Sonda temporária (não versionada) que conta as instruções SQL de cada aba por origem, com o add-on ligado e desligado, na paciente gestante do cenário do teste de orçamento:
+
+| Aba | Antes (ligado / desligado) | Depois (ligado / desligado) |
+|---|---|---|
+| Prontuário (`med_records:patient_section`) | 83 / 64 | 83 / 64 |
+| Exames (`med_records:patient_labs`) | 66 / 50 | 66 / 50 |
+| Nutrição (`med_nutrition:patient_section`) | 75 / — | 69 / — |
+
+O que mudou na aba Nutrição:
+
+- `trail.record` é o único caminho das leituras do Nutri para a trilha do prontuário e guarda, pela requisição, o alvo já registrado: o Core grava uma linha por pessoa, ação, alvo e origem em 5 minutos, qualquer que seja o `via`, e a segunda chamada só custava a conferência. A avaliação mais recente, registrada pelo destaque do cabeçalho e de novo pela lista da aba, passa a custar uma vez.
+- A aba lê os prontuários do paciente por `policies.patient_charts`, a mesma leitura guardada do destaque e do `visible` da aba, e cada prontuário lido fica guardado para `clinical_chart`: o perfil e as listas não leem o prontuário de novo.
+
+O que sobra nas abas Prontuário e Exames não é leitura do Nutri que dê para tirar daqui:
+
+- 6 instruções das três leituras registradas pelo destaque (avaliação, gestação e plano): o `record_read` do Core carrega o prontuário e confere a deduplicação a cada alvo.
+- 2 instruções de ponto de salvamento por contribuição de encaixe, que o núcleo abre em volta de cada `context`.
+- 3 consultas do casco a mais na primeira resposta quando a aba tem um painel adiado, que somem com o painel desenhado na hora (o painel, porém, custa 5).
+
+Elas ficam em issues do Medvita Core e do núcleo, e as três abas seguem em `KNOWN_OVER` até lá.
+
+- `python -m pytest med_nutrition med_foods tests -q -n 6` — 284 passaram, 1 pulado, 181 subtestes (antes do teste novo da trilha)
+- `python -m pytest med_nutrition/tests/test_trail.py` — 2 passaram
+- `python -m pytest tests/test_page_budget.py -m performance` — passou, com as três abas em `KNOWN_OVER`

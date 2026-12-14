@@ -80,9 +80,16 @@ def patient_charts(*, actor: Any, patient_id: object) -> tuple[Any, ...]:
     from applications.med_records.service_api import RecordsService
 
     pk = as_uuid(patient_id, field="patient_id")
-    return request_memo(
-        "med_nutrition.patient_charts", pk, lambda: RecordsService().charts_for_patient(actor=actor, patient_id=pk)
-    )
+
+    def load() -> tuple[Any, ...]:
+        charts = RecordsService().charts_for_patient(actor=actor, patient_id=pk)
+        # Each one is the chart that ``clinical_chart`` reads (the same ChartInfo, built by the same rule):
+        # kept for the request, the profile and the lists of the patient's tab do not ask for it again.
+        for chart in charts:
+            request_memo("med_nutrition.chart", chart.sysid, lambda chart=chart: chart)
+        return charts
+
+    return request_memo("med_nutrition.patient_charts", pk, load)
 
 
 def charts_queryset(model: type, *, actor: Any, charts: tuple[Any, ...]) -> Any:

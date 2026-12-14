@@ -152,3 +152,27 @@ def test_each_clinical_read_is_in_the_trail_with_its_origin(clinic):
         "target_app_name",
         "target_table_label",
     }
+
+
+def test_a_target_already_recorded_in_the_request_does_not_reach_the_core_again(clinic):
+    """The Core keeps one line per person, action, target and origin, whatever the ``via`` (#81): the second
+    call for the same target in one request would write nothing, so it is answered by the app."""
+    from unittest import mock
+    from uuid import uuid4
+
+    from applications.med_records.service_api import RecordsService
+
+    from ..trail import record
+
+    chart, first, second = uuid4(), uuid4(), uuid4()
+    with clinic.as_user(clinic.a.nutritionist) as actor, mock.patch.object(RecordsService, "record_read") as core:
+        record(actor, chart_id=chart, table="assessment", target_id=first, via="slot_med_nutrition_status")
+        record(actor, chart_id=chart, table="assessment", target_id=first, via="page_med_nutrition_patient_section")
+        record(actor, chart_id=chart, table="mealplan", target_id=first, via="page_med_nutrition_patient_section")
+        record(actor, chart_id=chart, table="assessment", target_id=second, via="page_med_nutrition_patient_section")
+    targets = [(call.kwargs["target_table"], call.kwargs["target_id"]) for call in core.call_args_list]
+    assert targets == [
+        ("med_nutrition.assessment", first),
+        ("med_nutrition.mealplan", first),
+        ("med_nutrition.assessment", second),
+    ]

@@ -16,7 +16,7 @@
 |---|---|
 | `setup(*, actor, member_group_ids=(), idempotency_key)` | Cria o espaço único e o compartilha com os grupos (capacidade `access.manage`); `Conflict("already_set_up")` com outra chave |
 | `workspace(*, actor)`, `is_set_up(*, actor)` | O espaço, com `writable`; sim ou não para a lista de configuração |
-| `patient_status(*, actor, patient_id)` | Desde 0.2.0. O que as páginas do paciente mostram: as cinco avaliações finalizadas mais novas, a gestação ativa e o plano vigente, em todos os prontuários legíveis, com um número de consultas que não cresce com os prontuários nem com o histórico. Paciente sem prontuário legível recebe o estado vazio; não grava leitura na trilha |
+| `patient_status(*, actor, patient_id)` | Desde 0.2.0. O que as páginas do paciente mostram: as cinco avaliações finalizadas mais novas, a gestação ativa e o plano vigente, em todos os prontuários legíveis, com um número de consultas que não cresce com os prontuários nem com o histórico. Paciente sem prontuário legível recebe o estado vazio; não grava leitura na trilha. Lido uma vez por requisição (`request_memo` do núcleo, guardado só para a mesma pessoa, organização e tipo de contexto); um registro gravado na requisição faz a próxima chamada ler de novo |
 | `profile(*, actor, chart_id)` | O perfil nutricional do prontuário, ou `None` |
 | `update_profile(*, actor, chart_id, data, expected_revision=None)` | Cria (`None`) ou altera com CAS; `Forbidden("chart_read_only")` para prontuário só legível |
 | `my_scope(*, actor)` | O `CouncilScope` do ator: CRM ativo tudo, CRN ativo a seleção, o resto nada |

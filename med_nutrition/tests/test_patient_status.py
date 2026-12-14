@@ -15,7 +15,7 @@ from skeleton.service_api import Forbidden, NotFound, Unavailable
 
 from .. import slots
 from ..service_api import AssessmentService, NutritionService, PregnancyInput, PregnancyService
-from .helpers import patient_with_chart, setup_workspace
+from .helpers import admin_trail, patient_with_chart, setup_workspace
 
 
 def _finalized(actor, chart_id, weight):
@@ -108,9 +108,13 @@ def test_the_status_is_the_newest_finalized_the_pregnancy_and_no_plan(clinic, pa
 def test_who_reads_the_status(clinic, patients, subtests):
     small, _large = patients
     service = NutritionService()
-    for role in ("nutritionist", "nutrologist", "doctor", "admin"):
+    for role in ("nutritionist", "nutrologist", "doctor"):
         with subtests.test(role=role), clinic.as_user(getattr(clinic.a, role)) as actor:
             assert len(service.patient_status(actor=actor, patient_id=small).assessments) == 2
+    with subtests.test(role="admin"), clinic.as_user(clinic.a.admin) as actor:
+        # The administrator reads the workspace but no chart without a grant (medvita-core#218): the empty status.
+        status = service.patient_status(actor=actor, patient_id=small)
+        assert (status.assessments, status.pregnancy, status.plan) == ((), None, None)
     for role in ("reception", "finance"):
         with subtests.test(role=role), clinic.as_user(getattr(clinic.a, role)) as actor, pytest.raises(NotFound):
             service.patient_status(actor=actor, patient_id=small)
@@ -133,3 +137,69 @@ def test_who_reads_the_status(clinic, patients, subtests):
     with subtests.test(role="app disabled"), clinic.app_disabled("med_nutrition"):
         with clinic.as_user(clinic.a.nutritionist) as actor, pytest.raises(Unavailable):
             service.patient_status(actor=actor, patient_id=small)
+
+
+def _nutrition_statements(captured) -> list[str]:
+    return [query["sql"] for query in captured.captured_queries if "med_nutrition_" in query["sql"]]
+
+
+def test_the_status_is_read_once_per_request_and_again_after_a_write(clinic, patients):
+    """Within one request (here the unit of work of ``as_user``) the second call reads no nutrition table; a record
+    written in between makes the next call read again, and the memo never crosses to another person."""
+    small, _large = patients
+    service = NutritionService()
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        first = service.patient_status(actor=actor, patient_id=small)
+        with CaptureQueriesContext(connection) as captured:
+            again = service.patient_status(actor=actor, patient_id=str(small))
+        assert again == first and _nutrition_statements(captured) == []
+        _finalized(actor, first.assessments[0].chart_id, 62)
+        with CaptureQueriesContext(connection) as captured:
+            after = service.patient_status(actor=actor, patient_id=small)
+        assert _nutrition_statements(captured) and len(after.assessments) == 3
+    with clinic.as_user(clinic.a.reception) as actor, pytest.raises(NotFound):
+        service.patient_status(actor=actor, patient_id=small)
+
+
+def test_the_summary_panel_is_deferred(clinic):
+    (panel,) = [item for item in slots.contributions() if item.name == "med_nutrition.latest_panel"]
+    (header,) = [item for item in slots.contributions() if item.name == "med_nutrition.status"]
+    assert panel.deferred and not header.deferred
+
+
+def test_the_patient_page_records_one_read_and_shows_no_panel_in_its_first_response(clinic, patients):
+    from django.test import Client
+    from django.urls import reverse
+
+    small, _large = patients
+    url = reverse("med_patients:detail", args=(clinic.org_a.pk, small))
+    client = Client()
+    client.force_login(clinic.a.nutritionist)
+    response = client.get(url)
+    assert response.status_code == 200
+    assert b"Ver na aba Nutri" not in response.content  # the panel comes in a request of its own
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        status = NutritionService().patient_status(actor=actor, patient_id=small)
+    rows = [row for row in admin_trail(clinic, status.assessments[0].chart_id) if row.target_app == "med_nutrition"]
+    reads = [(row.via, row.target_table, row.target_id) for row in rows if row.actor_id == clinic.a.nutritionist.pk]
+    assert sorted(reads) == sorted(
+        [
+            ("slot_med_nutrition_status", "med_nutrition.assessment", status.assessments[0].sysid),
+            ("slot_med_nutrition_status", "med_nutrition.pregnancyfollowup", status.pregnancy.sysid),
+        ]
+    )
+
+
+def test_who_does_not_read_nutrition_gets_no_highlight_and_no_read(clinic, patients):
+    from django.test import Client
+    from django.urls import reverse
+
+    small, _large = patients
+    client = Client()
+    client.force_login(clinic.a.reception)
+    response = client.get(reverse("med_patients:detail", args=(clinic.org_a.pk, small)))
+    assert response.status_code == 200
+    assert b"kg/m\xc2\xb2" not in response.content  # the BMI highlight of a reader of nutrition
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        chart_id = NutritionService().patient_status(actor=actor, patient_id=small).assessments[0].chart_id
+    assert not [row for row in admin_trail(clinic, chart_id) if row.target_app == "med_nutrition"]

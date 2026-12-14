@@ -16,7 +16,16 @@ from uuid import UUID
 
 from django.utils.translation import gettext
 
-from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound, ServiceAPI, as_uuid, service_method
+from skeleton.service_api import (
+    Conflict,
+    Forbidden,
+    InvalidInput,
+    NotFound,
+    ServiceAPI,
+    as_uuid,
+    request_memo,
+    service_method,
+)
 
 from . import common, policies
 from .council import CouncilScope, council_scope
@@ -253,10 +262,14 @@ class NutritionService(ServiceAPI):
 
         Autorização: leitura do espaço.
         Erros: NotFound sem espaço legível (ou sem configuração).
-        Efeitos: nenhum.
+        Efeitos: nenhum. Lido uma vez por requisição (``request_memo``).
         """
-        row = policies.workspace(actor)
-        return _workspace_info(row, writable=policies.workspace_writable(actor, row))
+
+        def load() -> WorkspaceInfo:
+            row = policies.workspace(actor)
+            return _workspace_info(row, writable=policies.workspace_writable(actor, row))
+
+        return request_memo("med_nutrition.workspace_info", "info", load)
 
     @service_method(read_only=True, since="0.2.0")
     def patient_status(self, *, actor: Any, patient_id: UUID) -> PatientNutritionStatus:
@@ -265,58 +278,17 @@ class NutritionService(ServiceAPI):
 
         One query per kind for all the charts, with filter and limit in the database: the cost does not
         grow with the charts or the history. A patient without a readable chart (of another organization,
-        of an archive the actor does not read, or that does not exist) gets the empty status.
+        of an archive the actor does not read, or that does not exist) gets the empty status. The status is
+        read once per request (``request_memo``, kept for this actor in this organization and kind of
+        context only): the header highlight and the summary panel of the same request share it, and a
+        record written in the request makes the next call read again.
 
         Autorização: leitura do espaço **e** de cada prontuário (os ilegíveis ficam de fora).
         Erros: NotFound sem espaço legível; InvalidInput para identificador inválido.
         Efeitos: nenhum; quem mostra o estado registra a leitura na trilha do prontuário.
         """
-        from django.db.models import Q
-        from django.utils import timezone
-
-        from .models import AnthropometricMeasure, Assessment, MealPlan, PregnancyFollowUp
-
-        policies.workspace(actor)
-        charts = policies.patient_charts(actor=actor, patient_id=patient_id)
-        if not charts:
-            return PatientNutritionStatus((), None, None)
-        order = {chart.sysid: index for index, chart in enumerate(charts)}
-        rows = list(
-            policies.charts_queryset(Assessment, actor=actor, charts=charts)
-            .filter(status="final")
-            .order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
-        )
-        weights = {
-            item.assessment_id: item.value
-            for item in policies.child_queryset(
-                AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
-            ).filter(measure="weight_kg")
-        }
-        # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
-        pregnancies = [
-            _pregnancy_info(row)
-            for row in policies.charts_queryset(PregnancyFollowUp, actor=actor, charts=charts).filter(
-                status=PregnancyFollowUp.Status.ACTIVE
-            )
-        ]
-        pregnancy = min(
-            pregnancies, key=lambda item: (item.gestational_days is None, order[item.chart_id]), default=None
-        )
-        # The plan in force: in the first chart that has one, its newest finalized plan whose validity has not ended.
-        today = timezone.localdate()
-        newest: dict[UUID, Any] = {}
-        for row in (
-            policies.charts_queryset(MealPlan, actor=actor, charts=charts)
-            .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today), status="final")
-            .order_by("-created_at", "sysid")[:200]
-        ):
-            newest.setdefault(row.chart_id, row)
-        plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
-        return PatientNutritionStatus(
-            tuple(_assessment_header(row, weights.get(row.pk)) for row in rows),
-            pregnancy,
-            _plan_header(plan) if plan is not None else None,
-        )
+        patient = as_uuid(patient_id, field="patient_id")
+        return request_memo("med_nutrition.patient_status", patient, lambda: _patient_status(actor, patient))
 
     @service_method(read_only=True, since="0.1.0")
     def is_set_up(self, *, actor: Any) -> bool:
@@ -338,7 +310,7 @@ class NutritionService(ServiceAPI):
         Erros: NotFound para prontuário ilegível, de outra organização ou sem espaço legível.
         Efeitos: nenhum.
         """
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         row = policies.clinical_queryset(NutritionProfile, actor=actor, action="read", chart_id=chart_id).first()
         return _profile_info(row) if row is not None else None
 
@@ -359,7 +331,7 @@ class NutritionService(ServiceAPI):
 
         values = _clean_profile(data)
         # Both sides first, so a refusal of either answers like it (NotFound), never as a stale revision.
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         policies.clinical_chart(actor=actor, chart_id=chart_id)
         existing = policies.clinical_queryset(NutritionProfile, actor=actor, action="read", chart_id=chart_id).first()
         if existing is None:
@@ -428,7 +400,7 @@ class NutritionService(ServiceAPI):
         Erros: NotFound sem espaço legível.
         Efeitos: nenhum.
         """
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         enabled = set(_selection_rows(actor).filter(enabled=True).values_list("kind", "item_code"))
         rows = ScopeCatalogItem.objects.filter(is_current=True).order_by("kind", "group", "label", "code")
         return tuple(
@@ -444,7 +416,7 @@ class NutritionService(ServiceAPI):
         Erros: NotFound sem espaço legível.
         Efeitos: nenhum.
         """
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         return _scope_version(list(_selection_rows(actor)))
 
     @service_method(read_only=False, since="0.1.0")
@@ -531,7 +503,7 @@ class NutritionService(ServiceAPI):
         from .sections import ANAMNESIS, SUMMARY, TEMPLATES
 
         key = common.key(idempotency_key)
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         created = []
         for position, (name, specialty) in enumerate(TEMPLATES):
             info = RecordsService().create_template(
@@ -883,7 +855,7 @@ class AssessmentService(ServiceAPI):
         """
         from .models import AnthropometricMeasure, Assessment
 
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         rows = list(
             policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).order_by(
                 "-assessed_at", "sysid"
@@ -1427,7 +1399,7 @@ class PregnancyService(ServiceAPI):
         """
         from .models import PregnancyFollowUp
 
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         row = (
             policies.clinical_queryset(PregnancyFollowUp, actor=actor, action="read", chart_id=chart_id)
             .filter(status=PregnancyFollowUp.Status.ACTIVE)
@@ -1493,6 +1465,54 @@ class PatientNutritionStatus:
     plan: PlanHeader | None
 
 
+def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
+    """The read behind ``NutritionService.patient_status``: authorized here, kept for the request there."""
+    from django.db.models import Q
+    from django.utils import timezone
+
+    from .models import AnthropometricMeasure, Assessment, MealPlan, PregnancyFollowUp
+
+    policies.require_workspace(actor)
+    charts = policies.patient_charts(actor=actor, patient_id=patient_id)
+    if not charts:
+        return PatientNutritionStatus((), None, None)
+    order = {chart.sysid: index for index, chart in enumerate(charts)}
+    rows = list(
+        policies.charts_queryset(Assessment, actor=actor, charts=charts)
+        .filter(status="final")
+        .order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
+    )
+    weights = {
+        item.assessment_id: item.value
+        for item in policies.child_queryset(
+            AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
+        ).filter(measure="weight_kg")
+    }
+    # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
+    pregnancies = [
+        _pregnancy_info(row)
+        for row in policies.charts_queryset(PregnancyFollowUp, actor=actor, charts=charts).filter(
+            status=PregnancyFollowUp.Status.ACTIVE
+        )
+    ]
+    pregnancy = min(pregnancies, key=lambda item: (item.gestational_days is None, order[item.chart_id]), default=None)
+    # The plan in force: in the first chart that has one, its newest finalized plan whose validity has not ended.
+    today = timezone.localdate()
+    newest: dict[UUID, Any] = {}
+    for row in (
+        policies.charts_queryset(MealPlan, actor=actor, charts=charts)
+        .filter(Q(ends_on__isnull=True) | Q(ends_on__gte=today), status="final")
+        .order_by("-created_at", "sysid")[:200]
+    ):
+        newest.setdefault(row.chart_id, row)
+    plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
+    return PatientNutritionStatus(
+        tuple(_assessment_header(row, weights.get(row.pk)) for row in rows),
+        pregnancy,
+        _plan_header(plan) if plan is not None else None,
+    )
+
+
 def pregnancy_status(*, actor: Any, patient_id: UUID, on: date) -> str | None:
     """The trimester of the patient's active pregnancy on a date, for the lab results of the Core (``None`` otherwise)."""
     from applications.med_records.service_api import RecordsService
@@ -1502,7 +1522,7 @@ def pregnancy_status(*, actor: Any, patient_id: UUID, on: date) -> str | None:
     from .models import PregnancyFollowUp
 
     try:
-        policies.workspace(actor)
+        policies.require_workspace(actor)
     except NotFound:
         return None
     for chart in RecordsService().charts_for_patient(actor=actor, patient_id=patient_id):
@@ -1854,7 +1874,7 @@ class SurveyService(ServiceAPI):
         """
         from .models import DietarySurvey
 
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         rows = policies.clinical_queryset(DietarySurvey, actor=actor, action="read", chart_id=chart_id)
         return tuple(_survey_header(row) for row in rows.order_by("-surveyed_at", "sysid")[:200])
 
@@ -2595,7 +2615,7 @@ class PlanService(ServiceAPI):
         """
         from .models import MealPlan
 
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         rows = policies.clinical_queryset(MealPlan, actor=actor, action="read", chart_id=chart_id)
         return tuple(_plan_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
 
@@ -3788,7 +3808,7 @@ class ProductService(ServiceAPI):
         """
         from .calc.supplements import ingredients
 
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         scope = council_scope(actor=actor)
         return tuple(
             IngredientInfo(
@@ -4243,7 +4263,7 @@ class PrescriptionService(ServiceAPI):
         """
         from .models import SupplementPrescription
 
-        policies.workspace(actor)
+        policies.require_workspace(actor)
         rows = policies.clinical_queryset(SupplementPrescription, actor=actor, action="read", chart_id=chart_id)
         return tuple(_rx_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
 

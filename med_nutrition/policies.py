@@ -15,7 +15,7 @@ from uuid import UUID
 from django.core.exceptions import PermissionDenied
 from django.utils.translation import gettext
 
-from skeleton.service_api import Forbidden, NotFound, as_uuid
+from skeleton.service_api import Forbidden, NotFound, as_uuid, request_memo
 
 from .models import NutritionWorkspace
 
@@ -36,10 +36,20 @@ def workspace(actor: Any, *, write: bool = False) -> NutritionWorkspace:
     return found
 
 
-def workspace_writable(actor: Any, row: NutritionWorkspace) -> bool:
-    from skeleton.access.policies import authorized_queryset
+def require_workspace(actor: Any) -> UUID:
+    """The read side of the workspace for a method that only checks it: ``NotFound`` when unreadable.
 
-    return authorized_queryset(NutritionWorkspace, user=actor, action="update").filter(pk=row.pk).exists()
+    Answered once per request (``request_memo``): the patient pages ask it from every contribution."""
+    return request_memo("med_nutrition.workspace", "read", lambda: workspace(actor).sysid)
+
+
+def workspace_writable(actor: Any, row: NutritionWorkspace) -> bool:
+    def load() -> bool:
+        from skeleton.access.policies import authorized_queryset
+
+        return authorized_queryset(NutritionWorkspace, user=actor, action="update").filter(pk=row.pk).exists()
+
+    return request_memo("med_nutrition.workspace_writable", row.pk, load)
 
 
 def clinical_chart(*, actor: Any, chart_id: object, write: bool = False) -> Any:
@@ -50,7 +60,8 @@ def clinical_chart(*, actor: Any, chart_id: object, write: bool = False) -> Any:
     """
     from applications.med_records.service_api import RecordsService
 
-    chart = RecordsService().chart(actor=actor, chart_id=as_uuid(chart_id, field="chart_id"))
+    pk = as_uuid(chart_id, field="chart_id")
+    chart = request_memo("med_nutrition.chart", pk, lambda: RecordsService().chart(actor=actor, chart_id=pk))
     if write and not chart.writable:
         raise Forbidden(gettext("Você só lê este prontuário."), code="chart_read_only")
     return chart
@@ -68,7 +79,10 @@ def patient_charts(*, actor: Any, patient_id: object) -> tuple[Any, ...]:
     organization, one the actor reads in no archive or one that does not exist)."""
     from applications.med_records.service_api import RecordsService
 
-    return RecordsService().charts_for_patient(actor=actor, patient_id=as_uuid(patient_id, field="patient_id"))
+    pk = as_uuid(patient_id, field="patient_id")
+    return request_memo(
+        "med_nutrition.patient_charts", pk, lambda: RecordsService().charts_for_patient(actor=actor, patient_id=pk)
+    )
 
 
 def charts_queryset(model: type, *, actor: Any, charts: tuple[Any, ...]) -> Any:

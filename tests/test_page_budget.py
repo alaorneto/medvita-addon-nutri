@@ -71,24 +71,10 @@ pytestmark = [
 
 # Routes measured over the budget, each with the issue that brings it back under. The list only
 # shrinks: a route leaves it with the change that makes it fast, and a route not listed fails the test.
-# Since #69 the header highlight and the summary panel of med_nutrition read the patient's status in one
-# call whose cost does not grow with the charts; what is left is mostly the Medvita Core's at
-# MEDVITA_CORE_REF v0.4.0, before it read the patient once per request: these pages stay over the budget
-# with the add-on off. They leave with the move to a Medvita Core whose patient pages are within it and
-# with the panel deferred (#69, still open; the numbers are in #68 and #69).
-KNOWN_OVER: dict[str, int] = {
-    "med_nutrition:patient_section": 69,
-    "med_patients:consents": 69,
-    "med_patients:coverages": 69,
-    "med_patients:detail": 69,
-    "med_patients:guardians": 69,
-    "med_patients:privacy": 69,
-    "med_patients:registration": 69,
-    "med_patients:timeline": 69,
-    "med_records:patient_labs": 69,
-    "med_records:patient_section": 69,
-    "med_scheduling:patient_section": 69,
-}
+# Empty since #69: the header highlight and the summary panel of med_nutrition read the patient's status
+# once per request whatever the charts and the history, the panel loads after the page, and with the
+# Medvita Core v0.12.0 (#76) the patient pages are within the budget with the add-on off.
+KNOWN_OVER: dict[str, int] = {}
 
 
 class _Links(HTMLParser):

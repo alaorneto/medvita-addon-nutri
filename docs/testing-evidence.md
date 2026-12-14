@@ -87,3 +87,19 @@ Ambiente: Windows 11, Python 3.14, núcleo v0.15.0, Medvita Core v0.4.0, Postgre
 | médico | ficha | 832 | 469 | 344 |
 
 Os tempos dessa execução variaram mais que os da #68: a mesma página com o add-on desligado mediu de 510 a 796 ms para o médico. Por isso a comparação usa as instruções SQL. Todas as rotas da lista `KNOWN_OVER` continuam acima de 300 ms para alguém, também com o add-on desligado, por causa do Medvita Core v0.4.0. A lista não muda.
+
+### Depois do núcleo v0.27.0 e do Medvita Core v0.12.0 (2026-12-14)
+
+Com o painel de resumo adiado (`SlotContribution(deferred=True)`), o estado lido uma vez por requisição (`request_memo` em `NutritionService.patient_status`) e, nas políticas, o espaço, a escrita no espaço, o prontuário e os prontuários do paciente guardados pela requisição (o `visible` da aba, o destaque e os painéis de uma página perguntavam cada um de novo).
+
+- `python -m pytest med_nutrition med_foods tests -q -n 6` → 277 passaram, 1 pulado, 181 subtestes.
+- Instruções SQL da aba Prontuário e da aba Nutrição, nutricionista, gestante com várias avaliações (contadas por um teste de sonda descartável, que atribui cada instrução ao código que a fez):
+
+| Página | Desligado | Ligado, antes | Ligado, depois |
+|---|---|---|---|
+| aba Prontuário (`med_records:patient_section`) | 64 | 97 | 88 |
+| aba Nutrição (`med_nutrition:patient_section`) | — | 95 | 76 |
+
+Das 24 instruções a mais na aba Prontuário, 8 vêm do núcleo ao rodar as contribuições e o `visible` da aba (cada um num ponto de salvamento próprio), 6 são o registro das leituras na trilha (perfil e avaliação mostrados), 4 são o estado (uma por tipo, para todos os prontuários), e o resto é o espaço, os prontuários e o perfil, uma vez cada.
+
+- `python -m pytest tests/test_page_budget.py -q -s -m performance` com `KNOWN_OVER` vazio, antes da memória das políticas → 1 falhou: a ficha, o cadastro, a linha do tempo e a aba Agenda voltaram para dentro do orçamento; a aba Prontuário (342 a 433 ms) e a aba Nutrição (344 a 386 ms) ainda passavam de 300 ms. A máquina estava ocupada por outra suíte, e a mesma aba Prontuário com o add-on desligado mediu de 241 a 337 ms. O job `performance` do CI decide a lista.

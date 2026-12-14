@@ -82,3 +82,12 @@ Ambiente: Windows 11, Python 3.14, núcleo `v0.27.0` (wheels da release, `tools/
 | Cinco prontuários | recepção | ficha | 129 ms, 68 | 116 ms, 56 |
 
 `KNOWN_OVER` perdeu as rotas que voltaram ao orçamento para todos (`med_patients:consents`, `coverages`, `guardians` e `privacy`); as outras sete continuam acima com o add-on ligado e ficam com a #69.
+
+## Telas de nutrição no sistema de design v6 (#71, 2026-12-14)
+
+Ambiente: Windows 11, Python 3.14, núcleo v0.27.0, Medvita Core v0.12.0, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
+
+- `python -m pytest tests/test_ui_conventions.py -q` → 7 passaram (badges só pelo vocabulário, tom de cada situação, botões com verbo e objeto, menu em Atendimento com ícone próprio, gráficos sem tom de estado).
+- `python -m pytest med_nutrition med_foods tests -q -n 6` → 277 passaram, 1 pulado, 167 subtestes.
+- `python -m django check --fail-level WARNING` → nenhum problema; `makemigrations --check --dry-run` → nenhuma mudança.
+- Não rodou: smoke no navegador lado a lado com as pranchas v6 (claro, escuro e 375 px).

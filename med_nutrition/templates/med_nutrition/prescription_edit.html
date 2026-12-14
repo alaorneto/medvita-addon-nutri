@@ -11,7 +11,7 @@
 <div class="form-field"><label for="p_times">{% translate "Vezes ao dia" %}</label><input id="p_times" name="times_per_day" type="number" min="1" max="12" value="1"></div>
 <div class="form-field"><label for="p_days">{% translate "Dias" %}</label><input id="p_days" name="duration_days" type="number" min="1" max="365"></div></div>
 <div class="form-field"><label for="p_instructions">{% translate "Orientação do item" %}</label><input id="p_instructions" name="instructions" maxlength="500"></div>
-<div class="form-actions"><button type="submit" name="action" value="add_product" class="btn btn-secondary">{% translate "Incluir" %}</button></div></form>{% endif %}
+<div class="form-actions"><button type="submit" name="action" value="add_product" class="btn btn-secondary">{% translate "Incluir o produto" %}</button></div></form>{% endif %}
 {% if categories and ingredients %}<form method="post" class="card mb-6">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}"><h2 class="section-heading">{% translate "Incluir fórmula manipulada" %}</h2><div class="form-grid">
 <div class="form-field"><label for="f_name">{% translate "Nome da fórmula" %}</label><input id="f_name" name="display_name" maxlength="160" required></div>
 <div class="form-field"><label for="f_category">{% translate "Categoria" %}</label><select id="f_category" name="category" required>{% for code, label in categories %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></div>
@@ -22,6 +22,6 @@
 <div class="form-field"><label for="f_times">{% translate "Vezes ao dia" %}</label><input id="f_times" name="times_per_day" type="number" min="1" max="12" value="1"></div>
 <div class="form-field"><label for="f_days">{% translate "Dias" %}</label><input id="f_days" name="duration_days" type="number" min="1" max="365"></div></div>
 <div class="form-field"><label for="f_instructions">{% translate "Orientação do item" %}</label><input id="f_instructions" name="instructions" maxlength="500"></div>
-<div class="form-actions"><button type="submit" name="action" value="add_formula" class="btn btn-secondary">{% translate "Incluir" %}</button></div></form>{% endif %}
-<form method="post" class="card mb-6">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}"><div class="form-field"><label for="id_guidance">{% translate "Orientações ao paciente" %}</label><textarea id="id_guidance" name="patient_guidance" rows="3" maxlength="2000">{{ info.patient_guidance }}</textarea></div><div class="form-actions"><button type="submit" name="action" value="guidance" class="btn btn-secondary">{% translate "Salvar" %}</button></div></form>
+<div class="form-actions"><button type="submit" name="action" value="add_formula" class="btn btn-secondary">{% translate "Incluir a fórmula" %}</button></div></form>{% endif %}
+<form method="post" class="card mb-6">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}"><div class="form-field"><label for="id_guidance">{% translate "Orientações ao paciente" %}</label><textarea id="id_guidance" name="patient_guidance" rows="3" maxlength="2000">{{ info.patient_guidance }}</textarea></div><div class="form-actions"><button type="submit" name="action" value="guidance" class="btn btn-secondary">{% translate "Salvar as orientações" %}</button></div></form>
 {% endblock %}

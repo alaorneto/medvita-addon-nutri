@@ -133,7 +133,9 @@
     "navigation": [
       {
         "action": "read",
+        "icon_svg": "icons/menu.svg",
         "label": "Nutrição",
+        "subject": "Atendimento",
         "table_key": "med_nutrition.nutritionworkspace",
         "url_name": "med_nutrition:home"
       }

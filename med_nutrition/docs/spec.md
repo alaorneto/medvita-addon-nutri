@@ -166,6 +166,8 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `products`, `product_toggle`, `prescription_new`, `prescription_edit`, `prescription`, `prescription_command` | Catálogo de suplementos e prescrição (epic #39) |
 | `plan_new`, `plan_edit`, `plan_substitutes`, `plan_source`, `plan_finalize`, `plan`, `plan_command`, `templates`, `template_edit` | Plano alimentar, modelos e emissão (epic #32) |
 
+As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg`. A situação de avaliação, plano, prescrição, inquérito e adequação à DRI sai de `status_badge` sobre os domínios de `vocabulary.py` (`med_nutrition.assessment`, `.plan`, `.prescription`, `.survey`, `.dri`), e os alertas de item e o "fora do que você pode prescrever", de `marker` (`med_nutrition.alert`, `.scope`); rascunho é neutro e finalizado é sucesso. Cada tela tem um botão principal, que diz o resultado ("Editar o plano", "Finalizar o inquérito"); nos formulários ele fica na barra de ações, e os de item ficam secundários. A lista vazia diz o próximo passo a quem pode dá-lo. No gráfico de crescimento, a série do paciente é da cor de ação e as curvas de referência são ardósia, diferentes só pelo traço. `tests/test_ui_conventions.py` confere essas regras.
+
 ## Acceptance
 
 - Recepção, profissional de outro arquivo pessoal e organização B não leem o perfil; o administrador da organização também não, sem uma concessão do arquivo (regra do Medvita Core desde a v0.6, medvita-core#218); com a app desativada, `Unavailable`.

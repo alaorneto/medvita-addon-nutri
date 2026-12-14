@@ -34,14 +34,6 @@ KINDS = (
     ("ffq", _("Questionário de frequência alimentar")),
 )
 PERIODS = (("day", _("por dia")), ("week", _("por semana")), ("month", _("por mês")))
-BADGES = {
-    dri.INADEQUATE: "badge-danger badge-dot",
-    dri.ATTENTION: "badge-warning badge-dot",
-    dri.ADEQUATE: "badge-success badge-dot",
-    dri.AI_REACHED: "badge-success badge-dot",
-    dri.ABOVE_UL: "badge-danger badge-dot",
-    dri.ABOVE_CDRR: "badge-warning badge-dot",
-}
 
 
 class SurveyStartForm(forms.Form):
@@ -124,8 +116,6 @@ def _adequacy_rows(request: HttpRequest, survey_id: UUID) -> list[dict[str, Any]
                 "item": item,
                 "label": nutrient.label if nutrient else item.nutrient,
                 "unit": nutrient.unit if nutrient else "",
-                "status_label": dri.STATUS_LABELS[item.status],
-                "badge": BADGES.get(item.status, "badge-neutral"),
             }
         )
     return rows

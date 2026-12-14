@@ -26,8 +26,6 @@ from . import forms as nutrition_forms
 from .models import DietaryPattern, Restriction, ScopeKind
 from .service_api import NutritionService, ProfileInput
 
-PROFILE_TABLE = "med_nutrition.nutritionprofile"
-
 
 def _service() -> NutritionService:
     return NutritionService()
@@ -204,7 +202,10 @@ def _patient_page(request: HttpRequest, organization_id: UUID, patient_id: UUID)
     if not readable:
         raise Http404
     archives = {item.sysid: item for item in readable}
-    charts = RecordsService().charts_for_patient(actor=request.user, patient_id=patient_id)
+    from . import policies
+
+    # The same read as the header highlight and the tab's visible, kept for the request.
+    charts = policies.patient_charts(actor=request.user, patient_id=patient_id)
     chosen = request.GET.get("archive") or request.POST.get("archive")
     chart = next((item for item in charts if str(item.archive_id) == chosen), charts[0] if charts else None)
     return _context(
@@ -219,13 +220,12 @@ def _patient_page(request: HttpRequest, organization_id: UUID, patient_id: UUID)
 
 
 def _record_profile_read(request: HttpRequest, chart_id: UUID, profile_id: UUID) -> None:
-    from applications.med_records.service_api import RecordsService
+    from .trail import record
 
-    RecordsService().record_read(
-        actor=request.user,
+    record(
+        request.user,
         chart_id=chart_id,
-        target_app="med_nutrition",
-        target_table=PROFILE_TABLE,
+        table="nutritionprofile",
         target_id=profile_id,
         via="page_med_nutrition_patient",
     )

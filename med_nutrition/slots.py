@@ -32,7 +32,6 @@ from django.utils.translation import gettext_lazy as _
 from .trail import record
 
 APP = "med_nutrition"
-PROFILE_TABLE = "med_nutrition.nutritionprofile"
 
 
 def _service():
@@ -42,11 +41,7 @@ def _service():
 
 
 def _record_read(actor: Any, chart_id: UUID, profile_id: UUID, via: str) -> None:
-    from applications.med_records.service_api import RecordsService
-
-    RecordsService().record_read(
-        actor=actor, chart_id=chart_id, target_app=APP, target_table=PROFILE_TABLE, target_id=profile_id, via=via
-    )
+    record(actor, chart_id=chart_id, table="nutritionprofile", target_id=profile_id, via=via)
 
 
 def _reads_nutrition(*, actor: Any, patient_id: UUID) -> bool:
@@ -120,16 +115,7 @@ def _assess_draft(*, request: Any, actor: Any, patient_id: UUID, chart_id: UUID,
 
 
 def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
-    from applications.med_records.service_api import RecordsService
-
-    RecordsService().record_read(
-        actor=actor,
-        chart_id=header.chart_id,
-        target_app=APP,
-        target_table="med_nutrition.assessment",
-        target_id=header.sysid,
-        via=via,
-    )
+    record(actor, chart_id=header.chart_id, table="assessment", target_id=header.sysid, via=via)
 
 
 def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:

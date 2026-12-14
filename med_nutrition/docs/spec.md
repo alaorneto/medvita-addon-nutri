@@ -139,7 +139,7 @@ Registradas no Core por `register_section_type` (validadas, gravadas e seladas p
 |---|---|---|
 | `med_patients.tabs` | `med_nutrition.nutrition_tab` | Aba "Nutrição" (perfil nutricional, edição) |
 | `med_records.clinical_highlights` | `med_nutrition.clinical` | Padrão alimentar e restrições na faixa clínica |
-| `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba |
+| `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba; painel adiado, fora da primeira resposta (#69) |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento (leva à aba até a avaliação existir) |
 | `med_records.encounter_draft_actions` | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" no editor do rascunho |
 

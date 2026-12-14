@@ -1477,17 +1477,17 @@ def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
     if not charts:
         return PatientNutritionStatus((), None, None)
     order = {chart.sysid: index for index, chart in enumerate(charts)}
+    # The weight of each assessment comes in the same query (a subquery over the readable measures).
     rows = list(
         policies.charts_queryset(Assessment, actor=actor, charts=charts)
         .filter(status="final")
+        .annotate(
+            status_weight=policies.child_value(
+                AnthropometricMeasure, actor=actor, field="assessment", column="value", measure="weight_kg"
+            )
+        )
         .order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
     )
-    weights = {
-        item.assessment_id: item.value
-        for item in policies.child_queryset(
-            AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
-        ).filter(measure="weight_kg")
-    }
     # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
     pregnancies = [
         _pregnancy_info(row)
@@ -1507,7 +1507,7 @@ def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
         newest.setdefault(row.chart_id, row)
     plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
     return PatientNutritionStatus(
-        tuple(_assessment_header(row, weights.get(row.pk)) for row in rows),
+        tuple(_assessment_header(row, row.status_weight) for row in rows),
         pregnancy,
         _plan_header(plan) if plan is not None else None,
     )

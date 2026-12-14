@@ -10,7 +10,7 @@ A contribution that shows clinical content records the read in the chart's trail
 |---|---|---|---|
 | ``med_patients.tabs`` | ``med_nutrition.nutrition_tab`` | tab | The "Nutrição" tab |
 | ``med_records.clinical_highlights`` | ``med_nutrition.clinical`` | highlight | Dietary pattern and restrictions of the profile |
-| ``med_records.chart_overview`` | ``med_nutrition.overview`` | panel | The nutrition profile of the chart |
+| ``med_records.chart_overview`` | ``med_nutrition.overview`` | panel, deferred | The nutrition profile of the chart |
 | ``med_scheduling.appointment_actions`` | ``med_nutrition.assess`` | action | "Avaliação nutricional" (the patient's tab until the assessment exists) |
 | ``med_records.encounter_draft_actions`` | ``med_nutrition.assess_draft`` | action | "Avaliação nutricional desta consulta" |
 | ``med_patients.header_highlights`` | ``med_nutrition.status`` | highlight | Weight and BMI, pregnancy, plan in force |
@@ -18,7 +18,7 @@ A contribution that shows clinical content records the read in the chart's trail
 | ``med_patients.summary`` | ``med_nutrition.latest_panel`` | panel, deferred | The last five weights |
 
 The highlight and the panel read the patient's status from ``NutritionService.patient_status``, once per
-request whatever the charts and the history (#69); the panel is deferred, out of the first response.
+request whatever the charts and the history (#69); the panels are deferred, out of the first response.
 """
 
 from __future__ import annotations
@@ -239,6 +239,8 @@ def contributions() -> tuple[Any, ...]:
             _("Nutrição clínica"),
             context=_overview,
             template="med_nutrition/_overview_panel.html",
+            # Out of the chart tab's first response (#69), like the summary panel.
+            deferred=True,
         ),
         made(
             "med_scheduling.appointment_actions",

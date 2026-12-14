@@ -127,7 +127,7 @@ CONTRACTS = {
 }
 
 
-DEFERRED = {"med_nutrition.latest_panel"}
+DEFERRED = {"med_nutrition.latest_panel", "med_nutrition.overview"}
 
 
 @pytest.mark.parametrize("name", sorted(CONTRACTS))

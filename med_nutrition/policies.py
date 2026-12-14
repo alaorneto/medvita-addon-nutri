@@ -175,6 +175,21 @@ def require_workspace_create(model: type, *, actor: Any) -> NutritionWorkspace:
     return container
 
 
+def child_value(model: type, *, actor: Any, field: str, column: str, **filters: Any) -> Any:
+    """A column of the readable row of a derived table that belongs to each outer clinical row, as a
+    ``Subquery`` over ``OuterRef("pk")``: the outer rows are already authorized by the conjunction, and
+    the derived table is read through ``authorized_queryset`` as in ``child_queryset``, in the same query."""
+    from django.db.models import OuterRef, Subquery
+
+    from skeleton.access.policies import authorized_queryset
+
+    try:
+        rows = authorized_queryset(model, user=actor, action="read")
+    except PermissionDenied:
+        rows = model.objects.none()
+    return Subquery(rows.filter(**{field: OuterRef("pk")}, **filters).values(column)[:1])
+
+
 def child_queryset(model: type, *, actor: Any, action: str, field: str, parents: Any) -> Any:
     """Rows of a table derived from a clinical row (the measures of an assessment...) whose ``field`` is in
     ``parents``, parents already authorized by the conjunction; the core checks the derivation again."""

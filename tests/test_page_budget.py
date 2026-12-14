@@ -6,9 +6,9 @@ add-on. This test measures them with it, the way the Medvita Core measures its o
 (``tests/test_page_budget.py`` there): each person opens the home of each app and follows the links,
 as far as they go inside the apps of the suite and of the add-on. A *page* is a ``GET`` answered with
 HTML that is not a region asked by ``site.js``. One URL of each route is measured per person: once to
-warm up and to count its SQL statements, then ``REPEAT`` times; the median must stay within the
-budget. A route over it is measured once more before it counts. The first ``GET`` of a URL, which finds
-its links, is also its warm-up.
+warm up, once more to count its SQL statements (apart: the capture slows the page down), then
+``REPEAT`` times; the median must stay within the budget. A route over it is measured once more before
+it counts. The first ``GET`` of a URL, which finds its links, is also its warm-up.
 
 Two patients are measured on every tab of their page, for each person, with the add-on on and off:
 
@@ -71,22 +71,15 @@ pytestmark = [
 
 # Routes measured over the budget, each with the issue that brings it back under. The list only
 # shrinks: a route leaves it with the change that makes it fast, and a route not listed fails the test.
-# The header highlight of med_nutrition, drawn on every patient page, reads every chart of the patient
-# and every assessment and plan of each (#69): with five charts it adds up to ~490 statements a page.
-# Part of the cost is the Medvita Core's at MEDVITA_CORE_REF v0.4.0, before it read the patient once
-# per request: some pages stay over the budget with the add-on off (the numbers are in #68).
+# Since #69 the header highlight and the panels of med_nutrition read the patient's status once per request
+# whatever the charts and the history, and the panels load after the page: the patient's page, registration,
+# timeline and agenda tab are within the budget. Three tabs are not (#81): the chart tab is over 300 ms on a
+# slow runner with the add-on off (Medvita Core v0.12.0), and the add-on still adds about 15 statements a
+# page (the core's savepoints around its contributions, the read trail, the status).
 KNOWN_OVER: dict[str, int] = {
-    "med_nutrition:patient_section": 69,
-    "med_patients:consents": 69,
-    "med_patients:coverages": 69,
-    "med_patients:detail": 69,
-    "med_patients:guardians": 69,
-    "med_patients:privacy": 69,
-    "med_patients:registration": 69,
-    "med_patients:timeline": 69,
-    "med_records:patient_labs": 69,
-    "med_records:patient_section": 69,
-    "med_scheduling:patient_section": 69,
+    "med_nutrition:patient_section": 81,
+    "med_records:patient_labs": 81,
+    "med_records:patient_section": 81,
 }
 
 
@@ -130,24 +123,26 @@ def is_page(response) -> bool:
 
 
 def measure(client: Client, path: str) -> tuple[float, int]:
-    """The median time of ``path``, already opened once (warm), and its SQL statements on the first timed run.
+    """The median time of ``path``, already opened once (warm), and its SQL statements.
 
-    Every run is timed under the same capture, so the runs compare among themselves; the page is opened
-    ``REPEAT`` times, ``REPEAT`` more only when over the budget (the CI job has a time limit).
+    The statements are counted on a request of their own, before the timed ones: capturing them costs
+    time on every statement, which would push a page near the budget over it (the Medvita Core times
+    its pages without capture). The page is timed ``REPEAT`` times, ``REPEAT`` more only when over the
+    budget (the CI job has a time limit).
     """
+    with CaptureQueriesContext(connection) as captured:
+        client.get(path)
+    statements = len(captured.captured_queries)
 
-    def timed() -> tuple[float, int]:
-        with CaptureQueriesContext(connection) as captured:
-            started = time.perf_counter()
-            client.get(path)
-            elapsed = (time.perf_counter() - started) * 1000
-        return elapsed, len(captured.captured_queries)  # Read now: the next request clears the log.
+    def timed() -> float:
+        started = time.perf_counter()
+        client.get(path)
+        return (time.perf_counter() - started) * 1000
 
-    runs = [timed() for _ in range(REPEAT)]
-    elapsed = statistics.median(ms for ms, _count in runs)
+    elapsed = statistics.median(timed() for _ in range(REPEAT))
     if elapsed > budget_ms():
-        elapsed = min(elapsed, statistics.median(timed()[0] for _ in range(REPEAT)))
-    return elapsed, runs[0][1]
+        elapsed = min(elapsed, statistics.median(timed() for _ in range(REPEAT)))
+    return elapsed, statements
 
 
 def crawl(user, organization_id) -> dict[str, tuple[float, int]]:

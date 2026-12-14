@@ -42,7 +42,7 @@ concurrency:
 
 env:
   SKELETON_REPOSITORY: alaorneto/skeleton
-  SKELETON_REF: v0.15.0
+  SKELETON_REF: v0.27.0
   PUBLISHER: katua-tech
   INDEX: skeleton-index.json
   INDEX_DAYS: "120"
@@ -99,7 +99,13 @@ jobs:
           set -euo pipefail
           ref="$(sed -n 's/^  SKELETON_REF: *//p' .github/workflows/ci.yml | head -1)"
           echo "Núcleo da tag: ${ref:-${SKELETON_REF}}"
-          python -m pip install "django-skeleton @ git+https://github.com/${SKELETON_REPOSITORY}@${ref:-${SKELETON_REF}}"
+          # Desde o núcleo v0.21.0 o núcleo vem dos wheels da release (tools/install_core.py); uma tag
+          # anterior a esse script fixa um núcleo que ainda se instala pelo repositório.
+          if [ -f tools/install_core.py ]; then
+            python tools/install_core.py "${ref:-${SKELETON_REF}}" --repository "${SKELETON_REPOSITORY}"
+          else
+            python -m pip install "django-skeleton @ git+https://github.com/${SKELETON_REPOSITORY}@${ref:-${SKELETON_REF}}"
+          fi
       - if: steps.tag.outputs.tag != ''
         name: Pacotes já publicados e índice anterior
         env:

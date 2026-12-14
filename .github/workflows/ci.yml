@@ -1,7 +1,7 @@
 # CI do Medvita Nutri: lint, checks do Django, testes no PostgreSQL com a role runtime, orçamento de
-# desempenho e ensaio dos pacotes. O núcleo vem do repositório público do Skeleton, na tag de uma
-# release publicada (SKELETON_REF); as quatro apps do Medvita Core vêm de um checkout dele na tag
-# MEDVITA_CORE_REF. O repositório não contém cópia de nenhum dos dois.
+# desempenho e ensaio dos pacotes. O núcleo vem dos wheels anexados a uma release publicada do
+# Skeleton (SKELETON_REF; tools/install_core.py instala o do núcleo e o da biblioteca de protocolo);
+# as quatro apps do Medvita Core vêm de um checkout dele na tag MEDVITA_CORE_REF. O repositório não contém cópia de nenhum dos dois.
 # As senhas abaixo são de um container descartável do próprio job, não segredos.
 name: CI
 
@@ -22,9 +22,9 @@ env:
   # Tags da release do núcleo e do Medvita Core instaladas: são as versões mínimas de
   # compatibility.skeleton e das dependências io.medvita.* dos manifestos e as referências do
   # AGENTS.md da raiz; sobem todas na mesma mudança (docs/development.md, "Trocar o núcleo ou o Core").
-  SKELETON_REF: v0.15.0
+  SKELETON_REF: v0.27.0
   SKELETON_REPOSITORY: alaorneto/skeleton
-  MEDVITA_CORE_REF: v0.4.0
+  MEDVITA_CORE_REF: v0.12.0
   MEDVITA_CORE_REPOSITORY: alaorneto/medvita-core
   RUFF_VERSION: "0.17.4"
   # As apps deste repositório que viram pacote, na ordem de carga. Cada epic acrescenta a sua
@@ -94,8 +94,8 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client
       - name: Instalar o núcleo e as ferramentas de teste
         run: |
-          python -m pip install "django-skeleton @ git+https://github.com/${SKELETON_REPOSITORY}@${SKELETON_REF}"
-          python -m pip install pytest==9.2.0 pytest-django==4.14.0 pytest-xdist==3.8.0
+          python tools/install_core.py "${SKELETON_REF}" --repository "${SKELETON_REPOSITORY}" \
+            pytest==9.2.0 pytest-django==4.14.0 pytest-xdist==3.8.0
       - name: Variáveis das apps (as mesmas do tools/devenv.py)
         run: python tools/devenv.py | sed -n "s/^export \(SKELETON_DEV_APPS\)='\(.*\)'$/\1=\2/p" >> "$GITHUB_ENV"
       - name: Provisionar os bancos de teste (um por worker)
@@ -150,8 +150,8 @@ jobs:
           python-version: "3.14"
       - name: Instalar o núcleo e as ferramentas de teste
         run: |
-          python -m pip install "django-skeleton @ git+https://github.com/${SKELETON_REPOSITORY}@${SKELETON_REF}"
-          python -m pip install pytest==9.2.0 pytest-django==4.14.0 pytest-xdist==3.8.0
+          python tools/install_core.py "${SKELETON_REF}" --repository "${SKELETON_REPOSITORY}" \
+            pytest==9.2.0 pytest-django==4.14.0 pytest-xdist==3.8.0
       - name: Variáveis das apps (as mesmas do tools/devenv.py)
         run: python tools/devenv.py | sed -n "s/^export \(SKELETON_DEV_APPS\)='\(.*\)'$/\1=\2/p" >> "$GITHUB_ENV"
       - name: Provisionar o banco de teste
@@ -173,7 +173,7 @@ jobs:
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.14"
-      - run: python -m pip install "django-skeleton @ git+https://github.com/${SKELETON_REPOSITORY}@${SKELETON_REF}"
+      - run: python tools/install_core.py "${SKELETON_REF}" --repository "${SKELETON_REPOSITORY}"
       - name: Diagnóstico e pacote de ensaio de cada app na revisão commitada
         # Chave descartável do próprio job: o pacote não é publicado, só conferido.
         run: |
@@ -188,9 +188,9 @@ jobs:
             python -m skeleton.system.packages build --app-root "${package}" --git-ref HEAD \
               --output "${RUNNER_TEMP}/${package}.skapp" --private-key "${RUNNER_TEMP}/ci.pem"
             python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/${package}.skapp"
-            # Negative proof (#47): one byte changed in the middle of the package must be refused.
-            python -c "import sys; p = sys.argv[1]; b = bytearray(open(p, 'rb').read()); b[len(b) // 2] ^= 0xFF; open(sys.argv[2], 'wb').write(b)" \
-              "${RUNNER_TEMP}/${package}.skapp" "${RUNNER_TEMP}/${package}.tampered.skapp"
+            # Negative proof (#47): one byte changed inside a member's payload must be refused. A fixed
+            # position of the archive may land on zip metadata the validator ignores (#76).
+            python tools/tamper_package.py "${RUNNER_TEMP}/${package}.skapp" "${RUNNER_TEMP}/${package}.tampered.skapp"
             if python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/${package}.tampered.skapp"; then
               echo "::error::${package}: a tampered package passed the validation"
               exit 1

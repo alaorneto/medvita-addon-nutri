@@ -12,14 +12,16 @@ medvita-addon-nutri/      <- raiz do repositório git; não é pacote Python
   tests/apps/nutri_reference/  <- app de referência do harness (nunca publicada)
 ```
 
-O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.15.0`; `MEDVITA_CORE_REF`, hoje `v0.4.0`):
+O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.27.0`; `MEDVITA_CORE_REF`, hoje `v0.12.0`):
 
 ```bash
 uv venv --python 3.14 .venv
-uv pip install --python .venv/Scripts/python.exe "django-skeleton @ git+https://github.com/alaorneto/skeleton@<SKELETON_REF>"
+uv pip install --python .venv/Scripts/python.exe $(python tools/install_core.py <SKELETON_REF> --dest var/wheels)
 uv pip install --python .venv/Scripts/python.exe pytest==9.2.0 pytest-django==4.14.0 pytest-xdist==3.8.0 ruff==0.17.4
 git clone --depth 1 --branch <MEDVITA_CORE_REF> https://github.com/alaorneto/medvita-core var/medvita-core
 ```
+
+Desde a v0.21.0 o núcleo depende da biblioteca de protocolo (`skeleton-protocol`), que não está no PyPI: os dois wheels vêm da mesma release, e `tools/install_core.py` os baixa e confere contra o `SHA256SUMS` dela (`--dest` só baixa e imprime os caminhos; sem ele, instala com o `pip` do Python que o roda, como no CI).
 
 Outro checkout do Core serve, desde que na mesma tag: aponte `MEDVITA_CORE_DIR` para ele. Para ler o código do núcleo, use o que está instalado em `.venv/Lib/site-packages/skeleton/`.
 

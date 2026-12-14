@@ -83,9 +83,10 @@ def matrix(clinic):
 
 READERS = {
     # The shared archive is of the professionals' group; the personal one only of its owner. The organization's
-    # administrator reads every archive (a rule of the Core), never organization B.
-    "shared": {"nutritionist", "nutrologist", "doctor", "solo", "admin"},
-    "personal": {"solo", "admin"},
+    # administrator reads no chart without a grant of the record (a rule of the Core since v0.6, medvita-core#218),
+    # and never organization B.
+    "shared": {"nutritionist", "nutrologist", "doctor", "solo"},
+    "personal": {"solo"},
 }
 DENIED = ("reception", "finance", "nutritionist", "doctor", "nutrologist", "solo", "admin")
 

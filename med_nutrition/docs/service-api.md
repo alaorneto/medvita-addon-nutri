@@ -6,7 +6,7 @@
 
 ## Dependência
 
-`app_id`: `io.medvita.nutrition`. Declare em `dependencies` a faixa da linha minor instalada (`">=0.1.0,<0.2.0"` a partir da primeira release) e importe só `applications.med_nutrition.service_api`. O contrato geral é o do núcleo: <https://github.com/alaorneto/skeleton/blob/v0.15.0/docs/service-api.md>.
+`app_id`: `io.medvita.nutrition`. Declare em `dependencies` a faixa da linha minor instalada (`">=0.1.0,<0.2.0"` a partir da primeira release) e importe só `applications.med_nutrition.service_api`. O contrato geral é o do núcleo: <https://github.com/alaorneto/skeleton/blob/v0.27.0/docs/service-api.md>.
 
 ## Serviços
 
@@ -16,6 +16,7 @@
 |---|---|
 | `setup(*, actor, member_group_ids=(), idempotency_key)` | Cria o espaço único e o compartilha com os grupos (capacidade `access.manage`); `Conflict("already_set_up")` com outra chave |
 | `workspace(*, actor)`, `is_set_up(*, actor)` | O espaço, com `writable`; sim ou não para a lista de configuração |
+| `patient_status(*, actor, patient_id)` | Desde 0.2.0. O que as páginas do paciente mostram: as cinco avaliações finalizadas mais novas, a gestação ativa e o plano vigente, em todos os prontuários legíveis, com um número de consultas que não cresce com os prontuários nem com o histórico. Paciente sem prontuário legível recebe o estado vazio; não grava leitura na trilha. Lido uma vez por requisição (`request_memo` do núcleo, guardado só para a mesma pessoa, organização e tipo de contexto); um registro gravado na requisição faz a próxima chamada ler de novo |
 | `profile(*, actor, chart_id)` | O perfil nutricional do prontuário, ou `None` |
 | `update_profile(*, actor, chart_id, data, expected_revision=None)` | Cria (`None`) ou altera com CAS; `Forbidden("chart_read_only")` para prontuário só legível |
 | `my_scope(*, actor)` | O `CouncilScope` do ator: CRM ativo tudo, CRN ativo a seleção, o resto nada |
@@ -121,6 +122,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `CouncilScope` | `council`, `council_label`, `active`, `allowed` (pares tipo, códigos; `None` = todos), `injectables`; `codes(kind)`, `allows(kind, code)`, `empty` |
 | `ScopeItemInfo` | `kind`, `code`, `label`, `group`, `reference`, `enabled` |
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
+| `PatientNutritionStatus` | `assessments` (`AssessmentHeader`, até cinco), `pregnancy` (`PregnancyInfo` ou `None`), `plan` (`PlanHeader` ou `None`) |
 | `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
 | `ProductInput`, `ProductInfo`, `IngredientInfo`, `PrescriptionItemInput`, `PrescriptionItemInfo`, `PrescriptionHeader`, `PrescriptionInfo`, `DoseAlertInfo`, `PrescriptionTemplateInfo` | O catálogo, a prescrição com os itens (`allowed`), os alertas de dose e os modelos |
@@ -139,3 +141,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 | Versão | Mudança |
 |---|---|
 | 0.1.0 | Primeira versão |
+| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69) |

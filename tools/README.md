@@ -5,6 +5,8 @@ Scripts que nunca entram num pacote.
 | Script | Para quê |
 |---|---|
 | `devenv.py` | Imprime as variáveis de desenvolvimento (`docs/development.md`) |
+| `install_core.py` | Instala o núcleo de uma release publicada: os wheels do núcleo e da biblioteca de protocolo, conferidos contra o `SHA256SUMS` da release (`--dest` só baixa e confere) |
+| `tamper_package.py` | Copia um pacote com um byte trocado dentro do conteúdo de um membro: a prova negativa do job `packages` (a validação tem de recusar a cópia) |
 | `convert_taco.py`, `convert_pof.py` | Convertem a planilha oficial, salva como CSV, no CSV canônico de `load_food_table` (convenções em `food_tables.py`) |
 
 ## Tabelas de composição

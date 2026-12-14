@@ -109,6 +109,10 @@ jobs:
       - name: Nenhuma migration pendente
         run: python -m django makemigrations --check --dry-run
       - name: Testes
+        # O cache do template é um diretório vazio do job: um worker migra de verdade, os outros
+        # leem o template dele (#84).
+        env:
+          SKELETON_TEST_TEMPLATE_CACHE: ${{ runner.temp }}/schema-template-cache
         run: python -m pytest -q -n "${WORKERS}"
 
   performance:

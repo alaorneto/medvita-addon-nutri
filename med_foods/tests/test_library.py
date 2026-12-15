@@ -190,7 +190,7 @@ def test_library_tables_follow_the_derived_contract(skeleton_db, subtests):
     from skeleton.testing.derived import assert_derived_access_contract
     from skeleton.testing.service_api import build_service_scenario
 
-    from ..models import CustomFood, CustomMeasure, FoodLibrary
+    from ..models import CustomFood, CustomMeasure, FoodLibrary, Recipe, RecipeItem
 
     for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods"):
         open_app(label)
@@ -218,7 +218,29 @@ def test_library_tables_follow_the_derived_contract(skeleton_db, subtests):
         row.save()
         return row
 
-    for model, maker in ((CustomFood, make_food), (CustomMeasure, make_measure)):
+    def make_recipe(library):
+        row = Recipe(organization_id=library.organization_id, library=library, name="Sopa", search_text="sopa")
+        row.save()
+        return row
+
+    def make_recipe_item(library):
+        # Two hops: the ingredient derives from the recipe, which derives from the library.
+        row = RecipeItem(
+            organization_id=library.organization_id,
+            recipe=make_recipe(library),
+            food_ref=f"g:{library.pk}",
+            food_name="Arroz",
+            grams=1,
+        )
+        row.save()
+        return row
+
+    for model, maker in (
+        (CustomFood, make_food),
+        (CustomMeasure, make_measure),
+        (Recipe, make_recipe),
+        (RecipeItem, make_recipe_item),
+    ):
         with subtests.test(table=model.__name__):
             scenario = build_service_scenario(model, slug=f"derived-{model.__name__.lower()}")
             assert_derived_access_contract(

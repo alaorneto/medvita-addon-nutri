@@ -18,4 +18,10 @@ urlpatterns = [
     path("own/<uuid:food_id>/edit/", views.custom_food_edit, name="custom_food_edit"),
     path("own/<uuid:food_id>/active/", views.custom_food_active, name="custom_food_active"),
     path("own/<uuid:food_id>/measures/<uuid:measure_id>/remove/", views.measure_remove, name="measure_remove"),
+    path("recipes/", views.recipes, name="recipes"),
+    path("recipes/new/", views.recipe_new, name="recipe_new"),
+    path("recipes/<uuid:recipe_id>/", views.recipe, name="recipe"),
+    path("recipes/<uuid:recipe_id>/edit/", views.recipe_edit, name="recipe_edit"),
+    path("recipes/<uuid:recipe_id>/active/", views.recipe_active, name="recipe_active"),
+    path("recipes/<uuid:recipe_id>/items/<uuid:item_id>/remove/", views.recipe_item_remove, name="recipe_item_remove"),
 ]

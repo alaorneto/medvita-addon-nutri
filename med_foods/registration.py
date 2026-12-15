@@ -19,7 +19,17 @@ def register_tables() -> None:
     from skeleton.system.record_operations import RecordOperations, register_record_operations
     from skeleton.system.registry import TableSpec, register
 
-    from .models import CustomFood, CustomMeasure, Food, FoodGroup, FoodLibrary, FoodSource, HouseholdMeasure
+    from .models import (
+        CustomFood,
+        CustomMeasure,
+        Food,
+        FoodGroup,
+        FoodLibrary,
+        FoodSource,
+        HouseholdMeasure,
+        Recipe,
+        RecipeItem,
+    )
 
     register(
         TableSpec(
@@ -116,6 +126,43 @@ def register_tables() -> None:
             sensitive_fields=(),
             expose_api=False,
             access_parent="library",
+        )
+    )
+
+    register(
+        TableSpec(
+            model=Recipe,
+            description=_("Receitas da clínica, com rendimento, porções e os nutrientes por 100 g."),
+            label=_("Receitas"),
+            scope="organization",
+            read_fields=(
+                "library",
+                "name",
+                "servings",
+                "yield_grams",
+                "instructions",
+                "group_code",
+                "nutrients",
+                "serving_grams",
+                "is_active",
+            ),
+            write_fields=(),
+            sensitive_fields=(),
+            expose_api=False,
+            access_parent="library",
+        )
+    )
+    register(
+        TableSpec(
+            model=RecipeItem,
+            description=_("Ingredientes das receitas, com a fotografia do alimento."),
+            label=_("Ingredientes de receitas"),
+            scope="organization",
+            read_fields=("recipe", "food_ref", "food_name", "nutrients", "grams", "position"),
+            write_fields=(),
+            sensitive_fields=(),
+            expose_api=False,
+            access_parent="recipe",
         )
     )
 

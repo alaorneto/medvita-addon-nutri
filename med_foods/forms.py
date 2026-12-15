@@ -153,6 +153,49 @@ class MeasureForm(forms.Form):
     )
 
 
+class RecipeForm(forms.Form):
+    """A recipe of the clinic (RF-21): the ingredients are added on the page of the recipe."""
+
+    name = forms.CharField(label=_("Nome"), max_length=200)
+    servings = forms.IntegerField(label=_("Porções"), min_value=1, max_value=200, initial=1)
+    yield_grams = forms.DecimalField(
+        label=_("Rendimento depois do preparo (g)"),
+        required=False,
+        min_value=Decimal("0.001"),
+        max_digits=9,
+        decimal_places=3,
+        localize=True,
+        help_text=_("Em branco, vale a soma dos ingredientes. Pese a receita pronta: o cozimento muda o peso."),
+    )
+    group_code = forms.ChoiceField(label=_("Grupo de substituição"), required=False)
+    instructions = forms.CharField(
+        label=_("Modo de preparo"), max_length=5000, required=False, widget=forms.Textarea(attrs={"rows": 6})
+    )
+
+    def __init__(self, *args, groups=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["group_code"].choices = [("", _("Sem grupo"))] + [(item.code, item.name) for item in groups]
+        self.fields["name"].widget.attrs["autocomplete"] = "off"
+
+    @classmethod
+    def initial_for(cls, recipe) -> dict:
+        return {
+            "name": recipe.name,
+            "servings": recipe.servings,
+            "yield_grams": recipe.yield_grams,
+            "group_code": recipe.group_code,
+            "instructions": recipe.instructions,
+        }
+
+
+class IngredientSearchForm(forms.Form):
+    q = forms.CharField(label=_("Ingrediente"), max_length=SEARCH_LENGTH)
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["q"].widget.attrs.update({"autocomplete": "off", "spellcheck": "false", "type": "search"})
+
+
 def apply_service_errors(form: forms.Form, error: InvalidInput) -> None:
     """Put each field of the service error on the form field of the same name (``nutrients.<code>`` → ``<code>``)."""
     for key, messages in error.errors.items():

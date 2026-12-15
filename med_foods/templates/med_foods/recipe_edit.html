@@ -1,0 +1,7 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% if recipe %}{% translate "Editar receita" %}{% else %}{% translate "Nova receita" %}{% endif %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Receitas" %}</p><h1>{% if recipe %}{% translate "Editar receita" %}{% else %}{% translate "Nova receita" %}{% endif %}</h1><p class="page-description">{% translate "Os ingredientes entram na página da receita. Planos que já usaram a receita guardam os valores de quando ela entrou." %}</p></div></div>
+<form method="post" class="card max-w-3xl">{% csrf_token %}{% if recipe %}<input type="hidden" name="revision" value="{{ recipe.revision }}">{% endif %}
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Salvar a receita" %}</button></div></form>
+{% endblock %}

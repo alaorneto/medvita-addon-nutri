@@ -56,6 +56,17 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `active(*, actor, chart_id)` | A gestação ativa, com idade gestacional, trimestre e faixa do IOM |
 | `update(*, actor, pregnancy_id, data, expected_revision)`, `end(*, actor, pregnancy_id, ended_on, expected_revision)` | Corrige ou encerra, com CAS |
 
+### `PhotoService`
+
+Desde 0.2.0 (#93).
+
+| Método | O que faz |
+|---|---|
+| `add_photo(*, actor, chart_id, pose, taken_on, stream, assessment_id=None, note="", idempotency_key)` | Anexa a foto ao prontuário pelo Core e guarda a referência, a pose e a data; só JPEG ou PNG; erros em `pose`, `taken_on`, `assessment_id`, `note` ou `file` |
+| `photos(*, actor, chart_id, include_inactive=False)` | As fotos do prontuário, da data mais nova para a mais antiga |
+| `photo_url(*, actor, photo_id)` | O endereço autorizado do arquivo; grava a leitura na trilha |
+| `withdraw_photo(*, actor, photo_id, expected_revision)` | Retira da comparação, com CAS; o anexo continua no prontuário |
+
 ### `SurveyService`
 
 | Método | O que faz |
@@ -140,6 +151,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `ProductInput`, `ProductInfo`, `IngredientInfo`, `PrescriptionItemInput`, `PrescriptionItemInfo`, `PrescriptionHeader`, `PrescriptionInfo`, `DoseAlertInfo`, `PrescriptionTemplateInfo` | O catálogo, a prescrição com os itens (`allowed`), os alertas de dose (`DoseAlertInfo.kind`: `ul`, `above_range`, `below_range`) e os modelos |
 | `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
 | `ShoppingListInfo` | `header` (`PlanHeader`), `days`, `groups` (`ShoppingGroupInfo`: `code`, `name`, `lines`), `missing_recipes`, `changed_recipes`; `ShoppingLineInfo`: `ref`, `name`, `grams` (arredondado para cima), `measure_label`, `measure_count` (meias medidas, ou `None`), `from_recipe` |
+| `PhotoInfo` | `sysid`, `chart_id`, `attachment_id`, `pose`, `taken_on`, `assessment_id`, `note`, `author_id`, `is_active`, `revision` |
 | `SurveyItemInput`, `SurveyItemInfo`, `SurveyHeader`, `SurveyInfo`, `DriComparisonInfo` | O item a incluir (`food_ref`, `quantity`, `measure` `""`/`"serving"`/sysid, `meal`, `times`, `period`), o item fotografado com as gramas por dia, o inquérito com os totais sem arredondar e `incomplete`, e cada nutriente contra a DRI (`status`, `percent`, `checked`) |
 | `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
 | `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
@@ -154,4 +166,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 | Versão | Mudança |
 |---|---|
 | 0.1.0 | Primeira versão |
-| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92) |
+| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92). Fotos de evolução: `PhotoService` e o DTO `PhotoInfo` (#93) |

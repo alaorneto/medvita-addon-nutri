@@ -153,7 +153,20 @@ def make_prescription_item(workspace):
     return item
 
 
+def make_photo(workspace):
+    from uuid import uuid4
+
+    from applications.med_nutrition.models import EvolutionPhoto
+
+    photo = EvolutionPhoto(
+        **_clinical(workspace), attachment_id=uuid4(), pose="front", taken_on=AT.date(), author=workspace.owner
+    )
+    photo.save()
+    return photo
+
+
 TABLES = {
+    "evolutionphoto": ("EvolutionPhoto", make_photo),
     "mealplan": ("MealPlan", make_plan),
     "meal": ("Meal", make_meal),
     "mealitem": ("MealItem", make_item),  # workspace → plan → meal → item: three hops

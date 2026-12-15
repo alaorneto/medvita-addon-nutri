@@ -48,6 +48,16 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 - Os exames do Core fotografam o trimestre pelo provedor `med_nutrition.pregnancy` (`register_pregnancy_status_provider`).
 - Como as de composição corporal, as fórmulas de TMB, as faixas do IOM, o acréscimo por trimestre e os METs vêm da literatura secundária (`checked=False`), com a conferência no gate G1.
 
+### Fotos de evolução (#93)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `EvolutionPhoto` | derivada (`workspace`), clínica | `attachment_id` (o anexo do prontuário no Core), `pose` (`front`, `side`, `back`), `taken_on`, `assessment` (opcional, do mesmo prontuário), `note`, `author`, `is_active` | Um anexo por linha; retirar só marca a linha |
+
+- **Arquivo (RF-13).** A foto é anexo do prontuário (`RecordsService.attach_to_chart`). O Nutri guarda só a referência e confere os primeiros bytes (JPEG ou PNG); o Core confere de novo o tipo e o tamanho (até 20 MB). O nome do arquivo é feito aqui (`evolucao-<pose>.<ext>`).
+- **Comparação.** A página `photos` do prontuário mostra lado a lado duas datas da mesma pose, por padrão a mais antiga e a mais nova. Pede o endereço do arquivo (`PhotoService.photo_url`) só das duas fotos mostradas, e cada uma grava a leitura na trilha. A lista de fotos não carrega imagem.
+- **Limite.** O `attachment_url` do Core procura o anexo entre os 100 primeiros do prontuário; uma foto fora deles aparece como "Arquivo indisponível".
+
 ### Inquérito alimentar e DRI (epic #28)
 
 | Tabela | Tipo | Campos | Notas |
@@ -102,7 +112,7 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 
 ### Trilha de leitura (epic #43)
 
-Toda leitura de conteúdo clínico do Nutri vai para a trilha do prontuário do Core (`RecordsService.record_read`, pelo `trail.record` desta app) depois de autorizada: as páginas de avaliação, evolução, gestação, inquérito, plano (inclusive impressão e lista de compras) e prescrição, a aba Nutrição (uma linha por lista, pela linha mais nova) e os encaixes (`slot_med_nutrition_*`). A linha leva app, tabela, `sysid`, ação, origem e hora, nunca o conteúdo; leitura negada não grava. O Core guarda uma linha por pessoa, ação, alvo e origem da requisição a cada 5 minutos (o `via` não entra na chave).
+Toda leitura de conteúdo clínico do Nutri vai para a trilha do prontuário do Core (`RecordsService.record_read`, pelo `trail.record` desta app) depois de autorizada: as páginas de avaliação, evolução, gestação, inquérito, plano (inclusive impressão e lista de compras), fotos de evolução e prescrição, a aba Nutrição (uma linha por lista, pela linha mais nova) e os encaixes (`slot_med_nutrition_*`). A linha leva app, tabela, `sysid`, ação, origem e hora, nunca o conteúdo; leitura negada não grava. O Core guarda uma linha por pessoa, ação, alvo e origem da requisição a cada 5 minutos (o `via` não entra na chave).
 
 ### Acesso em conjunção
 
@@ -188,6 +198,7 @@ As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no gru
 - Recepção, profissional de outro arquivo pessoal e organização B não leem o perfil; o administrador da organização também não, sem uma concessão do arquivo (regra do Medvita Core desde a v0.6, medvita-core#218); com a app desativada, `Unavailable`.
 - Escrita exige alteração no espaço **e** prontuário alterável; senão `NotFound`, `Forbidden` ou `Forbidden("chart_read_only")`; todo método com `chart_id` nega nos três casos incompletos (teste por introspecção).
 - A lista de compras de um plano finalizado para 7 dias soma o mesmo alimento das refeições e das receitas abertas em ingredientes, agrupa por grupo e grava a leitura na trilha; rascunho é recusado, e recepção e organização B recebem `NotFound`.
+- A foto de evolução fica como anexo do prontuário, com nome sem dado pessoal; o Nutri guarda só a referência e a pose; arquivo que não é JPEG nem PNG é recusado sem anexar nada; recepção e organização B recebem `NotFound`; retirar não apaga o anexo.
 - Nenhum módulo da app chama `authorized_queryset` fora de `policies.py` (teste com `ast`).
 - Sem seleção, um nutricionista não pode nada; CRM ativo pode tudo; a seleção só muda por quem tem `apps.manage` e CRN ativo, com CAS e registro de quem decidiu.
 - As seções são validadas e seladas pelo Core; o selo confere depois da assinatura.

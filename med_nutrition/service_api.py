@@ -104,6 +104,8 @@ __all__ = [
     "ValidationItemInfo",
     "ValidationStatus",
     "WorkspaceInfo",
+    "PhotoInfo",
+    "PhotoService",
 ]
 
 
@@ -5207,3 +5209,186 @@ def _template_input(entry: dict[str, Any]) -> PrescriptionItemInput:
         route=entry.get("route", ""),
         instructions=entry.get("instructions", ""),
     )
+
+
+# ============================================================================ photographs of evolution (#93)
+
+PHOTO_TYPES = ((b"\x89PNG\r\n\x1a\n", "png", "image/png"), (b"\xff\xd8\xff", "jpg", "image/jpeg"))
+PHOTO_POSES = ("front", "side", "back")
+
+
+@dataclass(frozen=True, slots=True)
+class PhotoInfo:
+    """A photograph of evolution: the reference of the chart's attachment, never the file."""
+
+    sysid: UUID
+    chart_id: UUID
+    attachment_id: UUID
+    pose: str
+    taken_on: date
+    assessment_id: UUID | None
+    note: str
+    author_id: UUID
+    is_active: bool
+    revision: int
+
+
+def _photo_info(row: Any) -> PhotoInfo:
+    return PhotoInfo(
+        row.sysid,
+        row.chart_id,
+        row.attachment_id,
+        row.pose,
+        row.taken_on,
+        row.assessment_id,
+        row.note,
+        row.author_id,
+        row.is_active,
+        row.revision,
+    )
+
+
+def _photo_kind(stream: Any) -> tuple[str, str]:
+    """The extension and the type proven by the first bytes: only PNG and JPEG are photographs here."""
+    try:
+        head = stream.read(8)
+        stream.seek(0)
+    except (AttributeError, OSError):
+        head = b""
+    for magic, extension, content_type in PHOTO_TYPES:
+        if isinstance(head, bytes) and head.startswith(magic):
+            return extension, content_type
+    raise InvalidInput({"file": [gettext("Envie uma foto em JPEG ou PNG.")]})
+
+
+class PhotoService(ServiceAPI):
+    """Photographs of evolution by pose (RF-13): the file is an attachment of the chart in the Core."""
+
+    @service_method(read_only=False, since="0.2.0")
+    def add_photo(
+        self,
+        *,
+        actor: Any,
+        chart_id: UUID,
+        pose: str,
+        taken_on: date,
+        stream: Any,
+        assessment_id: UUID | None = None,
+        note: str = "",
+        idempotency_key: str,
+    ) -> PhotoInfo:
+        """Attach a photograph to the chart (by the Core) and keep its reference, pose and date.
+
+        The file name is made here (``evolucao-<pose>.<ext>``): nothing of the uploaded name, never a
+        personal datum. The type is proven by the first bytes (JPEG or PNG); the Core proves it again and
+        applies its size limit.
+        Autorização: alteração no espaço **e** no prontuário (o anexo exige alteração no arquivo).
+        Erros: NotFound; Forbidden; InvalidInput em ``pose``, ``taken_on`` (data futura), ``assessment_id``
+        (de outro prontuário), ``note`` ou ``file`` (tipo ou tamanho, também os do Core).
+        Efeitos: grava o anexo no prontuário e a referência; a mesma chave do mesmo ator devolve a já criada.
+        """
+        from django.utils import timezone
+
+        from applications.med_records.service_api import RecordsService
+
+        from .models import Assessment, EvolutionPhoto
+
+        errors: dict[str, list[str]] = {}
+        if pose not in PHOTO_POSES:
+            errors["pose"] = [gettext("Escolha frente, perfil ou costas.")]
+        if not isinstance(taken_on, date) or isinstance(taken_on, datetime) or taken_on > timezone.localdate():
+            errors["taken_on"] = [gettext("Informe uma data até hoje.")]
+        if not isinstance(note, str) or len(note) > 200:
+            errors["note"] = [gettext("Use até 200 caracteres.")]
+        if errors:
+            raise InvalidInput(errors)
+        key = common.key(idempotency_key)
+        container, chart = policies.require_clinical_create(EvolutionPhoto, actor=actor, chart_id=chart_id)
+        sysid = common.deterministic_id("photo", actor, key)
+        existing = EvolutionPhoto.objects.filter(pk=sysid).first()
+        if existing is not None:
+            return _photo_info(existing)
+        if assessment_id is not None:
+            try:
+                assessment = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+            except NotFound:
+                assessment = None
+            if assessment is None or assessment.chart_id != chart.sysid:
+                raise InvalidInput({"assessment_id": [gettext("Escolha uma avaliação deste prontuário.")]})
+        extension, content_type = _photo_kind(stream)
+        attachment = RecordsService().attach_to_chart(
+            actor=actor,
+            chart_id=chart.sysid,
+            filename=f"evolucao-{pose}.{extension}",
+            stream=stream,
+            content_type=content_type,
+        )
+        row = EvolutionPhoto(
+            sysid=sysid,
+            organization_id=container.organization_id,
+            workspace=container,
+            chart_id=chart.sysid,
+            archive_id=chart.archive_id,
+            patient_id=chart.patient_id,
+            attachment_id=attachment.sysid,
+            pose=pose,
+            taken_on=taken_on,
+            assessment_id=assessment_id,
+            note=note.strip(),
+            author_id=actor.pk,
+        )
+        row.save()
+        _touch_profile(actor, chart.sysid, timezone.now())
+        return _photo_info(row)
+
+    @service_method(read_only=True, since="0.2.0")
+    def photos(self, *, actor: Any, chart_id: UUID, include_inactive: bool = False) -> tuple[PhotoInfo, ...]:
+        """The photographs of the chart, newest date first (the last 300).
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum (a leitura de cada foto vai para a trilha em ``photo_url``).
+        """
+        from .models import EvolutionPhoto
+
+        policies.require_workspace(actor)
+        rows = policies.clinical_queryset(EvolutionPhoto, actor=actor, action="read", chart_id=chart_id)
+        if not include_inactive:
+            rows = rows.filter(is_active=True)
+        return tuple(_photo_info(row) for row in rows.order_by("-taken_on", "pose", "sysid")[:300])
+
+    @service_method(read_only=True, since="0.2.0")
+    def photo_url(self, *, actor: Any, photo_id: UUID) -> str:
+        """The authorized address of the photograph's file (the Core re-authorizes each download).
+
+        Autorização: leitura do espaço **e** do prontuário, e a do anexo pelo Core.
+        Erros: NotFound (também para o anexo que o Core não serve mais).
+        Efeitos: grava a leitura da foto na trilha do prontuário; o Core grava o download.
+        """
+        from applications.med_records.service_api import RecordsService
+
+        from . import trail
+        from .models import EvolutionPhoto
+
+        row = policies.clinical_row(EvolutionPhoto, actor=actor, row_id=photo_id, field="photo_id")
+        trail.record(
+            actor, chart_id=row.chart_id, table="evolutionphoto", target_id=row.pk, via="page_med_nutrition_photos"
+        )
+        return RecordsService().attachment_url(actor=actor, attachment_id=row.attachment_id, chart_id=row.chart_id)
+
+    @service_method(read_only=False, since="0.2.0")
+    def withdraw_photo(self, *, actor: Any, photo_id: UUID, expected_revision: int) -> PhotoInfo:
+        """Take the photograph out of the comparison, with CAS; the attachment stays in the chart.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; Conflict("stale_revision").
+        Efeitos: marca a linha (``is_active``); nada é apagado.
+        """
+        from .models import EvolutionPhoto
+
+        row = policies.clinical_row(
+            EvolutionPhoto, actor=actor, row_id=photo_id, field="photo_id", write=True, lock=True
+        )
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, {"is_active": False})
+        return _photo_info(row)

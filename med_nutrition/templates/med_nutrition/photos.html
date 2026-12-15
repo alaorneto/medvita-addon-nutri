@@ -1,0 +1,21 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Fotos de evolução" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Nutrição" %}</p><h1>{% translate "Fotos de evolução" %}</h1><p class="page-description">{% translate "Frente, perfil e costas em cada data, comparadas lado a lado por pose. As fotos são anexos do prontuário; cada foto aberta fica registrada na trilha." %}</p></div>
+<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-secondary" href="{% url 'med_nutrition:evolution_chart' organization_id chart_id %}">{% translate "Evolução" %}</a></nav></div>
+<div class="mb-4">{% include "skeleton/web/components/link-tabs.html" with tabs=pose_tabs label=_("Pose") %}</div>
+<h2 class="section-heading">{% translate "Comparação" %}</h2>
+{% if of_pose|length > 1 %}<form method="get" class="filter-bar mb-4" aria-label="{% translate "Datas da comparação" %}"><input type="hidden" name="pose" value="{{ pose }}">
+<div class="field"><label for="photo-before">{% translate "Antes" %}</label><select id="photo-before" name="before">{% for photo in of_pose %}<option value="{{ photo.sysid }}"{% if photo.sysid == before.sysid %} selected{% endif %}>{{ photo.taken_on|moment:"date" }}</option>{% endfor %}</select></div>
+<div class="field"><label for="photo-after">{% translate "Depois" %}</label><select id="photo-after" name="after">{% for photo in of_pose %}<option value="{{ photo.sysid }}"{% if photo.sysid == after.sysid %} selected{% endif %}>{{ photo.taken_on|moment:"date" }}</option>{% endfor %}</select></div>
+<div class="filter-actions"><button type="submit" class="btn btn-secondary">{% translate "Comparar" %}</button></div></form>{% endif %}
+{% if shown %}<div class="grid gap-4 sm:grid-cols-2 mb-6">{% for item in shown %}<figure class="card"><figcaption class="mb-2"><strong>{{ item.label }}</strong> · {{ item.photo.taken_on|moment:"date" }}{% if item.photo.note %} · {{ item.photo.note }}{% endif %}</figcaption>{% if item.url %}<img src="{{ item.url }}" alt="{{ pose_label }} · {{ item.photo.taken_on|moment:'date' }}" class="w-full h-auto" loading="lazy">{% else %}<p class="helptext">{% translate "Arquivo indisponível no prontuário." %}</p>{% endif %}</figure>{% endfor %}</div>
+{% else %}<p class="helptext mb-6">{% translate "Nenhuma foto desta pose. Envie a primeira abaixo." %}</p>{% endif %}
+<h2 class="section-heading" id="photos-heading">{% translate "Todas as fotos" %}</h2>
+<div class="table-scroll table-stack mb-6"><table aria-labelledby="photos-heading">
+<thead><tr><th scope="col" class="col-date">{% translate "Data" %}</th><th scope="col">{% translate "Pose" %}</th><th scope="col">{% translate "Observação" %}</th><th scope="col"><span class="sr-only">{% translate "Ações" %}</span></th></tr></thead>
+<tbody>{% for row in rows %}{% with photo=row.photo %}<tr><td class="col-date" data-label="{% translate "Data" %}">{{ photo.taken_on|moment:"date" }}</td><td data-label="{% translate "Pose" %}"><a href="?pose={{ photo.pose }}&amp;after={{ photo.sysid }}">{{ row.pose }}</a></td><td data-label="{% translate "Observação" %}">{{ photo.note|default:"—" }}</td><td data-label="{% translate "Ações" %}"><form method="post" action="{% url 'med_nutrition:photo_withdraw' organization_id chart_id photo.sysid %}">{% csrf_token %}<input type="hidden" name="revision" value="{{ photo.revision }}"><button type="submit" class="btn btn-danger-outline btn-sm">{% translate "Retirar da comparação" %}</button></form></td></tr>{% endwith %}
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=4 message=_("Nenhuma foto de evolução.") hint=_("Envie a foto de frente, perfil ou costas com a data em que foi tirada.") icon="files"|concept_icon %}{% endfor %}</tbody></table></div>
+<form method="post" enctype="multipart/form-data" class="card max-w-3xl">{% csrf_token %}<h2 class="section-heading">{% translate "Enviar foto" %}</h2>
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Enviar a foto" %}</button></div></form>
+{% endblock %}

@@ -749,3 +749,33 @@ def register_prescriptions() -> None:
         )
     )
     register_lab_scope(LAB_SCOPE, lab_scope)
+
+
+def register_photos() -> None:
+    """The photographs of evolution by pose: only the reference of the chart's attachment (#93)."""
+    from skeleton.system.registry import TableSpec, register
+
+    from .models import EvolutionPhoto
+
+    register(
+        TableSpec(
+            model=EvolutionPhoto,
+            description=_("Fotos de evolução por pose: a referência do anexo do prontuário, a pose e a data."),
+            label=_("Fotos de evolução"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "attachment_id",
+                "pose",
+                "taken_on",
+                "assessment",
+                "note",
+                "author",
+                "is_active",
+            ),
+            write_fields=(),
+            sensitive_fields=("attachment_id", "pose", "taken_on", "assessment", "note"),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )

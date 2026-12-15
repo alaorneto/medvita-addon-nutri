@@ -2,7 +2,7 @@
 
 from django.urls import path
 
-from . import assessment_views, energy_views, plan_views, prescription_views, survey_views, views
+from . import assessment_views, energy_views, photo_views, plan_views, prescription_views, survey_views, views
 
 app_name = "med_nutrition"
 urlpatterns = [
@@ -24,6 +24,8 @@ urlpatterns = [
     path("charts/<uuid:chart_id>/assessments/new/", assessment_views.assessment_new, name="assessment_new"),
     path("charts/<uuid:chart_id>/evolution/", assessment_views.evolution_chart, name="evolution_chart"),
     path("charts/<uuid:chart_id>/pregnancy/", energy_views.pregnancy, name="pregnancy"),
+    path("charts/<uuid:chart_id>/photos/", photo_views.photos, name="photos"),
+    path("charts/<uuid:chart_id>/photos/<uuid:photo_id>/withdraw/", photo_views.photo_withdraw, name="photo_withdraw"),
     path("charts/<uuid:chart_id>/surveys/new/", survey_views.survey_new, name="survey_new"),
     path("surveys/<uuid:survey_id>/", survey_views.survey_view, name="survey"),
     path("charts/<uuid:chart_id>/plans/new/", plan_views.plan_new, name="plan_new"),

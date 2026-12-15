@@ -817,3 +817,29 @@ class PrescriptionItem(OrganizationRecord):
 
     class Meta(OrganizationRecord.Meta):
         ordering = ("position", "sysid")
+
+
+class EvolutionPhoto(ClinicalRecord):
+    """A photograph of the body's evolution by pose (RF-13, #93). The file is an attachment of the chart in the
+    Core (``RecordsService.attach_to_chart``): only its reference, the pose and the date are kept here. Removing
+    from the comparison marks the row (``is_active``); the attachment stays in the chart."""
+
+    class Pose(models.TextChoices):
+        FRONT = "front", gettext_lazy("Frente")
+        SIDE = "side", gettext_lazy("Perfil")
+        BACK = "back", gettext_lazy("Costas")
+
+    attachment_id = models.UUIDField()
+    pose = models.CharField(max_length=5, choices=Pose.choices)
+    taken_on = models.DateField()
+    assessment = models.ForeignKey("Assessment", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    note = models.CharField(max_length=200, blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    is_active = models.BooleanField(default=True)
+    immutable_fields = (*ClinicalRecord.immutable_fields, "attachment_id", "author_id")
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(fields=("attachment_id",), name="med_nutrition_photo_attachment"),
+        ]
+        ordering = ("-taken_on", "pose", "sysid")

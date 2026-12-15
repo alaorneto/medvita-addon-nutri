@@ -20,6 +20,7 @@ def _records(clinic, side, user, chart):
     from applications.med_nutrition.service_api import (
         AssessmentService,
         NutritionService,
+        PhotoService,
         PlanService,
         PregnancyInput,
         PregnancyService,
@@ -46,6 +47,18 @@ def _records(clinic, side, user, chart):
             data=PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=timezone.localdate() - timedelta(weeks=8)),
             idempotency_key=uuid4().hex,
         )
+        import io
+
+        from applications.med_nutrition.tests.helpers import png_bytes
+
+        photo = PhotoService().add_photo(
+            actor=actor,
+            chart_id=chart.sysid,
+            pose="front",
+            taken_on=timezone.localdate(),
+            stream=io.BytesIO(png_bytes()),
+            idempotency_key=uuid4().hex,
+        )
     del food, pregnancy
     return {
         "profile": ("NutritionService", "profile", {"chart_id": chart.sysid}),
@@ -53,6 +66,7 @@ def _records(clinic, side, user, chart):
         "survey": ("SurveyService", "survey", {"survey_id": survey.header.sysid}),
         "plan": ("PlanService", "plan", {"plan_id": plan.header.sysid}),
         "pregnancy": ("PregnancyService", "active", {"chart_id": chart.sysid}),
+        "photo": ("PhotoService", "photo_url", {"photo_id": photo.sysid}),
     }
 
 

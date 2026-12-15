@@ -12,6 +12,7 @@
 | `NutritionProfile` | derivada (`workspace`), clínica | `workspace`, `chart`, `archive`, `patient` (imutáveis, `PROTECT`), `dietary_pattern`, `restrictions` (códigos), `intolerances`, `preferences`, `goal`, `last_entry_at` | Um vivo por prontuário. Alergias ficam na lista do prontuário (Core). Conteúdo em `sensitive_fields` |
 | `ScopeCatalogItem` | global | `kind`, `code`, `label`, `group`, `reference`, `catalog_version`, `is_current` | A lista do pacote (`refdata/scope_catalog_v1.csv`), escrita só por `load_scope_catalog`. Não libera nada |
 | `NutritionistScopeSelection` | derivada (`workspace`) | `kind`, `item_code`, `enabled`, `decided_by`, `decided_by_council_label`, `decided_at`, `note` | O que a organização liberou ao nutricionista; um vivo por item |
+| `ReferenceValidation` | derivada (`workspace`) | `kind`, `code`, `version`, `fingerprint`, `validated_by`, `validated_by_name`, `validated_by_council_label`, `validated_at`, `note`, `revoked_at`, `revoked_by` | Quem da organização validou cada versão de fórmula, arquivo de referência e tabela; uma viva por versão e impressão digital; revogar marca, nunca apaga |
 
 As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Archive`) e `patient` (`med_patients.Patient`) são integridade: o dado dessas apps é lido só pelos serviços delas.
 
@@ -122,6 +123,15 @@ A recepção não recebe concessão no espaço; num consultório com arquivo por
 - A seleção (`set_scope`) exige `apps.manage` **e** ficha ativa com CRN **e** alteração no espaço, conferidos no serviço e na página; troca a seleção inteira com CAS por um `token` do estado e registra quem decidiu, com o conselho, e quando. `scope_version` expõe esse estado para ser fotografado na prescrição e no pedido de exame. Desmarcar não altera documento já emitido.
 - A tela é declarada em `administration.screens` (Configurações → Apps). O núcleo guarda a rota com `apps.manage` (403 para quem não tem); um administrador sem CRN vê a lista só para leitura, com o motivo. Sem seleção, a tela inicial avisa quem pode configurar.
 
+### Validação pela organização (#88)
+
+Decisão de 2026-12-15 (gate G1): as fórmulas e os dados de referência são confirmados por um profissional cadastrado na organização; até lá, telas e documentos mostram **"Não validado pela organização"**.
+
+- O catálogo do que se valida sai do código (`validation.py`): cada versão registrada de fórmula, com a impressão digital de `registry.fingerprint`; os arquivos de `refdata/` (DRI, METs, UL dos ingredientes, sinônimos de alérgenos e curvas da OMS, pelo SHA-256 do arquivo); as tabelas de alimentos correntes e os grupos de substituição, pelo `FoodService`. A lista do pacote do que o nutricionista pode prescrever não entra: a seleção da organização já é a decisão sobre ela.
+- Valida quem tem `apps.manage` **e** ficha ativa na agenda com CRN ou CRM **e** alteração no espaço, conferidos no serviço e na página (`settings_validation`, declarada em `administration.screens`). A linha guarda nome e conselho da ficha, data e observação.
+- A chave é a versão **e** a impressão digital: versão nova de fórmula ou arquivo com outro SHA-256 chega sem validação. Revogar marca `revoked_at`; validar de novo cria outra linha.
+- O selo vem de `{% validation_badge kind code version %}` (`templatetags/nutrition_validation.py`), com o vocabulário `med_nutrition.validation` (sucesso e atenção), lido uma vez por requisição: nos protocolos e no gasto energético da avaliação (também na impressão), nas curvas da OMS, nos METs, na comparação com a DRI, no alerta de UL da prescrição e na tabela do plano. `FormulaSpec.checked` continua sendo o selo do publicador, separado deste.
+
 ### Seções do prontuário
 
 Registradas no Core por `register_section_type` (validadas, gravadas e seladas por ele):
@@ -158,6 +168,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `home` | Conselho do ator e o que ele prescreve; aviso da lista pendente; criação dos modelos de atendimento |
 | `setup`, `screen_setup` | Configuração do espaço |
 | `settings_scope` | O que o nutricionista pode prescrever |
+| `settings_validation` | Validação das fórmulas e dos dados de referência pela organização |
 | `patient_section` | Aba Nutrição do paciente: perfil nutricional por arquivo clínico, com edição (CAS); `no-store`, sem o nome do paciente no título |
 | `appointment_assess`, `draft_assess` | Entradas pela consulta e pelo rascunho do atendimento |
 | `assessment_new`, `assessment_edit`, `assessment_finalize`, `assessment`, `assessment_supersede`, `assessment_energy`, `evolution_chart`, `growth_chart` | Avaliação, gasto energético e gráficos (epics #19 e #25) |
@@ -166,7 +177,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `products`, `product_toggle`, `prescription_new`, `prescription_edit`, `prescription`, `prescription_command` | Catálogo de suplementos e prescrição (epic #39) |
 | `plan_new`, `plan_edit`, `plan_substitutes`, `plan_source`, `plan_finalize`, `plan`, `plan_command`, `templates`, `template_edit` | Plano alimentar, modelos e emissão (epic #32) |
 
-As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg`. A situação de avaliação, plano, prescrição, inquérito e adequação à DRI sai de `status_badge` sobre os domínios de `vocabulary.py` (`med_nutrition.assessment`, `.plan`, `.prescription`, `.survey`, `.dri`), e os alertas de item e o "fora do que você pode prescrever", de `marker` (`med_nutrition.alert`, `.scope`); rascunho é neutro e finalizado é sucesso. Cada tela tem um botão principal, que diz o resultado ("Editar o plano", "Finalizar o inquérito"); nos formulários ele fica na barra de ações, e os de item ficam secundários. A lista vazia diz o próximo passo a quem pode dá-lo. No gráfico de crescimento, a série do paciente é da cor de ação e as curvas de referência são ardósia, diferentes só pelo traço. `tests/test_ui_conventions.py` confere essas regras.
+As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg`. A situação de avaliação, plano, prescrição, inquérito e adequação à DRI sai de `status_badge` sobre os domínios de `vocabulary.py` (`med_nutrition.assessment`, `.plan`, `.prescription`, `.survey`, `.dri`, `.validation`), e os alertas de item e o "fora do que você pode prescrever", de `marker` (`med_nutrition.alert`, `.scope`); rascunho é neutro e finalizado é sucesso. Cada tela tem um botão principal, que diz o resultado ("Editar o plano", "Finalizar o inquérito"); nos formulários ele fica na barra de ações, e os de item ficam secundários. A lista vazia diz o próximo passo a quem pode dá-lo. No gráfico de crescimento, a série do paciente é da cor de ação e as curvas de referência são ardósia, diferentes só pelo traço. `tests/test_ui_conventions.py` confere essas regras.
 
 ## Acceptance
 

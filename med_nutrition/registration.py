@@ -20,7 +20,13 @@ def register_tables() -> None:
     from skeleton.system.record_operations import RecordOperations, register_record_operations
     from skeleton.system.registry import TableSpec, register
 
-    from .models import NutritionistScopeSelection, NutritionProfile, NutritionWorkspace, ScopeCatalogItem
+    from .models import (
+        NutritionistScopeSelection,
+        NutritionProfile,
+        NutritionWorkspace,
+        ReferenceValidation,
+        ScopeCatalogItem,
+    )
 
     register(
         TableSpec(
@@ -89,6 +95,35 @@ def register_tables() -> None:
             write_fields=(),
             sensitive_fields=(),
             personal_fields=("decided_by_council_label",),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+    register(
+        TableSpec(
+            model=ReferenceValidation,
+            description=_(
+                "Quem da organização validou cada versão de fórmula, dado de referência e tabela de alimentos."
+            ),
+            label=_("Validações da organização"),
+            scope="organization",
+            read_fields=(
+                "workspace",
+                "kind",
+                "code",
+                "version",
+                "fingerprint",
+                "validated_by",
+                "validated_by_name",
+                "validated_by_council_label",
+                "validated_at",
+                "note",
+                "revoked_at",
+                "revoked_by",
+            ),
+            write_fields=(),
+            sensitive_fields=(),
+            personal_fields=("validated_by_name", "validated_by_council_label"),
             expose_api=False,
             access_parent="workspace",
         )

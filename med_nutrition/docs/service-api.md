@@ -23,6 +23,11 @@
 | `can_configure_scope(*, actor)` | `apps.manage` **e** CRN ativo **e** espaço alterável |
 | `scope_items(*, actor)`, `scope_version(*, actor)` | A lista corrente com o que está liberado; o estado da seleção (`token`, contagem, quem decidiu e quando) |
 | `set_scope(*, actor, enabled, expected_token, note="")` | Troca a seleção inteira, com CAS pelo `token` |
+| `can_validate(*, actor)` | Desde 0.2.0. `apps.manage` **e** ficha ativa com CRN ou CRM **e** espaço alterável |
+| `validation_items(*, actor)` | Desde 0.2.0. Cada versão de fórmula, arquivo de referência do pacote e tabela de alimentos carregada, com a validação viva da organização ou `None` |
+| `validation_status(*, actor)` | Desde 0.2.0. As validações vivas cuja impressão digital confere com o conteúdo atual, por `(kind, code, version)`; lido uma vez por requisição. Sem espaço legível, vazio |
+| `validate(*, actor, kind, code, version, fingerprint, note="")` | Desde 0.2.0. Registra a validação daquela versão exata, com nome e conselho da ficha; `InvalidInput` se o conteúdo mudou, `Conflict("already_validated")` se já há uma viva |
+| `revoke_validation(*, actor, validation_id, expected_revision)` | Desde 0.2.0. Marca `revoked_at` (nada é apagado); o item volta a "Não validado pela organização" |
 | `create_templates(*, actor, archive_id=None, idempotency_key)` | Modelos de atendimento de nutrologia e nutrição no arquivo clínico, pelo serviço do prontuário |
 
 As docstrings trazem autorização, erros e efeitos de cada método.
@@ -122,6 +127,9 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `CouncilScope` | `council`, `council_label`, `active`, `allowed` (pares tipo, códigos; `None` = todos), `injectables`; `codes(kind)`, `allows(kind, code)`, `empty` |
 | `ScopeItemInfo` | `kind`, `code`, `label`, `group`, `reference`, `enabled` |
 | `ScopeVersion` | `token`, `enabled_count`, `decided_by_council_label`, `decided_at` |
+| `ValidationInfo` | `sysid`, `kind`, `code`, `version`, `validated_by_name`, `validated_by_council_label`, `validated_at`, `note`, `revision` |
+| `ValidationItemInfo` | `kind` (`formula`, `refdata`, `food_source`), `code`, `version`, `fingerprint`, `label`, `group`, `citation`, `validation` (`ValidationInfo` ou `None`) |
+| `ValidationStatus` | `validations`; `get(kind, code, version)` devolve a `ValidationInfo` ou `None` |
 | `PatientNutritionStatus` | `assessments` (`AssessmentHeader`, até cinco), `pregnancy` (`PregnancyInfo` ou `None`), `plan` (`PlanHeader` ou `None`) |
 | `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
@@ -141,4 +149,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 | Versão | Mudança |
 |---|---|
 | 0.1.0 | Primeira versão |
-| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69) |
+| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88) |

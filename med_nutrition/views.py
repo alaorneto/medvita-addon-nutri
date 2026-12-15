@@ -171,6 +171,61 @@ def settings_scope(request: HttpRequest, organization_id: UUID) -> HttpResponse:
     return render(request, "med_nutrition/settings_scope.html", context)
 
 
+VALIDATION_DENIED = "Só um profissional com conselho ativo (CRN ou CRM) e acesso de administração valida."
+
+
+@never_cache
+@tenant_page()
+def settings_validation(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+    """The formulas, reference data and food tables, and which the organization validated (G1, 2026-12-15).
+
+    Everyone who reaches the page sees the list; only a professional with an active CRN or CRM and
+    ``apps.manage`` validates or revokes. The server checks both on the POST (403 otherwise).
+    """
+    _workspace(request)
+    service = _service()
+    configure = service.can_validate(actor=request.user)
+    if request.method == "POST":
+        if not configure:
+            return HttpResponseForbidden(gettext(VALIDATION_DENIED))
+        try:
+            with transaction.atomic():
+                if request.POST.get("action") == "revoke":
+                    service.revoke_validation(
+                        actor=request.user,
+                        validation_id=request.POST.get("validation_id", ""),
+                        expected_revision=request.POST.get("revision", ""),
+                    )
+                    messages.success(request, gettext("Validação revogada."))
+                else:
+                    service.validate(
+                        actor=request.user,
+                        kind=request.POST.get("kind", ""),
+                        code=request.POST.get("code", ""),
+                        version=request.POST.get("version", ""),
+                        fingerprint=request.POST.get("fingerprint", ""),
+                        note=request.POST.get("note", "")[:300],
+                    )
+                    messages.success(request, gettext("Item validado pela organização."))
+        except Forbidden:
+            return HttpResponseForbidden(gettext(VALIDATION_DENIED))
+        except (Conflict, InvalidInput, NotFound):
+            messages.error(request, gettext("O item mudou enquanto você conferia. Confira e tente de novo."))
+        return redirect("med_nutrition:settings_validation", organization_id)
+    items = service.validation_items(actor=request.user)
+    groups: dict[str, list[Any]] = {}
+    for item in items:
+        groups.setdefault(item.group, []).append(item)
+    context = _context(
+        organization_id,
+        groups=[{"label": label, "items": rows} for label, rows in groups.items()],
+        configure=configure,
+        validated=sum(1 for item in items if item.validation),
+        total=len(items),
+    )
+    return render(request, "med_nutrition/settings_validation.html", context)
+
+
 # ------------------------------------------------------------------------------------ patient tab
 
 

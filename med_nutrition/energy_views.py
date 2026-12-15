@@ -22,7 +22,7 @@ from skeleton.web.views import tenant_page
 
 from .calc.energy import ACTIVITY_FACTORS, EER_PA, mets_catalog
 from .calc.pregnancy import expected_gain, gain_target
-from .service_api import AssessmentService, PregnancyInput, PregnancyService
+from .service_api import AssessmentService, NutritionService, PregnancyInput, PregnancyService
 
 ACTIVITY_ROWS = 3
 PA_LEVELS = (
@@ -58,13 +58,18 @@ class EnergyForm(forms.Form):
     carbohydrate_g = forms.IntegerField(label=_("Carboidrato (g/dia)"), required=False, min_value=0, max_value=2000)
     lipid_g = forms.IntegerField(label=_("Lipídio (g/dia)"), required=False, min_value=0, max_value=2000)
 
-    def __init__(self, *args, formulas=(), **kwargs):
+    def __init__(self, *args, formulas=(), validations=None, **kwargs):
+        from .calc import registry
+
         super().__init__(*args, **kwargs)
+
+        def validated(code: str) -> bool:
+            return validations is not None and validations.get("formula", code, registry.get(code).version) is not None
+
         self.fields["bmr_formula"].choices = [
             (
                 item.code,
-                f"{item.label}"
-                + ("" if item.checked else " · " + str(_("não conferida contra a publicação original"))),
+                f"{item.label}" + ("" if validated(item.code) else " · " + str(_("não validada pela organização"))),
             )
             for item in formulas
             if item.available
@@ -111,7 +116,12 @@ def assessment_energy(request: HttpRequest, organization_id: UUID, assessment_id
             target_kcal=info.energy.target_kcal,
             **dict(info.energy.target_macros),
         )
-    form = EnergyForm(request.POST or None, formulas=formulas, initial=initial)
+    form = EnergyForm(
+        request.POST or None,
+        formulas=formulas,
+        initial=initial,
+        validations=NutritionService().validation_status(actor=request.user),
+    )
     status = 200
     if request.method == "POST":
         status = 400

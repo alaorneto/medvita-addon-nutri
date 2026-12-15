@@ -25,6 +25,11 @@ STATES = {
     },
     "med_nutrition.prescription": {"draft": DRAFT, "issued": (_("Emitida"), "success")},
     "med_nutrition.survey": {"draft": DRAFT, "final": (_("Finalizado"), "success")},
+    # A formula or reference data confirmed by a professional of the organization (G1, 2026-12-15).
+    "med_nutrition.validation": {
+        "validated": (_("Validado pela organização"), "success"),
+        "not_validated": (_("Não validado pela organização"), "warning"),
+    },
     # Adequacy of an intake against the DRI: below the EAR or above the UL is out of bounds, between
     # the EAR and the RDA or above the CDRR needs attention, no reference says nothing.
     "med_nutrition.dri": {

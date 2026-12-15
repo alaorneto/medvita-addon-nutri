@@ -34,8 +34,10 @@ from .models import (
     NutritionistScopeSelection,
     NutritionProfile,
     NutritionWorkspace,
+    ReferenceValidation,
     Restriction,
     ScopeCatalogItem,
+    ValidationKind,
 )
 from .registration import WORKSPACE_TABLE
 
@@ -93,6 +95,9 @@ __all__ = [
     "ProfileInput",
     "ScopeItemInfo",
     "ScopeVersion",
+    "ValidationInfo",
+    "ValidationItemInfo",
+    "ValidationStatus",
     "WorkspaceInfo",
 ]
 
@@ -150,6 +155,59 @@ class ScopeVersion:
     enabled_count: int
     decided_by_council_label: str
     decided_at: datetime | None
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationInfo:
+    """Who of the organization validated one version of a formula or reference data, and when."""
+
+    sysid: UUID
+    kind: str
+    code: str
+    version: str
+    validated_by_name: str
+    validated_by_council_label: str
+    validated_at: datetime
+    note: str
+    revision: int
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationItemInfo:
+    """An item that can be validated, with its live validation (``None``: "Não validado pela organização")."""
+
+    kind: str
+    code: str
+    version: str
+    fingerprint: str
+    label: str
+    group: str
+    citation: str
+    validation: ValidationInfo | None
+
+
+@dataclass(frozen=True, slots=True)
+class ValidationStatus:
+    """The live validations of the organization, by ``(kind, code, version)``; a missing key is not validated."""
+
+    validations: tuple[tuple[tuple[str, str, str], ValidationInfo], ...]
+
+    def get(self, kind: str, code: str, version: object) -> ValidationInfo | None:
+        return dict(self.validations).get((kind, code, str(version)))
+
+
+def _validation_info(row: ReferenceValidation) -> ValidationInfo:
+    return ValidationInfo(
+        row.pk,
+        row.kind,
+        row.code,
+        row.version,
+        row.validated_by_name,
+        row.validated_by_council_label,
+        row.validated_at,
+        row.note,
+        row.revision,
+    )
 
 
 def _workspace_info(row: NutritionWorkspace, *, writable: bool) -> WorkspaceInfo:
@@ -485,6 +543,166 @@ class NutritionService(ServiceAPI):
             elif row.enabled != want:
                 common.apply_changes(row, {"enabled": want, **decision})
         return _scope_version(list(rows.values()))
+
+    # ------------------------------------------------------------------ validation by the organization
+
+    @service_method(read_only=True, since="0.2.0")
+    def can_validate(self, *, actor: Any) -> bool:
+        """Whether the actor validates formulas and reference data: ``apps.manage`` **and** an active CRN or CRM
+        record **and** a writable workspace.
+
+        Autorização: qualquer membro com a app ativa.
+        Erros: nenhum além do contrato.
+        Efeitos: nenhum.
+        """
+        from skeleton.service_api.access import AccessService
+
+        if "apps.manage" not in AccessService().capabilities(actor=actor):
+            return False
+        scope = council_scope(actor=actor)
+        if not (scope.active and scope.council in ("crn", "crm")):
+            return False
+        try:
+            policies.workspace(actor, write=True)
+        except (NotFound, Forbidden):
+            return False
+        return True
+
+    @service_method(read_only=True, since="0.2.0")
+    def validation_status(self, *, actor: Any) -> ValidationStatus:
+        """The live validations of the organization whose fingerprint matches the current content.
+
+        A validation of another fingerprint (a file changed under the same version) does not count.
+        Answered once per request (``request_memo``). Without a readable workspace, nothing is validated.
+        Autorização: leitura do espaço (sem ela, o mapa vem vazio).
+        Erros: nenhum além do contrato.
+        Efeitos: nenhum.
+        """
+
+        def load() -> ValidationStatus:
+            from . import validation
+
+            try:
+                policies.require_workspace(actor)
+            except NotFound:
+                return ValidationStatus(())
+            current = {item.key: item.fingerprint for item in validation.formula_items() + validation.refdata_items()}
+            rows = policies.workspace_queryset(ReferenceValidation, actor=actor, action="read").filter(
+                revoked_at__isnull=True
+            )
+            found: dict[tuple[str, str, str], ValidationInfo] = {}
+            for row in rows.order_by("validated_at"):
+                key = (row.kind, row.code, row.version)
+                if row.kind != ValidationKind.FOOD_SOURCE and current.get(key) != row.fingerprint:
+                    continue
+                found[key] = _validation_info(row)
+            return ValidationStatus(tuple(sorted(found.items())))
+
+        return request_memo("med_nutrition.validation_status", getattr(actor, "pk", None), load)
+
+    @service_method(read_only=True, since="0.2.0")
+    def validation_items(self, *, actor: Any) -> tuple[ValidationItemInfo, ...]:
+        """Every formula version, reference file and loaded food table, each with its live validation.
+
+        Autorização: leitura do espaço.
+        Erros: NotFound sem espaço legível.
+        Efeitos: nenhum.
+        """
+        from . import validation
+
+        policies.require_workspace(actor)
+        rows = {
+            (row.kind, row.code, row.version, row.fingerprint): row
+            for row in policies.workspace_queryset(ReferenceValidation, actor=actor, action="read").filter(
+                revoked_at__isnull=True
+            )
+        }
+        return tuple(
+            ValidationItemInfo(
+                item.kind,
+                item.code,
+                item.version,
+                item.fingerprint,
+                item.label,
+                item.group,
+                item.citation,
+                _validation_info(row) if (row := rows.get((*item.key, item.fingerprint))) else None,
+            )
+            for item in validation.catalog(actor=actor)
+        )
+
+    @service_method(read_only=False, since="0.2.0")
+    def validate(
+        self, *, actor: Any, kind: str, code: str, version: str, fingerprint: str, note: str = ""
+    ) -> ValidationInfo:
+        """Record that the actor validated this exact version (by its fingerprint) for the organization.
+
+        Autorização: ``can_validate`` (``apps.manage``, ficha ativa com CRN ou CRM, alteração no espaço).
+        Erros: Forbidden para quem não pode validar; NotFound sem espaço legível; InvalidInput para
+        item fora do catálogo ou com outra impressão digital (o conteúdo mudou) e nota acima de 300
+        caracteres; Conflict("already_validated") quando já há validação viva do item.
+        Efeitos: grava quem (nome e conselho da ficha) e quando; a auditoria do núcleo guarda o registro.
+        """
+        from django.utils import timezone
+
+        from applications.med_scheduling.service_api import SchedulingService
+
+        from . import validation
+
+        if not self.can_validate(actor=actor):
+            raise Forbidden(gettext("Só um profissional com conselho ativo e acesso de administração valida."))
+        if not isinstance(note, str) or len(note) > 300:
+            raise InvalidInput({"note": [gettext("Use até 300 caracteres.")]})
+        items = {(item.kind, item.code, item.version): item for item in validation.catalog(actor=actor)}
+        item = items.get((kind, code, version))
+        if item is None or item.fingerprint != fingerprint:
+            raise InvalidInput({"item": [gettext("O item mudou ou não está mais na lista. Confira e valide de novo.")]})
+        container = policies.require_workspace_create(ReferenceValidation, actor=actor)
+        live = policies.workspace_queryset(ReferenceValidation, actor=actor, action="read").filter(
+            kind=kind, code=code, version=version, fingerprint=fingerprint, revoked_at__isnull=True
+        )
+        if live.exists():
+            raise Conflict("already_validated")
+        professional = SchedulingService().my_professional(actor=actor)
+        row = ReferenceValidation(
+            organization_id=container.organization_id,
+            workspace=container,
+            kind=kind,
+            code=code,
+            version=version,
+            fingerprint=fingerprint,
+            validated_by_id=actor.pk,
+            validated_by_name=(professional.display_name if professional else "")[:160],
+            validated_by_council_label=(professional.council_label if professional else "")[:40],
+            validated_at=timezone.now(),
+            note=note.strip(),
+        )
+        row.save()
+        return _validation_info(row)
+
+    @service_method(read_only=False, since="0.2.0")
+    def revoke_validation(self, *, actor: Any, validation_id: UUID, expected_revision: int) -> None:
+        """Revoke a live validation: the row keeps who validated and gains when and by whom it was revoked.
+
+        Autorização: ``can_validate``.
+        Erros: Forbidden para quem não pode validar; NotFound para validação ilegível ou já revogada;
+        Conflict("stale_revision") quando a linha mudou desde ``expected_revision``.
+        Efeitos: marca ``revoked_at`` (nada é apagado); o item volta a "Não validado pela organização".
+        """
+        from django.utils import timezone
+
+        if not self.can_validate(actor=actor):
+            raise Forbidden(gettext("Só um profissional com conselho ativo e acesso de administração valida."))
+        row = (
+            policies.workspace_queryset(ReferenceValidation, actor=actor, action="update")
+            .filter(pk=as_uuid(validation_id), revoked_at__isnull=True)
+            .select_for_update()
+            .first()
+        )
+        if row is None:
+            raise NotFound()
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, {"revoked_at": timezone.now(), "revoked_by_id": actor.pk})
 
     # ------------------------------------------------------------------ chart templates
 

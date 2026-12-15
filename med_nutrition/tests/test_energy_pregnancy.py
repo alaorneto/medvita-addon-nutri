@@ -176,6 +176,32 @@ def test_pages_of_energy_and_pregnancy(draft):
     assert saved.status_code == 302
     edit = nutritionist.get(reverse("med_nutrition:assessment_edit", args=(clinic.a.pk, info.header.sysid)))
     assert "Gasto energético total".encode() in edit.content
+    # G1 (2026-12-15): until a professional of the organization validates the formula, it says so.
+    assert "não validada pela organização".encode() in page.content
+    assert "Não validado pela organização".encode() in edit.content
+    from applications.med_scheduling.service_api import SchedulingService
+
+    from ..service_api import NutritionService
+
+    with clinic.as_user(clinic.a.admin) as admin:
+        SchedulingService().register_professional(
+            actor=admin,
+            display_name="Dra. Valida",
+            council="crn",
+            council_number="1",
+            council_region=3,
+            membership_user_id=clinic.a.admin.pk,
+            idempotency_key="validator",
+        )
+    with clinic.as_user(clinic.a.admin) as admin:
+        item = next(
+            row for row in NutritionService().validation_items(actor=admin) if row.code == "bmr.mifflin_st_jeor"
+        )
+        NutritionService().validate(
+            actor=admin, kind=item.kind, code=item.code, version=item.version, fingerprint=item.fingerprint
+        )
+    edit = nutritionist.get(reverse("med_nutrition:assessment_edit", args=(clinic.a.pk, info.header.sysid)))
+    assert "Validado pela organização".encode() in edit.content and b"Dra. Valida" in edit.content
     pregnancy = reverse("med_nutrition:pregnancy", args=(clinic.a.pk, chart.sysid))
     assert nutritionist.get(pregnancy).status_code == 200
     lmp = (timezone.localdate() - timedelta(weeks=12)).isoformat()

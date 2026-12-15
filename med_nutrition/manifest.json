@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0013_record_infrastructure"
+      "0015_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",
@@ -115,6 +115,16 @@
           "scope": "organization",
           "section_id": "settings",
           "url_name": "med_nutrition:settings_scope"
+        },
+        {
+          "id": "validation",
+          "kind": "custom",
+          "label": "Validação das fórmulas e dos dados de referência",
+          "order": 30,
+          "organization_admin_only": true,
+          "scope": "organization",
+          "section_id": "settings",
+          "url_name": "med_nutrition:settings_validation"
         }
       ],
       "sections": [

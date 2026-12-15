@@ -148,6 +148,60 @@ class NutritionistScopeSelection(OrganizationRecord):
         ordering = ("kind", "item_code")
 
 
+class ValidationKind(models.TextChoices):
+    """What the organization validates: a formula version, a reference file of the package, a loaded table."""
+
+    FORMULA = "formula", gettext_lazy("Fórmula")
+    REFDATA = "refdata", gettext_lazy("Dado de referência")
+    FOOD_SOURCE = "food_source", gettext_lazy("Tabela de alimentos")
+
+
+class ReferenceValidation(OrganizationRecord):
+    """A professional of the organization confirmed one version of a formula or of a reference data (G1, 2026-12-15).
+
+    The key is the version **and** its fingerprint: a new version, or a file with another SHA-256, is not
+    validated. Revoking marks ``revoked_at``; validating again creates another row (nothing is deleted).
+    """
+
+    workspace = models.ForeignKey(NutritionWorkspace, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=12, choices=ValidationKind.choices)
+    code = models.CharField(max_length=60)
+    version = models.CharField(max_length=40)
+    fingerprint = models.CharField(max_length=64)
+    validated_by = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    validated_by_name = models.CharField(max_length=160)
+    validated_by_council_label = models.CharField(max_length=40)
+    validated_at = models.DateTimeField()
+    note = models.CharField(max_length=300, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_by = models.ForeignKey(
+        "sk_accounts.User", on_delete=models.PROTECT, related_name="+", null=True, blank=True
+    )
+    immutable_fields = (
+        "workspace_id",
+        "kind",
+        "code",
+        "version",
+        "fingerprint",
+        "validated_by_id",
+        "validated_by_name",
+        "validated_by_council_label",
+        "validated_at",
+        "note",
+    )
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.UniqueConstraint(
+                fields=("workspace", "kind", "code", "version", "fingerprint"),
+                condition=Q(deleted_at__isnull=True, revoked_at__isnull=True),
+                name="med_nutrition_one_live_validation",
+                violation_error_code="unique",
+            ),
+        ]
+        ordering = ("kind", "code", "version", "-validated_at")
+
+
 class Assessment(SealableMixin, ClinicalRecord):
     """A nutrition assessment of a consultation: measures, BMI, body composition and growth. Finalizing seals it
     (RN-12); a correction is a new assessment that ``supersedes`` it."""

@@ -6,7 +6,7 @@
 
 ## Dependência
 
-`app_id`: `io.medvita.nutrition`. Declare em `dependencies` a faixa da linha minor instalada (`">=0.1.0,<0.2.0"` a partir da primeira release) e importe só `applications.med_nutrition.service_api`. O contrato geral é o do núcleo: <https://github.com/alaorneto/skeleton/blob/v0.27.0/docs/service-api.md>.
+`app_id`: `io.medvita.nutrition`. Declare em `dependencies` a faixa da linha minor instalada (`">=0.1.0,<0.2.0"` a partir da primeira release) e importe só `applications.med_nutrition.service_api`. O contrato geral é o do núcleo: <https://github.com/alaorneto/skeleton/blob/v0.29.0/docs/service-api.md>.
 
 ## Serviços
 

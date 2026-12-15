@@ -161,3 +161,22 @@ Elas ficam em issues do Medvita Core e do núcleo, e as três abas seguem em `KN
 - `python -m pytest med_nutrition med_foods tests -q -n 6` — 284 passaram, 1 pulado, 181 subtestes (antes do teste novo da trilha)
 - `python -m pytest med_nutrition/tests/test_trail.py` — 2 passaram
 - `python -m pytest tests/test_page_budget.py -m performance` — passou, com as três abas em `KNOWN_OVER`
+
+## Núcleo v0.29.0 e Medvita Core v0.15.0, abas do paciente de volta ao orçamento (#86 e #81, 2026-12-15)
+
+Ambiente: Windows 11, Python 3.14, núcleo `v0.29.0` (wheels da release, `tools/install_core.py`), Medvita Core `v0.15.0`, PostgreSQL descartável de `var/pgroot/tools/dev_postgres.py`, asserções na role runtime.
+
+- `python -m django check --fail-level WARNING` e `python -m django makemigrations --check --dry-run` → limpos, sem migration nova.
+- `ruff check .` e `ruff format --check .` → limpos.
+- `python -m pytest -q -n 4` → 289 passaram, 1 pulado, 186 subtestes, em 16 min 4 s.
+- `python -m pytest tests/test_page_budget.py -q -s -m performance`, com `KNOWN_OVER` vazio → 1 passou em 5 min 22 s, com 306 páginas (rota × pessoa). Nenhuma passou de 80 % do orçamento (240 ms). Rotas alcançadas: `med_patients` 17, `med_scheduling` 18, `med_records` 28, `med_finance` 1, `med_nutrition` 18, `med_foods` 6.
+
+As três abas que estavam em `KNOWN_OVER` (mediana de 3 e instruções SQL da segunda abertura, médico e nutricionista, nos dois pacientes do cenário):
+
+| Aba | Ligado | Desligado | Antes, ligado (núcleo v0.27.0, Core v0.12.0) |
+|---|---|---|---|
+| Prontuário (`med_records:patient_section`) | 98 a 127 ms, 63 a 64 | 79 a 91 ms, 55 | 321 a 413 ms, 83 a 85 |
+| Exames (`med_records:patient_labs`) | 88 a 117 ms, 56 a 57 | 68 a 94 ms, 48 | 243 a 310 ms, 66 a 71 |
+| Nutrição (`med_nutrition:patient_section`) | 93 a 125 ms, 60 a 61 | — | 250 a 337 ms, 76 a 78 |
+
+O tempo caiu mais que as instruções. Antes, na aba Nutrição, só cerca de 80 ms eram banco; o resto era montar os querysets de autorização do núcleo, 41 vezes por requisição. Na v0.29.0 eles são montados uma vez por requisição (alaorneto/skeleton#1343). A aba Prontuário do Core também ficou mais barata (alaorneto/medvita-core#364 e #372). `KNOWN_OVER` fica vazio.

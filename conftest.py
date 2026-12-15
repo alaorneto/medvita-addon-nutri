@@ -231,7 +231,7 @@ def clinic(skeleton_db: None) -> Any:
 def _set_enabled_in_dependency_order(app_label: str, admin: Any, *, enabled: bool) -> None:
     """The core kit's ``_set_enabled`` with the other apps switched in dependency order.
 
-    Two gaps of the kit in the core v0.27.0, both about the apps it switches along with ``app_label``:
+    Two gaps of the kit, still in the core v0.29.0, both about the apps it switches along with ``app_label``:
 
     - Off: it disables the dependents in alphabetical order, so ``med_foods`` comes before
       ``med_nutrition``, which depends on it, and the activation service refuses; and a required

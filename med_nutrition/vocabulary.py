@@ -25,6 +25,13 @@ STATES = {
     },
     "med_nutrition.prescription": {"draft": DRAFT, "issued": (_("Emitida"), "success")},
     "med_nutrition.survey": {"draft": DRAFT, "final": (_("Finalizado"), "success")},
+    # A formula or reference data confirmed by a professional of the organization (G1, 2026-12-15).
+    # An item the organization added to the list (#89).
+    "med_nutrition.custom_item": {"active": (_("Ativo"), "success"), "inactive": (_("Desativado"), "neutral")},
+    "med_nutrition.validation": {
+        "validated": (_("Validado pela organização"), "success"),
+        "not_validated": (_("Não validado pela organização"), "warning"),
+    },
     # Adequacy of an intake against the DRI: below the EAR or above the UL is out of bounds, between
     # the EAR and the RDA or above the CDRR needs attention, no reference says nothing.
     "med_nutrition.dri": {
@@ -47,7 +54,10 @@ MARKERS = {
         "alert": (_("Alerta"), "warning"),
     },
     # An item of a prescription that the organization's selection does not allow this professional.
-    "med_nutrition.scope": {"outside": (_("Fora do que você pode prescrever"), "danger")},
+    "med_nutrition.scope": {
+        "outside": (_("Fora do que você pode prescrever"), "danger"),
+        "custom": (_("Próprio da organização"), "neutral"),
+    },
 }
 
 

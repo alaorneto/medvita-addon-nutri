@@ -22,10 +22,15 @@ def formula(item: PrescriptionItem) -> tuple[tuple[str, Decimal, str], ...]:
     return tuple((entry["code"], Decimal(entry["amount"]), entry["unit"]) for entry in item.formula)
 
 
-def alerts(row: SupplementPrescription, items: list[PrescriptionItem] | None = None) -> tuple[Any, ...]:
+def alerts(
+    row: SupplementPrescription, items: list[PrescriptionItem] | None = None, *, catalog: Any = None
+) -> tuple[Any, ...]:
+    """The dose alerts of the prescription, against ``catalog`` (the package's ingredients and the organization's)."""
     items = items if items is not None else items_of(row)
     return dose_alerts(
-        ((str(item.pk), formula(item), item.quantity, item.times_per_day) for item in items), age_months=row.age_months
+        ((str(item.pk), formula(item), item.quantity, item.times_per_day) for item in items),
+        age_months=row.age_months,
+        catalog=catalog,
     )
 
 
@@ -58,12 +63,12 @@ def _number(value: Decimal) -> str:
     return format(Decimal(value).normalize(), "f").replace(".", ",")
 
 
-def prescription_text(row: SupplementPrescription, *, author_name: str, council_label: str) -> str:
+def prescription_text(row: SupplementPrescription, *, author_name: str, council_label: str, catalog: Any = None) -> str:
     """The canonical text of the prescription for the chart's document: the same items, the same text.
 
     It names the author's council and state (RN-09); never a date of the moment (the document has its own).
     """
-    catalog = ingredients()
+    catalog = ingredients() if catalog is None else catalog
     lines = [f"Prescrição de suplementos {row.code}", ""]
     for number, item in enumerate(items_of(row), start=1):
         lines.append(f"{number}. {item.display_name}")

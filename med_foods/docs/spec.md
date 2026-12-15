@@ -32,11 +32,11 @@ Só por comando, em `management/commands/`, com `command_context`. O arquivo int
 
 | Comando | Arquivo |
 |---|---|
-| `load_food_table <taco\|pof> <csv> --version <v>` | `source_code;name;group_code;edible_fraction;<nutriente>...` (formato em `catalog.py`) |
-| `load_household_measures <taco\|pof> <csv> --version <v>` | `source_code;label;grams`, para uma versão já carregada |
+| `load_food_table <taco\|pof> (<csv> --version <v> \| --packaged)` | `source_code;name;group_code;edible_fraction;<nutriente>...` (formato em `catalog.py`) |
+| `load_household_measures <taco\|pof> (<csv> --version <v> \| --packaged)` | `source_code;label;grams`, para uma versão já carregada |
 | `load_food_groups [csv] --version <v>` | `code;name;exchange_basis_kcal`; sem arquivo, o do pacote |
 
-As planilhas oficiais viram o CSV canônico por `tools/convert_taco.py` e `tools/convert_pof.py` (fora do pacote; origem e citação em `tools/README.md`). A TBCA fica fora desta versão (licença CC BY-NC-ND, decisão D-04 do plano).
+A TACO 4ª edição e a POF 2008–2009 (composição e medidas caseiras) vão convertidas no pacote, em `refdata/` (#90). `--packaged` as carrega com a versão delas (`taco-4ed`, `pof-2008-2009`), depois de conferir o SHA-256 contra `refdata/SHA256SUMS`. Origem, conversão e pendências estão em `refdata/README.md`. Uma edição nova vira o CSV canônico por `tools/convert_taco.py`, `tools/convert_pof.py` e `tools/convert_pof_measures.py` (fora do pacote; `tools/README.md`). A TBCA fica fora desta versão (licença CC BY-NC-ND, decisão D-04 do plano).
 
 ### Acesso
 

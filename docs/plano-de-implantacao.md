@@ -397,9 +397,9 @@ Os valores numéricos de cada fórmula (coeficientes, faixas) entram como consta
 
 | Dado | Onde fica | Como chega | Licença e pendência |
 |---|---|---|---|
-| TACO (4ª ed., NEPA/Unicamp) | `med_foods` (G) | O operador baixa a planilha oficial, converte com `tools/convert_taco.py` para o CSV canônico e roda `python -m django load_food_table taco <arquivo.csv> --version taco-4ed --confirm` | Uso livre com citação; confirmar se pode ir junto do pacote (D-04) |
+| TACO (4ª ed., NEPA/Unicamp) | `med_foods` (G) | O operador baixa a planilha oficial, converte com `tools/convert_taco.py` para o CSV canônico e roda `python -m django load_food_table taco <arquivo.csv> --version taco-4ed --confirm`; a 4ª edição vai convertida no pacote (`load_food_table taco --packaged --confirm`, #90) | Uso livre com citação; vai no pacote (D-04, 2026-12-15) |
 | TBCA (USP/FoRC) | — | Não carregada nesta versão | Licença CC BY-NC-ND 4.0; decidido em 2026-11-30 não usar agora (D-04) |
-| POF 2017–2018 (IBGE), composição e medidas caseiras | `med_foods` (G) | Mesmo comando, fonte `pof`; medidas por `load_household_measures` | Dado público do IBGE |
+| POF 2008–2009 (IBGE), composição e medidas caseiras | `med_foods` (G) | Mesmo comando, fonte `pof`, e medidas por `load_household_measures`. Vai convertida no pacote (`--packaged`, #90). A POF 2017–2018 não tem tabela própria: a composição dela vem da TBCA (D-04) | Dado público do IBGE, com citação |
 | Grupos de substituição | `med_foods/refdata/food_groups_v1.csv` | Comando `load_food_groups` (migration não carrega catálogo) | Classificação própria, revisada por nutricionista |
 | Curvas da OMS (2006 e 2007, LMS) | `med_nutrition/refdata/who_growth/` | Arquivos do pacote, lidos em memória e conferidos pelo SHA-256 no teste | Uso livre com citação |
 | DRI (IOM/NASEM) | `med_nutrition/refdata/dri_v1.csv` | Arquivo do pacote | Dado público |
@@ -533,7 +533,7 @@ As fases não têm data: dependem do tamanho da equipe (questão em aberto do do
 | Fase | Entrega | Gate de saída |
 |---|---|---|
 | 0. Fundação | Repositório, dev-workflow, harness de testes com Skeleton `v0.12.0` e Core `v0.3.0`, CI, documentação base (epic E0) | **G0:** CI verde com app de referência; `doctor` limpo; `package build` das apps vazias passa |
-| 1. MVP | `med_foods` (bases, busca, alimentos próprios), exames no Medvita Core (L-11: catálogo, pedido, resultados, gráfico), `med_nutrition` (avaliação, composição, gasto energético, curvas OMS, inquérito com DRI, plano calculado e livre, substituições, alertas, modelos, prescrição de suplementos, regras por conselho, gestante, documentos, integração com o prontuário) — epics E1 a E9 | **G1:** todos os casos de referência das fórmulas passam e foram conferidos por um nutricionista e um nutrólogo; matriz de isolamento verde; L-01 entregue no Core e usado; teste de usabilidade do plano de 6 refeições registrado (RNF-15); orçamento de 300 ms verde; pacotes `.skapp` assinados e instalados numa instância de homologação com o Core |
+| 1. MVP | `med_foods` (bases, busca, alimentos próprios), exames no Medvita Core (L-11: catálogo, pedido, resultados, gráfico), `med_nutrition` (avaliação, composição, gasto energético, curvas OMS, inquérito com DRI, plano calculado e livre, substituições, alertas, modelos, prescrição de suplementos, regras por conselho, gestante, documentos, integração com o prontuário) — epics E1 a E9 | **G1** (redefinido em 2026-12-15, D-13):<br>• todos os casos de referência das fórmulas passam;<br>• a conferência por profissional é feita no produto, por organização, e o que não foi validado aparece "Não validado pela organização" (#88);<br>• matriz de isolamento verde;<br>• L-01 entregue no Core e usado;<br>• orçamento de 300 ms verde;<br>• pacotes `.skapp` assinados;<br>• o teste de usabilidade do plano de 6 refeições (RNF-15) e a homologação ficam com o dono e são registrados em `docs/testing-evidence.md` |
 | 2. Engajamento e escala | Contribuições nos encaixes do portal (plano publicado, pendente até o Business), `med_nutrition_import` (Nutro 3.0, Dietbox), bioimpedância por arquivo, receitas, lista de compras, fotos, esportivo, injetáveis, faixas de dose e interações, assinatura ICP (do Pro) nos documentos do Nutri — epics E10 a E13 | **G2:** L-05 e L-08 entregues; importação de um export real de cada sistema conferida linha a linha; certificação SBIS iniciada |
 | 3. Inteligência | Sugestão de plano por IA (rascunho), OCR de laudo, bariátrico e doenças crônicas, FHIR — epic E14 | **G3:** decisão de LGPD do assistente do Business; avaliação de qualidade das sugestões com profissionais |
 
@@ -584,15 +584,16 @@ As do documento de requisitos continuam abertas (assinatura ou licença perpétu
 | D-01 | Haverá app móvel (profissional e paciente)? Em que repositório e tecnologia? | Fora deste repositório. Fase 2 usa o portal web do Business; app móvel é projeto próprio que consome a API REST das apps (escopos `nutrition:read`, `labs:read`) |
 | D-02 | Regra de acesso em conjunção (seção 7) ou pedir derivação entre apps ao Skeleton? | Conjunção agora; L-09 como evolução |
 | D-03 | Onde ficam os exames laboratoriais? | **Decidido em 2026-11-30: no Medvita Core** (L-11). Falta o Core decidir entre `med_records` (recomendado) e app nova |
-| D-04 | Licença da TBCA e se as tabelas podem ir dentro do pacote | **Decidido em 2026-11-30: sem TBCA nesta versão; TACO e POF.** Contexto: o site da TBCA (USP/FoRC) indica licença CC BY-NC-ND 4.0 (sem uso comercial, sem alteração) e manda contatar os coordenadores para fins comerciais: pedir autorização por escrito já. Até lá, só TACO e POF |
+| D-04 | Licença da TBCA e se as tabelas podem ir dentro do pacote | **Decidido em 2026-11-30: sem TBCA nesta versão; TACO e POF.** Contexto: o site da TBCA (USP/FoRC) indica licença CC BY-NC-ND 4.0 (sem uso comercial, sem alteração) e manda contatar os coordenadores para fins comerciais: pedir autorização por escrito já. Até lá, só TACO e POF. **Decidido em 2026-12-15: TACO e POF vão convertidas dentro do pacote** (#90), com a citação e o SHA-256 em `med_foods/refdata/README.md`. A POF é a de 2008–2009, a última com tabela de composição do próprio IBGE |
 | D-05 | Edição do Compêndio de Atividades Físicas | A mais recente com termos de uso claros |
 | D-06 | Base de interações e de faixas de dose (RF-27) | Só UL das DRI na fase 2; interação depende de base licenciada |
-| D-07 | Lista de suplementos, fitoterápicos e exames permitidos ao nutricionista | **Decidido em 2026-11-30:** o Nutri traz a lista pré-preenchida e um nutricionista com conselho ativo e acesso de administração seleciona o que vale na organização (seção 22.5). Base informativa: Lei 8.234/1991, Resoluções CFN 656/2020 e 306/2003 |
+| D-07 | Lista de suplementos, fitoterápicos e exames permitidos ao nutricionista | **Decidido em 2026-11-30:** o Nutri traz a lista pré-preenchida e um nutricionista com conselho ativo e acesso de administração seleciona o que vale na organização (seção 22.5). Base informativa: Lei 8.234/1991, Resoluções CFN 656/2020 e 306/2003. **Em 2026-12-15:** a organização também cadastra itens próprios, com faixa de dose diária (#89, seção 22.5) |
 | D-08 | Fonte das faixas de referência laboratorial | Faixas de sociedades brasileiras citadas por linha, revisadas por médico; faixa do laboratório como `CustomRange` |
 | D-09 | Formato de exportação do Nutro 3.0 e do Dietbox | Pedir arquivos de exemplo reais (anonimizados) antes do E11 |
 | D-10 | Gráficos: SVG próprio no servidor ou pedir componente de gráfico ao núcleo | SVG próprio, trocável |
 | D-11 | Nome comercial e `app_id` (`io.medvita.nutrition` etc.) | Os da seção 6.1 |
 | D-12 | Fase 1 atende nutrólogos e nutricionistas juntos? | Sim: a diferença está só em `council_scope`, então os dois públicos saem juntos sem custo extra |
+| D-13 | Quem confere as fórmulas e os dados de referência, e quando? | **Decidido em 2026-12-15:** um profissional cadastrado na organização (CRN ou CRM com ficha ativa na agenda e acesso de administração) valida cada versão no produto. Até lá, ela aparece como "Não validado pela organização" (#88). O teste de usabilidade e a homologação ficam com o dono, e a assinatura dos pacotes está autorizada. A fase 2 começa pela #50 e pela parte da #51 sem dependência externa |
 
 ## 20. Itens do GitHub
 
@@ -1188,6 +1189,11 @@ Substitui o desenho anterior de RN-08 (regra global carregada por comando com re
 - **Efeito no uso:** `council_scope(actor)` (seção 13) passa a ler a seleção da organização em vez da regra global. CRM ativo continua com tudo (o ato médico não depende dessa lista). A prescrição e o pedido fotografam a versão da seleção vigente (a revisão mais recente da tabela, com `decided_by_council_label`), para que a auditoria saiba quem liberou o quê.
 - **Mudanças depois:** desmarcar um item não altera documento já emitido. Nos rascunhos, o item fica marcado "não permitido" e a emissão é recusada até ele sair.
 - **Exames:** a mesma seleção alimenta o `register_lab_scope` dos exames do Core (L-11).
+- **Itens próprios (decisão de 2026-12-15, #89):** um profissional da organização escolhe da lista do pacote **e** cadastra o que ela não traz:
+  - categoria de suplemento, ingrediente ou fitoterápico (`ScopeCustomItem`), com código `org.<nome>`;
+  - no ingrediente e no fitoterápico, a categoria, a unidade e uma faixa de dose **diária** opcional. Dose fora da faixa é alerta que pede ciência na emissão, como o UL (RF-27).
+
+  Quem cadastra é quem decide a seleção. O item chega desmarcado, e desativá-lo o tira da seleção. Os exames não entram: a lista do pacote já traz o catálogo inteiro do Core. A conferência jurídica da lista do pacote deixa de bloquear o G1.
 
 ### 22.6 Itens do GitHub (acréscimos)
 

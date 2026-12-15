@@ -2,6 +2,10 @@
 
     python -m django load_food_table taco taco.csv --version taco-4ed            # validates
     python -m django load_food_table taco taco.csv --version taco-4ed --confirm  # writes
+    python -m django load_food_table taco --packaged --confirm                     # the packaged table
+
+``--packaged`` reads the official table shipped in ``refdata/`` (TACO 4th edition, POF 2008-2009),
+with its version, after its SHA-256 matches ``refdata/SHA256SUMS``.
 
 The whole file is validated before anything is written, in one transaction, and an error names
 the line. Without ``--confirm`` it only validates. A version already loaded changes nothing (with
@@ -30,9 +34,9 @@ SOURCES = {
         "Uso livre com citação da fonte.",
     ),
     "pof": (
-        "POF 2017–2018 — Tabela de Composição Nutricional dos Alimentos Consumidos no Brasil",
-        "Instituto Brasileiro de Geografia e Estatística (IBGE). Pesquisa de Orçamentos Familiares 2017-2018:"
-        " tabela de composição nutricional dos alimentos consumidos no Brasil. Rio de Janeiro: IBGE, 2020.",
+        "POF 2008–2009 — Tabelas de Composição Nutricional dos Alimentos Consumidos no Brasil",
+        "Instituto Brasileiro de Geografia e Estatística (IBGE). Pesquisa de Orçamentos Familiares 2008-2009:"
+        " tabelas de composição nutricional dos alimentos consumidos no Brasil. Rio de Janeiro: IBGE, 2011.",
         "Dado público do IBGE; citar a fonte.",
     ),
 }
@@ -53,15 +57,27 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("source", choices=sorted(SOURCES))
-        parser.add_argument("path", type=Path)
-        parser.add_argument("--version", dest="table_version", required=True, help="The table version (taco-4ed).")
+        parser.add_argument("path", type=Path, nargs="?")
+        parser.add_argument("--version", dest="table_version", help="The table version (taco-4ed).")
+        parser.add_argument("--packaged", action="store_true", help="Load the official table shipped in refdata/.")
         parser.add_argument("--confirm", action="store_true", help="Write the table (without it, only validate).")
 
-    def handle(self, *args, source: str, path: Path, table_version: str, confirm: bool, **options):
+    def handle(self, *args, source: str, path, table_version, confirm: bool, packaged: bool = False, **options):
         from ...catalog import CatalogError, check_version, read_file, read_food_table
         from ...compute import fold
         from ...models import Food, FoodSource
+        from ...packaged import TABLES, PackagedFileError, checked
 
+        if packaged:
+            if path is not None or table_version:
+                raise CommandError("--packaged takes neither a file nor --version.")
+            try:
+                path = checked(TABLES[source][0])
+            except PackagedFileError as error:
+                raise CommandError(str(error)) from None
+            table_version = TABLES[source][1]
+        elif path is None or not table_version:
+            raise CommandError("Give the file and --version, or --packaged.")
         if not path.is_file():
             raise CommandError("File not found.")
         try:

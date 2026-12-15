@@ -123,7 +123,11 @@ jobs:
         image: postgres:16.15
         env:
           POSTGRES_PASSWORD: ci-superuser-only
-          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          # Recriar o schema numa transação trava todas as tabelas dele de uma vez; com o Core v0.15
+          # elas não cabem mais na tabela de travas padrão (max_locks_per_transaction=64).
+          POSTGRES_INITDB_ARGS: >-
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+            -c max_locks_per_transaction=2048
         ports: ["5432:5432"]
         # O modelo do schema (pg_dump) traz as tabelas de referência do Core (CID-10, TUSS, LOINC):
         # recriá-lo pede mais memória compartilhada que os 64 MB de /dev/shm do Docker.

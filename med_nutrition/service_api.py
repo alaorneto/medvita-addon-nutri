@@ -89,6 +89,8 @@ __all__ = [
     "AssessmentHeader",
     "AssessmentInfo",
     "AssessmentService",
+    "BioimpedanceImport",
+    "BioimpedanceRefusal",
     "CompositionInfo",
     "CouncilScope",
     "FinalizeResult",
@@ -985,6 +987,29 @@ class CompositionInfo:
     fat_mass_kg: Decimal | None
     lean_mass_kg: Decimal | None
     checked: bool
+    source: str = "calculated"
+    device: str = ""
+    measured_on: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BioimpedanceRefusal:
+    """A refused line of the file: its number, the column and the reason code; never a value."""
+
+    line: int
+    column: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class BioimpedanceImport:
+    """``AssessmentService.import_bioimpedance``: the assessment, the line used (``None`` when no line is dated
+    in the 7 days up to the assessment: nothing was written), the valid lines and the refused ones."""
+
+    info: AssessmentInfo
+    used_line: int | None
+    valid_lines: int
+    refused: tuple[BioimpedanceRefusal, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1089,6 +1114,9 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
             item.fat_mass_kg,
             item.lean_mass_kg,
             item.checked,
+            item.source,
+            str(item.inputs.get("aparelho", "")) if item.source == "bioimpedance" else "",
+            _iso_date(item.inputs.get("data")) if item.source == "bioimpedance" else None,
         )
         for item in _children(BodyCompositionResult, actor, row).order_by("protocol_code")
     )
@@ -1149,6 +1177,13 @@ def _record_assessment_read(actor: Any, row: Any, via: str) -> None:
     )
 
 
+def _iso_date(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
 def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> Any:
     """The actor's own draft, locked, with CAS: ``Conflict("final")`` once finalized, ``Forbidden`` for another author."""
     from .models import Assessment
@@ -1169,6 +1204,21 @@ def _touch_profile(actor: Any, chart_id: UUID, when: Any) -> None:
     profile = policies.clinical_queryset(NutritionProfile, actor=actor, action="update", chart_id=chart_id).first()
     if profile is not None and profile.last_entry_at < when:
         common.apply_changes(profile, {"last_entry_at": when})
+
+
+def _bioimpedance_file_message(error: Any) -> str:
+    messages = {
+        "empty": gettext("O arquivo está vazio."),
+        "too_large": gettext("O arquivo passa de 256 KB."),
+        "encoding": gettext("Salve o arquivo em UTF-8."),
+        "header": gettext("A primeira linha deve ter os nomes das colunas, sem repetição."),
+        "too_many_lines": gettext("O arquivo passa de 500 medições."),
+    }
+    if error.code == "missing_column":
+        return gettext("Falta a coluna %(column)s.") % {"column": error.column}
+    if error.code == "unknown_column":
+        return gettext("Coluna desconhecida: %(column)s.") % {"column": error.column}
+    return messages.get(error.code, gettext("Arquivo inválido."))
 
 
 def _measure_message(reason: str) -> str:
@@ -1367,6 +1417,70 @@ class AssessmentService(ServiceAPI):
         recompute(row, ())
         row.save(update_fields={"bmi", "bmi_class", "bmi_zscore", "bmi_formula_version"})
         return _assessment_info(actor, row)
+
+    @service_method(read_only=False, since="0.2.0")
+    def import_bioimpedance(
+        self, *, actor: Any, assessment_id: UUID, content: bytes, expected_revision: int
+    ) -> BioimpedanceImport:
+        """Import the canonical CSV of bioimpedance into the actor's draft (RF-12, ADR-006).
+
+        The latest line dated from 7 days before the assessment to its date becomes the composition result
+        of source ``bioimpedance`` (protocol ``bia``), replacing an earlier import; the measures of the
+        assessment are not changed. The file is read in memory and never kept.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``file`` para o arquivo recusado inteiro (vazio, grande
+        demais, sem cabeçalho, coluna obrigatória ausente ou desconhecida); Conflict("final") ou
+        Conflict("stale_revision").
+        Efeitos: grava o resultado (exclusão lógica do anterior); devolve as linhas recusadas, por número e
+        coluna, sem valor.
+        """
+        from django.utils import timezone
+
+        from .calc.bioimpedance import BioimpedanceFileError, pick, read
+        from .models import BodyCompositionResult
+
+        row = _own_draft(actor, assessment_id, expected_revision)
+        if not isinstance(content, bytes):
+            raise InvalidInput({"file": [gettext("Envie o arquivo CSV.")]})
+        try:
+            parsed = read(content, today=timezone.localdate())
+        except BioimpedanceFileError as error:
+            raise InvalidInput({"file": [_bioimpedance_file_message(error)]}) from None
+        refused = tuple(BioimpedanceRefusal(item.line, item.column, item.reason) for item in parsed.refused)
+        chosen = pick(parsed.measurements, assessed_on=timezone.localdate(row.assessed_at))
+        if chosen is None:
+            return BioimpedanceImport(_assessment_info(actor, row), None, len(parsed.measurements), refused)
+        for item in BodyCompositionResult.objects.filter(
+            assessment=row, source=BodyCompositionResult.Source.BIOIMPEDANCE
+        ):
+            item.delete()
+        inputs = {
+            "data": chosen.measured_on.isoformat(),
+            "linha": chosen.line,
+            "aparelho": chosen.device,
+            "derivados": list(chosen.derived),
+        }
+        for name, value in (
+            ("peso_kg", chosen.weight_kg),
+            ("agua_pct", chosen.water_percent),
+            ("gordura_visceral", chosen.visceral_fat),
+        ):
+            if value is not None:
+                inputs[name] = str(value)
+        BodyCompositionResult(
+            organization_id=row.organization_id,
+            assessment=row,
+            protocol_code="bia",
+            protocol_version=1,
+            inputs=inputs,
+            fat_percent=chosen.fat_percent,
+            fat_mass_kg=chosen.fat_mass_kg,
+            lean_mass_kg=chosen.lean_mass_kg,
+            checked=False,
+            source=BodyCompositionResult.Source.BIOIMPEDANCE,
+        ).save()
+        row.save(update_fields={"bmi", "bmi_class", "bmi_zscore", "bmi_formula_version"})
+        return BioimpedanceImport(_assessment_info(actor, row), chosen.line, len(parsed.measurements), refused)
 
     @service_method(read_only=False, since="0.1.0")
     def compute(

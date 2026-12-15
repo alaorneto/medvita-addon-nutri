@@ -38,6 +38,7 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 
 | Método | O que faz |
 |---|---|
+| `import_bioimpedance(*, actor, assessment_id, content, expected_revision)` | Desde 0.2.0. Importa o CSV canônico de bioimpedância no rascunho do autor (ADR-006); devolve `BioimpedanceImport` com a linha usada e as recusadas (#94) |
 | `start(*, actor, chart_id, encounter_id=None, idempotency_key)` | Rascunho de avaliação, com sexo e idade fotografados |
 | `assessment(*, actor, assessment_id)`, `assessments(*, actor, chart_id)` | Uma avaliação (leitura na trilha) e a lista do prontuário |
 | `protocols(*, actor, assessment_id)` | Protocolos de composição, aplicáveis ou com o motivo |
@@ -152,6 +153,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
 | `ShoppingListInfo` | `header` (`PlanHeader`), `days`, `groups` (`ShoppingGroupInfo`: `code`, `name`, `lines`), `missing_recipes`, `changed_recipes`; `ShoppingLineInfo`: `ref`, `name`, `grams` (arredondado para cima), `measure_label`, `measure_count` (meias medidas, ou `None`), `from_recipe` |
 | `PhotoInfo` | `sysid`, `chart_id`, `attachment_id`, `pose`, `taken_on`, `assessment_id`, `note`, `author_id`, `is_active`, `revision` |
+| `BioimpedanceImport` | `info` (`AssessmentInfo`), `used_line` (`None` quando nada foi gravado), `valid_lines`, `refused` (`BioimpedanceRefusal`: `line`, `column`, `reason`) |
 | `SurveyItemInput`, `SurveyItemInfo`, `SurveyHeader`, `SurveyInfo`, `DriComparisonInfo` | O item a incluir (`food_ref`, `quantity`, `measure` `""`/`"serving"`/sysid, `meal`, `times`, `period`), o item fotografado com as gramas por dia, o inquérito com os totais sem arredondar e `incomplete`, e cada nutriente contra a DRI (`status`, `percent`, `checked`) |
 | `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
 | `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
@@ -166,4 +168,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 | Versão | Mudança |
 |---|---|
 | 0.1.0 | Primeira versão |
-| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92). Fotos de evolução: `PhotoService` e o DTO `PhotoInfo` (#93) |
+| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92). Fotos de evolução: `PhotoService` e o DTO `PhotoInfo` (#93). Bioimpedância: `AssessmentService.import_bioimpedance`, os DTOs `BioimpedanceImport` e `BioimpedanceRefusal` e os campos novos `source`, `device` e `measured_on` de `CompositionInfo` (#94) |

@@ -225,6 +225,84 @@ def assessment_edit(request: HttpRequest, organization_id: UUID, assessment_id: 
     )
 
 
+REFUSAL_REASONS = {
+    "required": _("vazio"),
+    "not_a_number": _("não é número"),
+    "out_of_range": _("fora da faixa"),
+    "not_a_date": _("data inválida (use AAAA-MM-DD)"),
+    "future": _("data futura"),
+    "too_long": _("texto longo demais"),
+    "columns": _("número de colunas diferente do cabeçalho"),
+    "inconsistent": _("maior que o peso"),
+}
+
+
+class BioimpedanceForm(forms.Form):
+    file = forms.FileField(label=_("Arquivo CSV"), help_text=_("Até 256 KB. O arquivo é lido e descartado."))
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.fields["file"].widget.attrs["accept"] = ".csv,text/csv"
+
+
+@never_cache
+@tenant_page()
+def assessment_bioimpedance(request: HttpRequest, organization_id: UUID, assessment_id: UUID) -> HttpResponse:
+    """Import the canonical CSV of bioimpedance into the draft (RF-12): the report says which line was used
+    and which lines were refused, by number and column only."""
+    from .calc.bioimpedance import COLUMNS, MAX_BYTES
+
+    info = _assessment(request, assessment_id)
+    if not info.writable:
+        return redirect("med_nutrition:assessment", organization_id, assessment_id)
+    form = BioimpedanceForm(request.POST or None, request.FILES or None)
+    report = None
+    status = 200
+    if request.method == "POST" and form.is_valid():
+        upload = form.cleaned_data["file"]
+        content = upload.read(MAX_BYTES + 1)
+        try:
+            with transaction.atomic():
+                report = _service().import_bioimpedance(
+                    actor=request.user,
+                    assessment_id=assessment_id,
+                    content=content,
+                    expected_revision=int(request.POST.get("revision", "0") or 0),
+                )
+        except InvalidInput as error:
+            status = 400
+            for problems in error.errors.values():
+                for problem in problems:
+                    form.add_error("file", problem)
+        except Conflict:
+            messages.error(request, gettext("A avaliação mudou enquanto você importava. Confira e envie de novo."))
+            return redirect("med_nutrition:assessment_bioimpedance", organization_id, assessment_id)
+        except (NotFound, Forbidden):
+            raise Http404 from None
+        else:
+            info = report.info
+            if report.used_line is not None:
+                messages.success(
+                    request, gettext("Bioimpedância importada da linha %(line)s.") % {"line": report.used_line}
+                )
+    elif request.method == "POST":
+        status = 400
+    refusals = (
+        [
+            {"line": item.line, "column": item.column or "—", "reason": REFUSAL_REASONS.get(item.reason, item.reason)}
+            for item in report.refused
+        ]
+        if report is not None
+        else []
+    )
+    return render(
+        request,
+        "med_nutrition/assessment_bioimpedance.html",
+        _context(organization_id, info, form=form, report=report, refusals=refusals, columns=COLUMNS),
+        status=status,
+    )
+
+
 @never_cache
 @tenant_page()
 def assessment_finalize(request: HttpRequest, organization_id: UUID, assessment_id: UUID) -> HttpResponse:

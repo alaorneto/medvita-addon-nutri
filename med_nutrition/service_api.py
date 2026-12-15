@@ -28,6 +28,7 @@ from skeleton.service_api import (
 )
 
 from . import common, policies
+from .calc.periodization import PhaseTargets
 from .council import CouncilScope, council_scope, ingredient_catalog
 from .models import (
     DietaryPattern,
@@ -89,6 +90,8 @@ __all__ = [
     "AssessmentHeader",
     "AssessmentInfo",
     "AssessmentService",
+    "BioimpedanceImport",
+    "BioimpedanceRefusal",
     "CompositionInfo",
     "CouncilScope",
     "FinalizeResult",
@@ -106,6 +109,11 @@ __all__ = [
     "WorkspaceInfo",
     "PhotoInfo",
     "PhotoService",
+    "PeriodizationInfo",
+    "PeriodizationService",
+    "PhaseInfo",
+    "PhaseInput",
+    "PhaseTargets",
 ]
 
 
@@ -985,6 +993,29 @@ class CompositionInfo:
     fat_mass_kg: Decimal | None
     lean_mass_kg: Decimal | None
     checked: bool
+    source: str = "calculated"
+    device: str = ""
+    measured_on: date | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class BioimpedanceRefusal:
+    """A refused line of the file: its number, the column and the reason code; never a value."""
+
+    line: int
+    column: str
+    reason: str
+
+
+@dataclass(frozen=True, slots=True)
+class BioimpedanceImport:
+    """``AssessmentService.import_bioimpedance``: the assessment, the line used (``None`` when no line is dated
+    in the 7 days up to the assessment: nothing was written), the valid lines and the refused ones."""
+
+    info: AssessmentInfo
+    used_line: int | None
+    valid_lines: int
+    refused: tuple[BioimpedanceRefusal, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1089,6 +1120,9 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
             item.fat_mass_kg,
             item.lean_mass_kg,
             item.checked,
+            item.source,
+            str(item.inputs.get("aparelho", "")) if item.source == "bioimpedance" else "",
+            _iso_date(item.inputs.get("data")) if item.source == "bioimpedance" else None,
         )
         for item in _children(BodyCompositionResult, actor, row).order_by("protocol_code")
     )
@@ -1149,6 +1183,13 @@ def _record_assessment_read(actor: Any, row: Any, via: str) -> None:
     )
 
 
+def _iso_date(value: object) -> date | None:
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError:
+        return None
+
+
 def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> Any:
     """The actor's own draft, locked, with CAS: ``Conflict("final")`` once finalized, ``Forbidden`` for another author."""
     from .models import Assessment
@@ -1169,6 +1210,21 @@ def _touch_profile(actor: Any, chart_id: UUID, when: Any) -> None:
     profile = policies.clinical_queryset(NutritionProfile, actor=actor, action="update", chart_id=chart_id).first()
     if profile is not None and profile.last_entry_at < when:
         common.apply_changes(profile, {"last_entry_at": when})
+
+
+def _bioimpedance_file_message(error: Any) -> str:
+    messages = {
+        "empty": gettext("O arquivo está vazio."),
+        "too_large": gettext("O arquivo passa de 256 KB."),
+        "encoding": gettext("Salve o arquivo em UTF-8."),
+        "header": gettext("A primeira linha deve ter os nomes das colunas, sem repetição."),
+        "too_many_lines": gettext("O arquivo passa de 500 medições."),
+    }
+    if error.code == "missing_column":
+        return gettext("Falta a coluna %(column)s.") % {"column": error.column}
+    if error.code == "unknown_column":
+        return gettext("Coluna desconhecida: %(column)s.") % {"column": error.column}
+    return messages.get(error.code, gettext("Arquivo inválido."))
 
 
 def _measure_message(reason: str) -> str:
@@ -1367,6 +1423,70 @@ class AssessmentService(ServiceAPI):
         recompute(row, ())
         row.save(update_fields={"bmi", "bmi_class", "bmi_zscore", "bmi_formula_version"})
         return _assessment_info(actor, row)
+
+    @service_method(read_only=False, since="0.2.0")
+    def import_bioimpedance(
+        self, *, actor: Any, assessment_id: UUID, content: bytes, expected_revision: int
+    ) -> BioimpedanceImport:
+        """Import the canonical CSV of bioimpedance into the actor's draft (RF-12, ADR-006).
+
+        The latest line dated from 7 days before the assessment to its date becomes the composition result
+        of source ``bioimpedance`` (protocol ``bia``), replacing an earlier import; the measures of the
+        assessment are not changed. The file is read in memory and never kept.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``file`` para o arquivo recusado inteiro (vazio, grande
+        demais, sem cabeçalho, coluna obrigatória ausente ou desconhecida); Conflict("final") ou
+        Conflict("stale_revision").
+        Efeitos: grava o resultado (exclusão lógica do anterior); devolve as linhas recusadas, por número e
+        coluna, sem valor.
+        """
+        from django.utils import timezone
+
+        from .calc.bioimpedance import BioimpedanceFileError, pick, read
+        from .models import BodyCompositionResult
+
+        row = _own_draft(actor, assessment_id, expected_revision)
+        if not isinstance(content, bytes):
+            raise InvalidInput({"file": [gettext("Envie o arquivo CSV.")]})
+        try:
+            parsed = read(content, today=timezone.localdate())
+        except BioimpedanceFileError as error:
+            raise InvalidInput({"file": [_bioimpedance_file_message(error)]}) from None
+        refused = tuple(BioimpedanceRefusal(item.line, item.column, item.reason) for item in parsed.refused)
+        chosen = pick(parsed.measurements, assessed_on=timezone.localdate(row.assessed_at))
+        if chosen is None:
+            return BioimpedanceImport(_assessment_info(actor, row), None, len(parsed.measurements), refused)
+        for item in BodyCompositionResult.objects.filter(
+            assessment=row, source=BodyCompositionResult.Source.BIOIMPEDANCE
+        ):
+            item.delete()
+        inputs = {
+            "data": chosen.measured_on.isoformat(),
+            "linha": chosen.line,
+            "aparelho": chosen.device,
+            "derivados": list(chosen.derived),
+        }
+        for name, value in (
+            ("peso_kg", chosen.weight_kg),
+            ("agua_pct", chosen.water_percent),
+            ("gordura_visceral", chosen.visceral_fat),
+        ):
+            if value is not None:
+                inputs[name] = str(value)
+        BodyCompositionResult(
+            organization_id=row.organization_id,
+            assessment=row,
+            protocol_code="bia",
+            protocol_version=1,
+            inputs=inputs,
+            fat_percent=chosen.fat_percent,
+            fat_mass_kg=chosen.fat_mass_kg,
+            lean_mass_kg=chosen.lean_mass_kg,
+            checked=False,
+            source=BodyCompositionResult.Source.BIOIMPEDANCE,
+        ).save()
+        row.save(update_fields={"bmi", "bmi_class", "bmi_zscore", "bmi_formula_version"})
+        return BioimpedanceImport(_assessment_info(actor, row), chosen.line, len(parsed.measurements), refused)
 
     @service_method(read_only=False, since="0.1.0")
     def compute(
@@ -2625,6 +2745,7 @@ class PlanInfo:
     seal_digest: str
     writable: bool
     document_id: UUID | None
+    training_phase_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2796,6 +2917,7 @@ def _plan_info(actor: Any, row: Any) -> PlanInfo:
         row.seal_digest,
         row.sealed_at is None and row.author_id == actor.pk,
         row.document_id,
+        row.training_phase_id,
     )
 
 
@@ -2960,13 +3082,16 @@ class PlanService(ServiceAPI):
         ends_on: date | None = None,
         template_id: UUID | None = None,
         idempotency_key: str,
+        training_phase_id: UUID | None = None,
     ) -> PlanInfo:
         """Start a draft plan of the chart's patient: calculated or free, on a food table (``taco``, ``pof`` or ``""``
         for any), with targets copied from an energy assessment of the chart or typed, optionally from a template.
 
         Autorização: alteração no espaço **e** no prontuário; leitura da biblioteca de alimentos para a tabela e o
         modelo.
-        Erros: NotFound (prontuário, gasto energético de outro prontuário, modelo ilegível); Forbidden;
+        With ``training_phase_id`` (#95) the plan is linked to a phase of a periodization of the same chart.
+        Erros: NotFound (prontuário, gasto energético de outro prontuário, modelo ilegível, fase de outro
+        prontuário); Forbidden;
         InvalidInput em ``kind``, ``title``, ``food_source``, ``target_kcal``, ``target_macros`` ou ``ends_on``.
         Efeitos: grava o rascunho com o código da sequência; de um modelo, as refeições e os itens fotografados
         de novo (os alimentos que não existem mais ficam de fora). A mesma chave devolve o já criado.
@@ -3017,6 +3142,7 @@ class PlanService(ServiceAPI):
             template = _readable_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
             if template is None:
                 raise NotFound()
+        phase = _phase_of_chart(actor, training_phase_id, chart.sysid)
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
         _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
         row = MealPlan(
@@ -3034,6 +3160,7 @@ class PlanService(ServiceAPI):
             target_kcal=target_kcal,
             target_macros=macros,
             energy_assessment=energy,
+            training_phase=phase,
             starts_on=starts_on,
             ends_on=ends_on,
             author_id=actor.pk,
@@ -4551,6 +4678,7 @@ class PrescriptionInfo:
     writable: bool
     document_id: UUID | None
     skipped: int = 0
+    training_phase_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -4627,6 +4755,7 @@ def _rx_info(actor: Any, row: Any, *, skipped: int = 0) -> PrescriptionInfo:
         row.sealed_at is None and row.author_id == actor.pk,
         row.document_id,
         skipped,
+        row.training_phase_id,
     )
 
 
@@ -4748,12 +4877,15 @@ class PrescriptionService(ServiceAPI):
         encounter_id: UUID | None = None,
         template_id: UUID | None = None,
         idempotency_key: str,
+        training_phase_id: UUID | None = None,
     ) -> PrescriptionInfo:
         """Start a draft prescription of the chart's patient, optionally from a protocol template; the template's items
         out of the actor's scope are left out (``skipped`` counts them).
 
         Autorização: alteração no espaço **e** no prontuário; com ``encounter_id``, leitura do atendimento.
-        Erros: NotFound (prontuário, atendimento de outro prontuário, modelo ilegível); Forbidden.
+        With ``training_phase_id`` (#95) the prescription is linked to a phase of a periodization of the chart.
+        Erros: NotFound (prontuário, atendimento de outro prontuário, modelo ilegível, fase de outro
+        prontuário); Forbidden.
         Efeitos: grava o rascunho com o código da sequência; a mesma chave devolve o já criado.
         """
         from django.utils import timezone
@@ -4782,6 +4914,7 @@ class PrescriptionService(ServiceAPI):
             template = _readable_rx_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
             if template is None:
                 raise NotFound()
+        phase = _phase_of_chart(actor, training_phase_id, chart.sysid)
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
         _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
         row = SupplementPrescription(
@@ -4796,6 +4929,7 @@ class PrescriptionService(ServiceAPI):
             encounter_id=encounter.sysid if encounter else None,
             protocol=template,
             age_months=months,
+            training_phase=phase,
         )
         row.save()
         skipped = 0
@@ -5392,3 +5526,413 @@ class PhotoService(ServiceAPI):
         common.check_revision(row, expected_revision)
         common.apply_changes(row, {"is_active": False})
         return _photo_info(row)
+
+
+# ============================================================================ training periodization (#95)
+
+PHASE_LIMIT = 24
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseInput:
+    """A phase typed by the professional: the targets per kilogram and the energy are all optional."""
+
+    label: str
+    kind: str
+    starts_on: date
+    ends_on: date
+    target_kcal: int | None = None
+    protein_g_per_kg: Decimal | None = None
+    carbohydrate_g_per_kg: Decimal | None = None
+    lipid_g_per_kg: Decimal | None = None
+    notes: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class PhaseInfo:
+    sysid: UUID
+    label: str
+    kind: str
+    starts_on: date
+    ends_on: date
+    target_kcal: int | None
+    protein_g_per_kg: Decimal | None
+    carbohydrate_g_per_kg: Decimal | None
+    lipid_g_per_kg: Decimal | None
+    notes: str
+    current: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PeriodizationInfo:
+    sysid: UUID
+    chart_id: UUID
+    patient_id: UUID
+    title: str
+    notes: str
+    author_id: UUID
+    is_active: bool
+    revision: int
+    writable: bool
+    phases: tuple[PhaseInfo, ...]
+
+
+def _phase_of_chart(actor: Any, phase_id: object, chart_id: UUID) -> Any:
+    """The phase of a periodization of ``chart_id`` the actor reads, or ``None`` without ``phase_id``."""
+    from .models import TrainingPeriodization, TrainingPhase
+
+    if phase_id is None:
+        return None
+    pk = as_uuid(phase_id, field="training_phase_id")
+    periodizations = policies.clinical_queryset(TrainingPeriodization, actor=actor, action="read", chart_id=chart_id)
+    phase = (
+        policies.child_queryset(
+            TrainingPhase,
+            actor=actor,
+            action="read",
+            field="periodization",
+            parents=periodizations.values_list("pk", flat=True),
+        )
+        .filter(pk=pk)
+        .first()
+    )
+    if phase is None:
+        raise NotFound()
+    return phase
+
+
+def _phases_of(row: Any) -> list[Any]:
+    from .models import TrainingPhase
+
+    return list(TrainingPhase.objects.filter(periodization=row).order_by("starts_on", "sysid"))
+
+
+def _periodization_info(actor: Any, row: Any, writable: bool | None = None) -> PeriodizationInfo:
+    from django.utils import timezone
+
+    today = timezone.localdate()
+    if writable is None:
+        writable = (
+            policies.clinical_queryset(type(row), actor=actor, action="update", chart_id=row.chart_id)
+            .filter(pk=row.pk)
+            .exists()
+        )
+    return PeriodizationInfo(
+        row.sysid,
+        row.chart_id,
+        row.patient_id,
+        row.title,
+        row.notes,
+        row.author_id,
+        row.is_active,
+        row.revision,
+        writable,
+        tuple(
+            PhaseInfo(
+                phase.sysid,
+                phase.label,
+                phase.kind,
+                phase.starts_on,
+                phase.ends_on,
+                phase.target_kcal,
+                phase.protein_g_per_kg,
+                phase.carbohydrate_g_per_kg,
+                phase.lipid_g_per_kg,
+                phase.notes,
+                phase.starts_on <= today <= phase.ends_on,
+            )
+            for phase in _phases_of(row)
+        ),
+    )
+
+
+def _clean_title(title: object, notes: object) -> tuple[str, str]:
+    errors: dict[str, list[str]] = {}
+    if not isinstance(title, str) or not title.strip() or len(title.strip()) > 120:
+        errors["title"] = [gettext("Use de 1 a 120 caracteres.")]
+    if not isinstance(notes, str) or len(notes) > 4000:
+        errors["notes"] = [gettext("Use até 4.000 caracteres.")]
+    if errors:
+        raise InvalidInput(errors)
+    return str(title).strip(), str(notes).strip()
+
+
+def _clean_phase(data: object) -> dict[str, Any]:
+    from .calc.periodization import KCAL_RANGE, PER_KG_MAXIMUM
+    from .models import TrainingPhase
+
+    if not isinstance(data, PhaseInput):
+        raise InvalidInput({"phase": [gettext("Informe a fase.")]})
+    errors: dict[str, list[str]] = {}
+    if not isinstance(data.label, str) or not data.label.strip() or len(data.label.strip()) > 80:
+        errors["label"] = [gettext("Use de 1 a 80 caracteres.")]
+    if data.kind not in TrainingPhase.Kind.values:
+        errors["kind"] = [gettext("Escolha o tipo da fase.")]
+    for name in ("starts_on", "ends_on"):
+        value = getattr(data, name)
+        if not isinstance(value, date) or isinstance(value, datetime):
+            errors[name] = [gettext("Informe a data.")]
+    if "starts_on" not in errors and "ends_on" not in errors and data.ends_on < data.starts_on:
+        errors["ends_on"] = [gettext("O fim vem depois do início.")]
+    low, high = KCAL_RANGE
+    if data.target_kcal is not None and (type(data.target_kcal) is not int or not low <= data.target_kcal <= high):
+        errors["target_kcal"] = [gettext("Use de 300 a 10.000 kcal.")]
+    for name, maximum in PER_KG_MAXIMUM.items():
+        value = getattr(data, name)
+        if value is None:
+            continue
+        if not isinstance(value, Decimal) or not value.is_finite() or not 0 < value <= maximum:
+            errors[name] = [gettext("Use um valor acima de 0 e até %(max)s g/kg.") % {"max": maximum}]
+        elif value != value.quantize(Decimal("0.01")):
+            errors[name] = [gettext("Use até duas casas decimais.")]
+    if not isinstance(data.notes, str) or len(data.notes) > 500:
+        errors["notes"] = [gettext("Use até 500 caracteres.")]
+    if errors:
+        raise InvalidInput(errors)
+    return {
+        "label": data.label.strip(),
+        "kind": data.kind,
+        "starts_on": data.starts_on,
+        "ends_on": data.ends_on,
+        "target_kcal": data.target_kcal,
+        "protein_g_per_kg": data.protein_g_per_kg,
+        "carbohydrate_g_per_kg": data.carbohydrate_g_per_kg,
+        "lipid_g_per_kg": data.lipid_g_per_kg,
+        "notes": data.notes.strip(),
+    }
+
+
+def _check_overlap(row: Any, values: dict[str, Any], skip: Any = None) -> None:
+    for phase in _phases_of(row):
+        if phase.pk == skip:
+            continue
+        if phase.starts_on <= values["ends_on"] and values["starts_on"] <= phase.ends_on:
+            raise InvalidInput(
+                {"starts_on": [gettext("As datas cruzam com a fase %(label)s.") % {"label": phase.label}]}
+            )
+
+
+def _writable_periodization(actor: Any, periodization_id: object, expected_revision: object) -> Any:
+    from .models import TrainingPeriodization
+
+    row = policies.clinical_row(
+        TrainingPeriodization,
+        actor=actor,
+        row_id=periodization_id,
+        field="periodization_id",
+        write=True,
+        lock=True,
+    )
+    common.check_revision(row, expected_revision)
+    return row
+
+
+def _bump(row: Any) -> None:
+    """A change of a phase is a change of the periodization: its revision is the CAS of the whole."""
+    row.save(update_fields={"title"})
+
+
+class PeriodizationService(ServiceAPI):
+    """The training periodization of a patient with phases and the professional's targets (RF-34)."""
+
+    @service_method(read_only=False, since="0.2.0")
+    def create(
+        self, *, actor: Any, chart_id: UUID, title: str, notes: str = "", idempotency_key: str
+    ) -> PeriodizationInfo:
+        """Create a periodization of the chart's patient, without phases.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; InvalidInput em ``title`` ou ``notes``.
+        Efeitos: grava a periodização; a mesma chave do mesmo ator devolve a já criada.
+        """
+        from django.utils import timezone
+
+        from .models import TrainingPeriodization
+
+        clean_title, clean_notes = _clean_title(title, notes)
+        key = common.key(idempotency_key)
+        container, chart = policies.require_clinical_create(TrainingPeriodization, actor=actor, chart_id=chart_id)
+        sysid = common.deterministic_id("periodization", actor, key)
+        existing = TrainingPeriodization.objects.filter(pk=sysid).first()
+        if existing is not None:
+            return _periodization_info(actor, existing, writable=True)
+        row = TrainingPeriodization(
+            sysid=sysid,
+            organization_id=container.organization_id,
+            workspace=container,
+            chart_id=chart.sysid,
+            archive_id=chart.archive_id,
+            patient_id=chart.patient_id,
+            title=clean_title,
+            notes=clean_notes,
+            author_id=actor.pk,
+        )
+        row.save()
+        _touch_profile(actor, chart.sysid, timezone.now())
+        return _periodization_info(actor, row, writable=True)
+
+    @service_method(read_only=True, since="0.2.0")
+    def periodizations(self, *, actor: Any, chart_id: UUID) -> tuple[PeriodizationInfo, ...]:
+        """The periodizations of the chart with their phases, newest first (the last 50).
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import TrainingPeriodization
+
+        policies.require_workspace(actor)
+        rows = policies.clinical_queryset(TrainingPeriodization, actor=actor, action="read", chart_id=chart_id)
+        writable = set(
+            policies.clinical_queryset(
+                TrainingPeriodization, actor=actor, action="update", chart_id=chart_id
+            ).values_list("pk", flat=True)
+        )
+        return tuple(
+            _periodization_info(actor, row, writable=row.pk in writable)
+            for row in rows.order_by("-created_at", "sysid")[:50]
+        )
+
+    @service_method(read_only=True, since="0.2.0")
+    def periodization(self, *, actor: Any, periodization_id: UUID) -> PeriodizationInfo:
+        """One periodization with its phases; the read goes to the chart's trail.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: grava a leitura na trilha do prontuário.
+        """
+        from . import trail
+        from .models import TrainingPeriodization
+
+        row = policies.clinical_row(
+            TrainingPeriodization, actor=actor, row_id=periodization_id, field="periodization_id"
+        )
+        trail.record(
+            actor,
+            chart_id=row.chart_id,
+            table="trainingperiodization",
+            target_id=row.pk,
+            via="page_med_nutrition_periodization",
+        )
+        return _periodization_info(actor, row)
+
+    @service_method(read_only=False, since="0.2.0")
+    def update(
+        self, *, actor: Any, periodization_id: UUID, title: str, notes: str = "", expected_revision: int
+    ) -> PeriodizationInfo:
+        """Change the title and the notes, with CAS.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; InvalidInput; Conflict("stale_revision").
+        Efeitos: grava.
+        """
+        clean_title, clean_notes = _clean_title(title, notes)
+        row = _writable_periodization(actor, periodization_id, expected_revision)
+        common.apply_changes(row, {"title": clean_title, "notes": clean_notes})
+        return _periodization_info(actor, row, writable=True)
+
+    @service_method(read_only=False, since="0.2.0")
+    def set_active(
+        self, *, actor: Any, periodization_id: UUID, active: bool, expected_revision: int
+    ) -> PeriodizationInfo:
+        """End (or reopen) the periodization, with CAS; nothing is deleted.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; Conflict("stale_revision").
+        Efeitos: marca a linha.
+        """
+        row = _writable_periodization(actor, periodization_id, expected_revision)
+        common.apply_changes(row, {"is_active": bool(active)})
+        return _periodization_info(actor, row, writable=True)
+
+    @service_method(read_only=False, since="0.2.0")
+    def add_phase(
+        self, *, actor: Any, periodization_id: UUID, data: PhaseInput, expected_revision: int
+    ) -> PeriodizationInfo:
+        """Add a phase; its dates may not cross another phase's. The periodization's revision is the CAS.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; InvalidInput nos campos da fase (``starts_on`` quando cruza outra);
+        Conflict("stale_revision") ou Conflict("too_many") acima de 24 fases.
+        Efeitos: grava a fase e muda a revisão da periodização.
+        """
+        from .models import TrainingPhase
+
+        values = _clean_phase(data)
+        row = _writable_periodization(actor, periodization_id, expected_revision)
+        if len(_phases_of(row)) >= PHASE_LIMIT:
+            raise Conflict("too_many", gettext("Use até 24 fases."))
+        _check_overlap(row, values)
+        TrainingPhase(organization_id=row.organization_id, periodization=row, **values).save()
+        _bump(row)
+        return _periodization_info(actor, row, writable=True)
+
+    @service_method(read_only=False, since="0.2.0")
+    def update_phase(
+        self, *, actor: Any, periodization_id: UUID, phase_id: UUID, data: PhaseInput, expected_revision: int
+    ) -> PeriodizationInfo:
+        """Change a phase, with the periodization's revision as CAS.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound (fase de outra periodização); Forbidden; InvalidInput; Conflict("stale_revision").
+        Efeitos: grava a fase e muda a revisão da periodização.
+        """
+        from .models import TrainingPhase
+
+        values = _clean_phase(data)
+        row = _writable_periodization(actor, periodization_id, expected_revision)
+        phase = TrainingPhase.objects.filter(periodization=row, pk=as_uuid(phase_id, field="phase_id")).first()
+        if phase is None:
+            raise NotFound()
+        _check_overlap(row, values, skip=phase.pk)
+        common.apply_changes(phase, values)
+        _bump(row)
+        return _periodization_info(actor, row, writable=True)
+
+    @service_method(read_only=False, since="0.2.0")
+    def remove_phase(
+        self, *, actor: Any, periodization_id: UUID, phase_id: UUID, expected_revision: int
+    ) -> PeriodizationInfo:
+        """Remove a phase (logical delete); a plan or prescription linked to it keeps the link.
+
+        Autorização: alteração no espaço **e** no prontuário.
+        Erros: NotFound; Forbidden; Conflict("stale_revision").
+        Efeitos: exclusão lógica da fase; muda a revisão da periodização.
+        """
+        from .models import TrainingPhase
+
+        row = _writable_periodization(actor, periodization_id, expected_revision)
+        phase = TrainingPhase.objects.filter(periodization=row, pk=as_uuid(phase_id, field="phase_id")).first()
+        if phase is None:
+            raise NotFound()
+        phase.delete()
+        _bump(row)
+        return _periodization_info(actor, row, writable=True)
+
+    @service_method(read_only=True, since="0.2.0")
+    def phase_targets(self, *, actor: Any, phase_id: UUID, chart_id: UUID) -> PhaseTargets | None:
+        """The phase's targets in grams and kcal for the weight of the newest finalized assessment of the chart
+        (``None`` without a weighed assessment): what "Novo plano" offers.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound (fase de outro prontuário).
+        Efeitos: nenhum.
+        """
+        from .calc.periodization import phase_targets
+
+        phase = _phase_of_chart(actor, phase_id, chart_id)
+        weights = [
+            item
+            for item in AssessmentService().assessments(actor=actor, chart_id=chart_id)
+            if item.status == "final" and item.weight_kg is not None
+        ]
+        if not weights:
+            return None
+        newest = max(weights, key=lambda item: item.assessed_at)
+        return phase_targets(
+            newest.weight_kg,
+            target_kcal=phase.target_kcal,
+            protein_g_per_kg=phase.protein_g_per_kg,
+            carbohydrate_g_per_kg=phase.carbohydrate_g_per_kg,
+            lipid_g_per_kg=phase.lipid_g_per_kg,
+        )

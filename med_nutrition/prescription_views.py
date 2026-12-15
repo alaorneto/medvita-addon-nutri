@@ -167,6 +167,7 @@ def prescription_new(request: HttpRequest, organization_id: UUID, chart_id: UUID
     service = PrescriptionService()
     if request.method == "POST":
         template = request.POST.get("template_id") or None
+        phase = request.POST.get("training_phase") or None
         try:
             with transaction.atomic():
                 info = service.draft(
@@ -174,6 +175,7 @@ def prescription_new(request: HttpRequest, organization_id: UUID, chart_id: UUID
                     chart_id=chart_id,
                     template_id=UUID(template) if template else None,
                     idempotency_key=uuid4().hex,
+                    training_phase_id=UUID(phase) if phase else None,
                 )
         except (NotFound, Forbidden, ValueError):
             raise Http404 from None
@@ -184,10 +186,19 @@ def prescription_new(request: HttpRequest, organization_id: UUID, chart_id: UUID
                 % {"count": info.skipped},
             )
         return redirect("med_nutrition:prescription_edit", organization_id, info.header.sysid)
+    from .service_api import PeriodizationService
+
     try:
         service.prescriptions(actor=request.user, chart_id=chart_id)
+        periodizations = PeriodizationService().periodizations(actor=request.user, chart_id=chart_id)
     except NotFound:
         raise Http404 from None
+    phases = [
+        {"phase": phase, "periodization": item.title}
+        for item in periodizations
+        if item.is_active
+        for phase in item.phases
+    ]
     return render(
         request,
         "med_nutrition/prescription_new.html",
@@ -196,6 +207,8 @@ def prescription_new(request: HttpRequest, organization_id: UUID, chart_id: UUID
             "chart_id": chart_id,
             "templates": service.templates(actor=request.user),
             "protocols": dict(PrescriptionTemplate.Protocol.choices),
+            "phases": phases,
+            "chosen_phase": request.GET.get("phase", ""),
         },
     )
 

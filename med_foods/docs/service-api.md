@@ -29,6 +29,9 @@ Todo método recebe `actor` e participa da transação do chamador. Toda leitura
 | `update_custom_food(*, actor, food_id, data, expected_revision)` | Altera com CAS (`Conflict("stale_revision")`) |
 | `set_custom_food_active(*, actor, food_id, active, expected_revision)` | Desativa ou reativa; inativo sai da busca, continua em `food_vectors` |
 | `add_custom_measure(*, actor, ref, label, grams, idempotency_key=None)`, `remove_custom_measure(*, actor, measure_id, expected_revision)` | Medidas da clínica; rótulo repetido é `Conflict("integrity_conflict")`; remover é exclusão lógica |
+| `recipes(*, actor, include_inactive=False)`, `recipe(*, actor, recipe_id)` | Desde 0.2.0. Receitas da clínica com ingredientes e totais (#91) |
+| `create_recipe(*, actor, data, idempotency_key=None)`, `update_recipe(*, actor, recipe_id, data, expected_revision)`, `set_recipe_active(*, actor, recipe_id, active, expected_revision)` | Desde 0.2.0. Cadastra, altera com CAS e desativa; o vetor por 100 g é recalculado a cada mudança |
+| `add_recipe_item(*, actor, recipe_id, ref, grams, expected_revision)`, `remove_recipe_item(*, actor, recipe_id, item_id, expected_revision)` | Desde 0.2.0. Ingrediente da tabela ou da clínica (nunca outra receita), com a fotografia do vetor; até 60; remover é exclusão lógica |
 
 As docstrings trazem autorização, erros e efeitos de cada método.
 
@@ -44,8 +47,12 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `MeasureInfo` | `sysid` (`None` para a porção do rótulo), `ref`, `label`, `grams`, `own`, `revision` |
 | `CustomFoodInput` | `name`, `brand`, `group_code`, `serving_grams`, `serving_label`, `nutrients` (pares por 100 g), `label_source` (`label`, `manual`) |
 | `CustomFoodInfo` | `sysid`, `ref`, `library_id`, `name`, `brand`, `group_code`, `serving_grams`, `serving_label`, `nutrients`, `label_source`, `is_active`, `revision` |
+| `RecipeInput` | `name`, `servings` (1 a 200), `yield_grams` (peso pronto; `None` = soma dos ingredientes), `instructions`, `group_code` |
+| `RecipeItemInfo` | `sysid`, `ref`, `name`, `grams`, `position`, `nutrients` (a fotografia por 100 g) |
+| `RecipeTotalsInfo` | `total`, `per_serving`, `per_100g` (pares código, `Decimal`, sem arredondar), `grams`, `yield_grams`, `serving_grams`, `incomplete` |
+| `RecipeInfo` | `sysid`, `ref` (`r:<sysid>`), `library_id`, `name`, `servings`, `yield_grams`, `instructions`, `group_code`, `is_active`, `revision`, `nutrients` (o vetor por 100 g que o plano fotografa: só os nutrientes completos), `serving_grams`, `items`, `totals` (`None` sem ingrediente) |
 
-`sum_items(items) -> NutrientTotals` (`ItemInput(grams, nutrients)`), com `values`, `incomplete`, `get(code)` e `rounded(code)`; `round_output(code, value)` (arredonda nas casas de saída do nutriente); `nutrients()` (o registro: `code`, `unit`, `label`, `decimals`); `per_100g(values, serving_grams)`.
+`sum_items(items) -> NutrientTotals` (`ItemInput(grams, nutrients)`), com `values`, `incomplete`, `get(code)` e `rounded(code)`; `round_output(code, value)` (arredonda nas casas de saída do nutriente); `nutrients()` (o registro: `code`, `unit`, `label`, `decimals`); `per_100g(values, serving_grams)`; `recipe_totals(items, *, servings, yield_grams=None) -> RecipeTotals` (total, por porção e por 100 g, com `incomplete` e `vector`).
 
 ## Eventos publicados
 
@@ -55,3 +62,4 @@ Nenhum.
 | Versão | Mudança |
 |---|---|
 | 0.1.0 | Primeira versão |
+| 0.2.0 | Receitas (#91): `recipes`, `recipe`, `create_recipe`, `update_recipe`, `set_recipe_active`, `add_recipe_item`, `remove_recipe_item`, os DTOs `RecipeInput`, `RecipeItemInfo`, `RecipeTotalsInfo`, `RecipeInfo` e `recipe_totals`; a referência `r:<sysid>` em `search`, `food_vectors` e `measures` |

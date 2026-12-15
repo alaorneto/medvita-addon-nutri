@@ -593,6 +593,10 @@ class MealPlan(SealableMixin, ClinicalRecord):
     document = models.ForeignKey(
         "med_records.ClinicalDocument", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # The phase of the training periodization the plan follows (#95), chosen with the draft; out of the seal.
+    training_phase = models.ForeignKey(
+        "TrainingPhase", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     seal_fields = (
         "code",
         "title",
@@ -618,6 +622,7 @@ class MealPlan(SealableMixin, ClinicalRecord):
         "supersedes_id",
         "template_id",
         "energy_assessment_id",
+        "training_phase_id",
     )
 
     class Meta(ClinicalRecord.Meta):
@@ -768,6 +773,9 @@ class SupplementPrescription(SealableMixin, ClinicalRecord):
     council_label = models.CharField(max_length=80, blank=True)
     scope_token = models.CharField(max_length=64, blank=True)
     acknowledged_alerts = models.JSONField(default=list, blank=True)
+    training_phase = models.ForeignKey(
+        "TrainingPhase", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
+    )
     seal_fields = (
         "code",
         "issued_at",
@@ -787,6 +795,7 @@ class SupplementPrescription(SealableMixin, ClinicalRecord):
         "encounter_id",
         "protocol_id",
         "supersedes_id",
+        "training_phase_id",
     )
 
     class Meta(ClinicalRecord.Meta):
@@ -817,3 +826,74 @@ class PrescriptionItem(OrganizationRecord):
 
     class Meta(OrganizationRecord.Meta):
         ordering = ("position", "sysid")
+
+
+class EvolutionPhoto(ClinicalRecord):
+    """A photograph of the body's evolution by pose (RF-13, #93). The file is an attachment of the chart in the
+    Core (``RecordsService.attach_to_chart``): only its reference, the pose and the date are kept here. Removing
+    from the comparison marks the row (``is_active``); the attachment stays in the chart."""
+
+    class Pose(models.TextChoices):
+        FRONT = "front", gettext_lazy("Frente")
+        SIDE = "side", gettext_lazy("Perfil")
+        BACK = "back", gettext_lazy("Costas")
+
+    attachment_id = models.UUIDField()
+    pose = models.CharField(max_length=5, choices=Pose.choices)
+    taken_on = models.DateField()
+    assessment = models.ForeignKey("Assessment", on_delete=models.PROTECT, null=True, blank=True, related_name="+")
+    note = models.CharField(max_length=200, blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    is_active = models.BooleanField(default=True)
+    immutable_fields = (*ClinicalRecord.immutable_fields, "attachment_id", "author_id")
+
+    class Meta(ClinicalRecord.Meta):
+        constraints = ClinicalRecord.Meta.constraints + [
+            models.UniqueConstraint(fields=("attachment_id",), name="med_nutrition_photo_attachment"),
+        ]
+        ordering = ("-taken_on", "pose", "sysid")
+
+
+class TrainingPeriodization(ClinicalRecord):
+    """The training periodization of a patient (RF-34, #95): phases with the professional's targets. No sport
+    coefficient comes from the package: every target is typed by the professional."""
+
+    title = models.CharField(max_length=120)
+    notes = models.TextField(blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    is_active = models.BooleanField(default=True)
+    immutable_fields = (*ClinicalRecord.immutable_fields, "author_id")
+
+    class Meta(ClinicalRecord.Meta):
+        ordering = ("-created_at", "sysid")
+
+
+class TrainingPhase(OrganizationRecord):
+    """A phase of the periodization: dates and the targets of energy and macronutrients per kilogram."""
+
+    class Kind(models.TextChoices):
+        PREPARATION = "preparation", gettext_lazy("Preparação geral")
+        SPECIFIC = "specific", gettext_lazy("Preparação específica")
+        COMPETITION = "competition", gettext_lazy("Competição")
+        TRANSITION = "transition", gettext_lazy("Transição")
+        OTHER = "other", gettext_lazy("Outra")
+
+    periodization = models.ForeignKey(TrainingPeriodization, on_delete=models.PROTECT, related_name="+")
+    label = models.CharField(max_length=80)
+    kind = models.CharField(max_length=12, choices=Kind.choices)
+    starts_on = models.DateField()
+    ends_on = models.DateField()
+    target_kcal = models.PositiveIntegerField(null=True, blank=True)
+    protein_g_per_kg = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    carbohydrate_g_per_kg = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    lipid_g_per_kg = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    notes = models.CharField(max_length=500, blank=True)
+    immutable_fields = ("periodization_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.CheckConstraint(
+                condition=models.Q(ends_on__gte=models.F("starts_on")), name="med_nutrition_phase_dates"
+            ),
+        ]
+        ordering = ("starts_on", "sysid")

@@ -28,6 +28,12 @@ STATES = {
     # A formula or reference data confirmed by a professional of the organization (G1, 2026-12-15).
     # An item the organization added to the list (#89).
     "med_nutrition.custom_item": {"active": (_("Ativo"), "success"), "inactive": (_("Desativado"), "neutral")},
+    # The training periodization and its current phase (#95).
+    "med_nutrition.periodization": {
+        "active": (_("Em andamento"), "success"),
+        "ended": (_("Encerrada"), "neutral"),
+        "current": (_("Vigente"), "brand"),
+    },
     "med_nutrition.validation": {
         "validated": (_("Validado pela organização"), "success"),
         "not_validated": (_("Não validado pela organização"), "warning"),

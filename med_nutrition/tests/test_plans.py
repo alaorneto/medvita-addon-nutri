@@ -134,6 +134,46 @@ def test_items_totals_and_the_plan_revision_as_cas(plan_setup):
             service().draft(actor=actor, chart_id=chart.sysid, kind="mixed", idempotency_key="bad")
 
 
+def test_rf21_a_recipe_is_an_item_with_its_photograph(plan_setup):
+    from applications.med_foods.service_api import RecipeInput
+
+    clinic, chart, foods = plan_setup
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        recipe = FoodService().create_recipe(actor=actor, data=RecipeInput(name="Arroz com leite", servings=2))
+        recipe = FoodService().add_recipe_item(
+            actor=actor, recipe_id=recipe.sysid, ref=foods["rice"].ref, grams=Decimal(100), expected_revision=1
+        )
+        recipe = FoodService().add_recipe_item(
+            actor=actor,
+            recipe_id=recipe.sysid,
+            ref=foods["milk"].ref,
+            grams=Decimal(100),
+            expected_revision=recipe.revision,
+        )
+        assert recipe.serving_grams == Decimal(100)
+        info = _draft(actor, chart)
+        info = service().add_item(
+            actor=actor,
+            plan_id=info.header.sysid,
+            meal_id=info.meals[0].sysid,
+            data=PlanItemInput(recipe.ref, Decimal("1"), measure="serving"),
+            expected_revision=info.header.revision,
+        )
+        (item,) = info.meals[0].items
+        assert (item.food_name, item.grams, item.source_code) == ("Arroz com leite", Decimal(100), "custom")
+        assert dict(service().totals(actor=actor, plan_id=info.header.sysid).day)["energy_kcal"] == Decimal("94.5")
+        # The recipe changes; the item keeps what it photographed (RN-06).
+        FoodService().update_recipe(
+            actor=actor,
+            recipe_id=recipe.sysid,
+            data=RecipeInput(name="Arroz com leite", servings=4),
+            expected_revision=recipe.revision,
+        )
+        again = service().plan(actor=actor, plan_id=info.header.sysid)
+        assert again.meals[0].items[0].grams == Decimal(100)
+        assert dict(service().totals(actor=actor, plan_id=info.header.sysid).day)["energy_kcal"] == Decimal("94.5")
+
+
 def test_finalized_does_not_change_in_three_levels(plan_setup):
     from django.db import DatabaseError, connection, transaction
 

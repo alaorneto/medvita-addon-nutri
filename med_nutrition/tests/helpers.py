@@ -112,3 +112,20 @@ def admin_trail(clinic: Any, chart_id: Any, side: Any = None, **options: Any) ->
                 membership_user_id=admin.pk,
             )
         return RecordsService().access_log(actor=admin, chart_id=chart_id, **options).items
+
+
+def png_bytes() -> bytes:
+    """A valid 1×1 PNG, made here (no file read): what a photograph of evolution looks like to the Core."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data) & 0xFFFFFFFF)
+
+    header = struct.pack(">IIBBBBB", 1, 1, 8, 2, 0, 0, 0)
+    return (
+        b"\x89PNG\r\n\x1a\n"
+        + chunk(b"IHDR", header)
+        + chunk(b"IDAT", zlib.compress(b"\x00\xff\x00\x00"))
+        + chunk(b"IEND", b"")
+    )

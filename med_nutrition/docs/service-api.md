@@ -38,6 +38,7 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 
 | Método | O que faz |
 |---|---|
+| `import_bioimpedance(*, actor, assessment_id, content, expected_revision)` | Desde 0.2.0. Importa o CSV canônico de bioimpedância no rascunho do autor (ADR-006); devolve `BioimpedanceImport` com a linha usada e as recusadas (#94) |
 | `start(*, actor, chart_id, encounter_id=None, idempotency_key)` | Rascunho de avaliação, com sexo e idade fotografados |
 | `assessment(*, actor, assessment_id)`, `assessments(*, actor, chart_id)` | Uma avaliação (leitura na trilha) e a lista do prontuário |
 | `protocols(*, actor, assessment_id)` | Protocolos de composição, aplicáveis ou com o motivo |
@@ -55,6 +56,28 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `start(*, actor, chart_id, data, idempotency_key)` | Inicia o acompanhamento; calcula o IMC pré-gestacional; uma ativa por prontuário |
 | `active(*, actor, chart_id)` | A gestação ativa, com idade gestacional, trimestre e faixa do IOM |
 | `update(*, actor, pregnancy_id, data, expected_revision)`, `end(*, actor, pregnancy_id, ended_on, expected_revision)` | Corrige ou encerra, com CAS |
+
+### `PhotoService`
+
+Desde 0.2.0 (#93).
+
+| Método | O que faz |
+|---|---|
+| `add_photo(*, actor, chart_id, pose, taken_on, stream, assessment_id=None, note="", idempotency_key)` | Anexa a foto ao prontuário pelo Core e guarda a referência, a pose e a data; só JPEG ou PNG; erros em `pose`, `taken_on`, `assessment_id`, `note` ou `file` |
+| `photos(*, actor, chart_id, include_inactive=False)` | As fotos do prontuário, da data mais nova para a mais antiga |
+| `photo_url(*, actor, photo_id)` | O endereço autorizado do arquivo; grava a leitura na trilha |
+| `withdraw_photo(*, actor, photo_id, expected_revision)` | Retira da comparação, com CAS; o anexo continua no prontuário |
+
+### `PeriodizationService`
+
+Desde 0.2.0 (#95). A revisão da periodização é o CAS de toda mudança, inclusive das fases.
+
+| Método | O que faz |
+|---|---|
+| `create(*, actor, chart_id, title, notes="", idempotency_key)`, `update(*, actor, periodization_id, title, notes="", expected_revision)`, `set_active(*, actor, periodization_id, active, expected_revision)` | Cria, altera e encerra |
+| `periodizations(*, actor, chart_id)`, `periodization(*, actor, periodization_id)` | Lista do prontuário e leitura (com trilha) |
+| `add_phase(*, actor, periodization_id, data, expected_revision)`, `update_phase(..., phase_id, data, ...)`, `remove_phase(..., phase_id, ...)` | Fases (`PhaseInput`); datas que cruzam outra fase dão erro em `starts_on`; até 24 fases |
+| `phase_targets(*, actor, phase_id, chart_id)` | As metas da fase em gramas e kcal pelo peso da última avaliação finalizada (`PhaseTargets`, ou `None` sem peso) |
 
 ### `SurveyService`
 
@@ -79,6 +102,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 |---|---|
 | `draft(*, actor, chart_id, kind="calculated", title="", food_source="", energy_assessment_id=None, target_kcal=None, target_macros=(), starts_on=None, ends_on=None, template_id=None, idempotency_key)` | Rascunho; metas do gasto energético de uma avaliação do prontuário ou digitadas; de um modelo, refeições e alimentos fotografados de novo |
 | `plan(*, actor, plan_id)`, `plans(*, actor, chart_id)` | Leitura (com trilha) e lista do prontuário |
+| `shopping_list(*, actor, plan_id, days=7)` | Desde 0.2.0. Lista de compras do plano finalizado para 1 a 31 dias, com as receitas abertas nos ingredientes e agrupada por grupo (com trilha); `Conflict("draft")` para rascunho, `InvalidInput` em `days` (#92) |
 | `set_details(...)`, `set_targets(...)` | Título, vigência, nota interna e orientações; metas |
 | `add_meal`, `update_meal`, `remove_meal`, `copy_meal` | Refeições (`time` em `"HH:MM"`) |
 | `add_item`, `update_item`, `remove_item`, `move_item(direction="up"/"down" ou meal_id=...)` | Itens fotografados; o alimento é da tabela do plano ou da clínica |
@@ -138,6 +162,10 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
 | `ProductInput`, `ProductInfo`, `IngredientInfo`, `PrescriptionItemInput`, `PrescriptionItemInfo`, `PrescriptionHeader`, `PrescriptionInfo`, `DoseAlertInfo`, `PrescriptionTemplateInfo` | O catálogo, a prescrição com os itens (`allowed`), os alertas de dose (`DoseAlertInfo.kind`: `ul`, `above_range`, `below_range`) e os modelos |
 | `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
+| `ShoppingListInfo` | `header` (`PlanHeader`), `days`, `groups` (`ShoppingGroupInfo`: `code`, `name`, `lines`), `missing_recipes`, `changed_recipes`; `ShoppingLineInfo`: `ref`, `name`, `grams` (arredondado para cima), `measure_label`, `measure_count` (meias medidas, ou `None`), `from_recipe` |
+| `PhotoInfo` | `sysid`, `chart_id`, `attachment_id`, `pose`, `taken_on`, `assessment_id`, `note`, `author_id`, `is_active`, `revision` |
+| `BioimpedanceImport` | `info` (`AssessmentInfo`), `used_line` (`None` quando nada foi gravado), `valid_lines`, `refused` (`BioimpedanceRefusal`: `line`, `column`, `reason`) |
+| `PhaseInput`, `PhaseInfo` (com `current`), `PeriodizationInfo` (com `writable` e `phases`), `PhaseTargets` (`weight_kg`, `macros`, `macro_kcal`, `target_kcal`) | Periodização (#95) |
 | `SurveyItemInput`, `SurveyItemInfo`, `SurveyHeader`, `SurveyInfo`, `DriComparisonInfo` | O item a incluir (`food_ref`, `quantity`, `measure` `""`/`"serving"`/sysid, `meal`, `times`, `period`), o item fotografado com as gramas por dia, o inquérito com os totais sem arredondar e `incomplete`, e cada nutriente contra a DRI (`status`, `percent`, `checked`) |
 | `EnergyInfo`, `EnergyOption`, `PregnancyInput`, `PregnancyInfo` | O gasto energético da avaliação, as fórmulas aplicáveis e a gestação |
 | `CompositionInfo`, `GrowthInfo`, `ProtocolOption`, `FinalizeResult` | Resultados de composição (com protocolo, versão e `checked`), indicadores da OMS, protocolos aplicáveis e o resultado da finalização (`summary_saved`, `summary_reason`) |
@@ -152,4 +180,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 | Versão | Mudança |
 |---|---|
 | 0.1.0 | Primeira versão |
-| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89) |
+| 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92). Fotos de evolução: `PhotoService` e o DTO `PhotoInfo` (#93). Bioimpedância: `AssessmentService.import_bioimpedance`, os DTOs `BioimpedanceImport` e `BioimpedanceRefusal` e os campos novos `source`, `device` e `measured_on` de `CompositionInfo` (#94). Periodização: `PeriodizationService`, os DTOs `PhaseInput`, `PhaseInfo`, `PeriodizationInfo` e `PhaseTargets`, o argumento `training_phase_id` de `PlanService.draft` e `PrescriptionService.draft` e o campo `training_phase_id` de `PlanInfo` e `PrescriptionInfo` (#95) |

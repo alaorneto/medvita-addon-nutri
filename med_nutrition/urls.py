@@ -2,7 +2,16 @@
 
 from django.urls import path
 
-from . import assessment_views, energy_views, plan_views, prescription_views, survey_views, views
+from . import (
+    assessment_views,
+    energy_views,
+    periodization_views,
+    photo_views,
+    plan_views,
+    prescription_views,
+    survey_views,
+    views,
+)
 
 app_name = "med_nutrition"
 urlpatterns = [
@@ -24,6 +33,20 @@ urlpatterns = [
     path("charts/<uuid:chart_id>/assessments/new/", assessment_views.assessment_new, name="assessment_new"),
     path("charts/<uuid:chart_id>/evolution/", assessment_views.evolution_chart, name="evolution_chart"),
     path("charts/<uuid:chart_id>/pregnancy/", energy_views.pregnancy, name="pregnancy"),
+    path("charts/<uuid:chart_id>/photos/", photo_views.photos, name="photos"),
+    path("charts/<uuid:chart_id>/periodization/", periodization_views.periodizations, name="periodizations"),
+    path("periodization/<uuid:periodization_id>/", periodization_views.periodization, name="periodization"),
+    path(
+        "periodization/<uuid:periodization_id>/active/",
+        periodization_views.periodization_active,
+        name="periodization_active",
+    ),
+    path(
+        "periodization/<uuid:periodization_id>/phases/<uuid:phase_id>/remove/",
+        periodization_views.phase_remove,
+        name="phase_remove",
+    ),
+    path("charts/<uuid:chart_id>/photos/<uuid:photo_id>/withdraw/", photo_views.photo_withdraw, name="photo_withdraw"),
     path("charts/<uuid:chart_id>/surveys/new/", survey_views.survey_new, name="survey_new"),
     path("surveys/<uuid:survey_id>/", survey_views.survey_view, name="survey"),
     path("charts/<uuid:chart_id>/plans/new/", plan_views.plan_new, name="plan_new"),
@@ -32,6 +55,7 @@ urlpatterns = [
     path("plans/<uuid:plan_id>/finalize/", plan_views.plan_finalize, name="plan_finalize"),
     path("plans/<uuid:plan_id>/source/", plan_views.plan_source, name="plan_source"),
     path("plans/<uuid:plan_id>/command/", plan_views.plan_command, name="plan_command"),
+    path("plans/<uuid:plan_id>/shopping/", plan_views.plan_shopping, name="plan_shopping"),
     path(
         "plans/<uuid:plan_id>/items/<uuid:item_id>/substitutes/",
         plan_views.plan_substitutes,
@@ -54,6 +78,11 @@ urlpatterns = [
     path("assessments/<uuid:assessment_id>/energy/", energy_views.assessment_energy, name="assessment_energy"),
     path("assessments/<uuid:assessment_id>/", assessment_views.assessment_view, name="assessment"),
     path("assessments/<uuid:assessment_id>/edit/", assessment_views.assessment_edit, name="assessment_edit"),
+    path(
+        "assessments/<uuid:assessment_id>/bioimpedance/",
+        assessment_views.assessment_bioimpedance,
+        name="assessment_bioimpedance",
+    ),
     path(
         "assessments/<uuid:assessment_id>/finalize/", assessment_views.assessment_finalize, name="assessment_finalize"
     ),

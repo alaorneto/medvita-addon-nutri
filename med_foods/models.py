@@ -186,3 +186,55 @@ class CustomMeasure(OrganizationRecord):
             models.CheckConstraint(condition=Q(grams__gt=0), name="med_foods_custom_measure_grams"),
         ]
         ordering = ("food_ref", "grams", "label")
+
+
+class Recipe(OrganizationRecord):
+    """A recipe of the clinic (RF-21): ingredients, servings and the weight after preparation.
+
+    ``nutrients`` is the vector per 100 g of the recipe as served, recalculated on every change of
+    an ingredient; only the nutrients every ingredient has (an incomplete one is unknown). A plan
+    item photographs it, so a later change of the recipe never changes an item (RN-06).
+    """
+
+    library = models.ForeignKey(FoodLibrary, on_delete=models.PROTECT, related_name="+")
+    name = models.CharField(max_length=200)
+    servings = models.PositiveSmallIntegerField(default=1)
+    yield_grams = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True)
+    instructions = models.TextField(blank=True)
+    group_code = models.CharField(max_length=40, blank=True)
+    nutrients = models.JSONField(default=dict, blank=True)
+    # The weight of one serving as served (yield ÷ servings), recalculated with ``nutrients``.
+    serving_grams = models.DecimalField(max_digits=9, decimal_places=3, null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    search_text = models.CharField(max_length=320)
+    immutable_fields = ("library_id",)
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.CheckConstraint(condition=Q(servings__gte=1), name="med_foods_recipe_servings"),
+            models.CheckConstraint(
+                condition=Q(yield_grams__isnull=True) | Q(yield_grams__gt=0), name="med_foods_recipe_yield"
+            ),
+        ]
+        ordering = ("name", "sysid")
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class RecipeItem(OrganizationRecord):
+    """An ingredient of a recipe, with the photograph of the food (name and nutrients per 100 g)."""
+
+    recipe = models.ForeignKey(Recipe, on_delete=models.PROTECT, related_name="+")
+    food_ref = models.CharField(max_length=40)
+    food_name = models.CharField(max_length=300)
+    nutrients = models.JSONField(default=dict, blank=True)
+    grams = models.DecimalField(max_digits=9, decimal_places=3)
+    position = models.PositiveSmallIntegerField(default=0)
+    immutable_fields = ("recipe_id", "food_ref", "food_name", "nutrients")
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.CheckConstraint(condition=Q(grams__gt=0), name="med_foods_recipe_item_grams"),
+        ]
+        ordering = ("position", "sysid")

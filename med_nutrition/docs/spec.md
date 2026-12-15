@@ -60,6 +60,17 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 - **Comparação.** A página `photos` do prontuário mostra lado a lado duas datas da mesma pose, por padrão a mais antiga e a mais nova. Pede o endereço do arquivo (`PhotoService.photo_url`) só das duas fotos mostradas, e cada uma grava a leitura na trilha. A lista de fotos não carrega imagem.
 - **Limite.** O `attachment_url` do Core procura o anexo entre os 100 primeiros do prontuário; uma foto fora deles aparece como "Arquivo indisponível".
 
+### Periodização do treino (#95)
+
+| Tabela | Tipo | Campos | Notas |
+|---|---|---|---|
+| `TrainingPeriodization` | derivada (`workspace`), clínica | `title`, `notes`, `author`, `is_active` | Encerrar só marca a linha |
+| `TrainingPhase` | derivada (`periodization`) | `label`, `kind` (`preparation`, `specific`, `competition`, `transition`, `other`), `starts_on`, `ends_on`, `target_kcal`, `protein_g_per_kg`, `carbohydrate_g_per_kg`, `lipid_g_per_kg`, `notes` | As datas de duas fases não se cruzam; a revisão da periodização é o CAS das fases |
+
+- **Metas (RF-34).** As metas são do profissional; nenhum coeficiente de esporte vem do pacote. `calc/periodization.py` só multiplica o g/kg pelo peso e soma a energia dos macronutrientes pelos fatores de Atwater do plano. As faixas aceitas pegam erro de digitação: até 6 g/kg de proteína e de lipídio, até 20 g/kg de carboidrato, de 300 a 10.000 kcal.
+- **Plano e prescrição.** `plan_new?phase=<sysid>` preenche as metas da fase. Os gramas vêm do peso da última avaliação finalizada; sem ela, entra só a energia da fase. O plano guarda a ligação (`MealPlan.training_phase`). A prescrição escolhe a fase em `prescription_new` (`SupplementPrescription.training_phase`). A ligação é imutável e fica fora do selo.
+- **Telas.** `periodizations` lista as periodizações do prontuário e cria uma nova. `periodization` mostra as fases, a vigente e os atalhos "Novo plano com estas metas" e "Nova prescrição", e inclui, retira ou encerra. A leitura vai para a trilha (`page_med_nutrition_periodization`).
+
 ### Inquérito alimentar e DRI (epic #28)
 
 | Tabela | Tipo | Campos | Notas |
@@ -201,6 +212,7 @@ As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no gru
 - Escrita exige alteração no espaço **e** prontuário alterável; senão `NotFound`, `Forbidden` ou `Forbidden("chart_read_only")`; todo método com `chart_id` nega nos três casos incompletos (teste por introspecção).
 - A lista de compras de um plano finalizado para 7 dias soma o mesmo alimento das refeições e das receitas abertas em ingredientes, agrupa por grupo e grava a leitura na trilha; rascunho é recusado, e recepção e organização B recebem `NotFound`.
 - O CSV canônico de bioimpedância entra só no rascunho do autor, com a medição dos 7 dias até a avaliação e o relatório por linha; coluna ausente ou desconhecida recusa o arquivo; avaliação finalizada recusa a importação (`Conflict("final")`).
+- A periodização tem fases sem datas cruzadas e com as metas do profissional; o novo plano a partir de uma fase leva os gramas do g/kg pelo peso da última avaliação finalizada; plano e prescrição guardam a ligação; recepção e organização B recebem `NotFound`.
 - A foto de evolução fica como anexo do prontuário, com nome sem dado pessoal; o Nutri guarda só a referência e a pose; arquivo que não é JPEG nem PNG é recusado sem anexar nada; recepção e organização B recebem `NotFound`; retirar não apaga o anexo.
 - Nenhum módulo da app chama `authorized_queryset` fora de `policies.py` (teste com `ast`).
 - Sem seleção, um nutricionista não pode nada; CRM ativo pode tudo; a seleção só muda por quem tem `apps.manage` e CRN ativo, com CAS e registro de quem decidiu.

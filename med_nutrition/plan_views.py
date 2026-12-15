@@ -126,6 +126,7 @@ class PlanNewForm(forms.Form):
     lipid_g = forms.IntegerField(label=_("Lipídio (g/dia)"), required=False, min_value=0, max_value=2000)
     starts_on = forms.DateField(label=_("Início"), required=False, widget=forms.DateInput(attrs={"type": "date"}))
     ends_on = forms.DateField(label=_("Fim"), required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    training_phase = forms.UUIDField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, energy_choices=(), **kwargs):
         super().__init__(*args, **kwargs)
@@ -159,7 +160,10 @@ def plan_new(request: HttpRequest, organization_id: UUID, chart_id: UUID) -> Htt
         templates = TemplateService().templates(actor=request.user)
     except NotFound:
         raise Http404 from None
-    form = PlanNewForm(request.POST or None, energy_choices=choices)
+    phase, phase_initial = _phase_initial(
+        request, chart_id, request.POST.get("training_phase") or request.GET.get("phase")
+    )
+    form = PlanNewForm(request.POST or None, energy_choices=choices, initial=phase_initial)
     status = 200
     if request.method == "POST":
         status = 400
@@ -183,6 +187,7 @@ def plan_new(request: HttpRequest, organization_id: UUID, chart_id: UUID) -> Htt
                         ends_on=values["ends_on"],
                         template_id=UUID(template_id) if template_id else None,
                         idempotency_key=uuid4().hex,
+                        training_phase_id=values["training_phase"],
                     )
             except InvalidInput as error:
                 for key, problems in error.errors.items():
@@ -195,9 +200,53 @@ def plan_new(request: HttpRequest, organization_id: UUID, chart_id: UUID) -> Htt
     return render(
         request,
         "med_nutrition/plan_new.html",
-        {"organization_id": organization_id, "chart_id": chart_id, "form": form, "templates": templates},
+        {
+            "organization_id": organization_id,
+            "chart_id": chart_id,
+            "form": form,
+            "templates": templates,
+            "phase": phase,
+        },
         status=status,
     )
+
+
+def _phase_initial(request: HttpRequest, chart_id: UUID, wanted: str | None) -> tuple[Any, dict[str, Any]]:
+    """The phase of a periodization of the chart (``?phase=``) and the targets it offers to the new plan: the energy
+    typed in the phase (or that of its macronutrients) and the grams per day for the newest weight (#95)."""
+    from .service_api import PeriodizationService
+
+    if not wanted:
+        return None, {}
+    try:
+        phase_id = UUID(str(wanted))
+    except ValueError:
+        return None, {}
+    service = PeriodizationService()
+    phase = next(
+        (
+            item
+            for periodization in service.periodizations(actor=request.user, chart_id=chart_id)
+            for item in periodization.phases
+            if item.sysid == phase_id
+        ),
+        None,
+    )
+    if phase is None:
+        return None, {}
+    initial: dict[str, Any] = {
+        "training_phase": phase.sysid,
+        "title": phase.label,
+        "starts_on": phase.starts_on,
+        "ends_on": phase.ends_on,
+    }
+    targets = service.phase_targets(actor=request.user, phase_id=phase.sysid, chart_id=chart_id)
+    if targets is not None:
+        initial.update(dict(targets.macros))
+        initial["target_kcal"] = targets.target_kcal or targets.macro_kcal or None
+    elif phase.target_kcal:
+        initial["target_kcal"] = phase.target_kcal
+    return {"info": phase, "targets": targets}, initial
 
 
 # ---------------------------------------------------------------------------------------------- editor

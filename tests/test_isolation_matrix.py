@@ -20,6 +20,7 @@ def _records(clinic, side, user, chart):
     from applications.med_nutrition.service_api import (
         AssessmentService,
         NutritionService,
+        PeriodizationService,
         PhotoService,
         PlanService,
         PregnancyInput,
@@ -59,6 +60,9 @@ def _records(clinic, side, user, chart):
             stream=io.BytesIO(png_bytes()),
             idempotency_key=uuid4().hex,
         )
+        periodization = PeriodizationService().create(
+            actor=actor, chart_id=chart.sysid, title="Ciclo", idempotency_key=uuid4().hex
+        )
     del food, pregnancy
     return {
         "profile": ("NutritionService", "profile", {"chart_id": chart.sysid}),
@@ -67,6 +71,7 @@ def _records(clinic, side, user, chart):
         "plan": ("PlanService", "plan", {"plan_id": plan.header.sysid}),
         "pregnancy": ("PregnancyService", "active", {"chart_id": chart.sysid}),
         "photo": ("PhotoService", "photo_url", {"photo_id": photo.sysid}),
+        "periodization": ("PeriodizationService", "periodization", {"periodization_id": periodization.sysid}),
     }
 
 

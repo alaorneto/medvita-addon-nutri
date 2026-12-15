@@ -1,6 +1,6 @@
 # Evidência de testes
 
-Só testes realmente executados, com comando, ambiente e resultado. Serviço indisponível é bloqueio de verificação, nunca aprovação por inferência. Cada epic acrescenta uma seção no formato abaixo; o teste de usabilidade do plano alimentar (RNF-15) e a revisão profissional dos casos de referência das fórmulas (gate G1) também entram aqui, com quem fez e quando.
+Só testes realmente executados, com comando, ambiente e resultado. Serviço indisponível é bloqueio de verificação, nunca aprovação por inferência. Cada epic acrescenta uma seção no formato abaixo. O teste de usabilidade do plano alimentar (RNF-15) também entra aqui, com quem fez e quando. A validação das fórmulas fica registrada no produto, por organização (#88).
 
 ```markdown
 ## Epic <nome> (#<número>, <data>)
@@ -26,22 +26,82 @@ Ambiente: Windows 11, Python 3.14, núcleo `v0.15.0`, Medvita Core `v0.4.0`, Pos
 - `python -m django check --fail-level WARNING`, `makemigrations --check`, `ruff check .`, `ruff format --check .` e `python -m skeleton.system.packages doctor` das duas apps → limpos.
 - CI: PRs #53 a #60 verdes (`lint`, `test` em 3.12 e 3.14, `packages`, `performance`, Verificação do PR); #61 e o do epic #43, conforme o CI deles.
 
-**Não executado nesta fase** (cada um fica nas pendências do G1 abaixo): o JavaScript do editor do plano num navegador; o teste de usabilidade com profissionais; a conferência das fórmulas e tabelas contra as fontes primárias; a construção assinada pelo publicador `katua-tech` e a instalação numa homologação.
+**Não executado nesta fase** (veja o gate G1 abaixo): o JavaScript do editor do plano num navegador; o teste de usabilidade com profissionais; a conferência das fórmulas e tabelas contra as fontes primárias; a construção assinada pelo publicador `katua-tech` e a instalação numa homologação.
 
-## Pendências do gate G1
+## Gate G1 pelas decisões de 2026-12-15 (#47)
 
-Itens que só uma pessoa qualificada fecha; cada um entra aqui com quem fez, quando e o resultado.
+Em 2026-12-15 o dono do produto decidiu como o G1 fecha:
+- a conferência das fórmulas e dos dados de referência sai do desenvolvimento e passa a ser uma função do produto (#88);
+- a lista de prescrição é da organização (#89);
+- as tabelas oficiais vão no pacote (#90);
+- o teste de usabilidade e a homologação ficam com ele;
+- a assinatura dos pacotes está autorizada.
 
-- **Fórmulas de composição corporal** (JP3, JP7, Durnin-Womersley, Faulkner, Petroski, Siri, Brozek) e **classes do SISVAN**: implementadas a partir da literatura secundária (decisão de 2026-12-01), com `checked=False`. Conferir cada coeficiente contra a publicação citada no `FormulaSpec` e acrescentar a `tests/unit/calc_cases` ao menos cinco casos da literatura e três conferidos por profissional; uma correção é uma versão nova da fórmula.
-- **Fórmulas de TMB, faixas do IOM, acréscimo por trimestre e METs** (`calc/energy.py`, `calc/pregnancy.py`, `refdata/mets_v1.csv`): mesma situação das de composição corporal; conferir contra as publicações citadas.
-- **DRI** (`med_nutrition/refdata/dri_v1.csv`, `calc/dri.py`): valores das tabelas-resumo do IOM e das Academias Nacionais tirados da literatura secundária; conferir cada linha contra as publicações citadas na coluna `source` (versão nova do arquivo se algo mudar).
-- **Sinônimos de alérgenos** (`med_nutrition/refdata/allergen_synonyms_v1.csv`): revisão de um nutricionista dos termos de cada grupo (falso negativo é o risco).
-- **Teste de usabilidade do editor do plano (RNF-15)**: 3 profissionais montam um plano de 6 refeições; meta de até 10 minutos na média. Roteiro: abrir o paciente, "Novo plano" com metas do gasto energético, 6 refeições com 4 a 6 alimentos cada, uma substituição, finalizar, emitir e imprimir. Registrar aqui os tempos e as observações.
-- **UL dos ingredientes de suplemento** (`med_nutrition/refdata/supplement_ingredients_v1.csv`): da literatura secundária; conferir cada faixa contra as publicações do IOM citadas.
-- **Tabelas TACO e POF**: converter as planilhas oficiais e conferir a carga (as amostras dos testes são só de formato).
-- **Lista do que o nutricionista pode usar** e **grupos de substituição**: revisão de um nutricionista e conferência jurídica das referências.
-- **Pacotes da release 0.1.0** (#47): `package build` das duas apps assinado pelo publicador `katua-tech` (a chave é do dono), instalação numa homologação com o núcleo `v0.15.0` e o Core `v0.4.0`, ativação `med_foods` → `med_nutrition`, carga da TACO e da POF oficiais e do catálogo de escopo, recusa de pacote adulterado pela instância, e o fluxo do zero até um plano emitido pela clínica de demonstração (`tools/demo_data.py`).
-- **Editor do plano no navegador**: troca ao vivo dos totais e atalhos (`/`, `Enter`, `Ctrl+↑/↓`, `Ctrl+D`) em navegador atual, com leitor de tela nas páginas novas.
+Os itens de sempre continuam: matriz de isolamento, L-01, orçamento de 300 ms.
+
+| Item | Como fecha agora | Situação |
+|---|---|---|
+| Fórmulas de composição corporal, TMB, IOM, gestação, METs, DRI, UL dos ingredientes, sinônimos de alérgenos, curvas da OMS | Um profissional da organização valida, em Configurações › Nutrição › Validação: nutricionista (CRN) ou médico (CRM) com ficha ativa na agenda e acesso de administração. A validação vale para a versão e a impressão digital validadas. Até lá, telas e documentos mostram "Não validado pela organização" (#88). O `FormulaSpec.checked` continua sendo o selo do publicador | Implementado e testado (`med_nutrition/tests/test_validation.py`). Cada organização valida o que usa |
+| Tabelas TACO e POF | Vão convertidas no pacote, com citação e SHA-256 (`med_foods/refdata/README.md`), e são carregadas por `--packaged`. Na organização, cada tabela é validada como as fórmulas (#90) | Implementado e testado (`med_foods/tests/test_packaged_tables.py`) |
+| Grupos de substituição dos alimentos oficiais | As tabelas vão sem grupo. Associar os alimentos aos grupos é trabalho de um nutricionista e vira uma versão nova da tabela (`--groups`) | Pendente de um nutricionista. Não bloqueia: os alimentos da clínica têm grupo |
+| Lista do que o nutricionista pode usar | A organização escolhe da lista do pacote e cadastra os próprios itens, com faixa de dose diária (#89). A conferência jurídica da lista do pacote deixa de bloquear | Implementado e testado (`med_nutrition/tests/test_scope_custom.py`) |
+| Teste de usabilidade do editor do plano (RNF-15) | Com o dono, pelo roteiro abaixo | Pendente do dono |
+| Homologação | Com o dono: instalar os pacotes assinados numa instância com o núcleo `v0.29.0` e o Core `v0.15.0`, ativar `med_foods` → `med_nutrition`, carregar as tabelas do pacote e ir do zero a um plano emitido | Pendente do dono |
+| Pacotes assinados | `publish.yml` assina com o segredo `SKAPP_SIGNING_KEY` do publicador `katua-tech` na tag da release. A v0.1.0 saiu assim: `med_foods-0.1.0.skapp`, `med_nutrition-0.1.0.skapp`, `skeleton-index.json` e `katua-tech.pub.pem`. A próxima sai com o PR do epic #43 | Assinatura em uso. A 0.2.0 sai no merge |
+| Editor do plano no navegador | Troca ao vivo dos totais e atalhos (`/`, `Enter`, `Ctrl+↑/↓`, `Ctrl+D`) num navegador atual, com leitor de tela nas páginas novas | Entra no teste de usabilidade |
+
+### Roteiro do teste de usabilidade (RNF-15)
+
+**Quem:** três profissionais (nutricionista ou nutrólogo) que não participaram do desenvolvimento, cada um sozinho, num computador com navegador atual.
+
+**Preparação:**
+- clínica de demonstração com `tools/demo_data.py`;
+- TACO e POF carregadas do pacote;
+- uma avaliação e um gasto energético já registrados no paciente;
+- cronômetro.
+
+**Tarefa** (lida em voz alta, sem ajuda durante a execução):
+1. Abrir o paciente pela agenda ou pela busca.
+2. "Novo plano", com as metas do gasto energético.
+3. Montar 6 refeições com 4 a 6 alimentos cada, usando a busca e as medidas caseiras.
+4. Fazer uma substituição num item.
+5. Finalizar, emitir e imprimir o plano.
+
+**Meta:** até 10 minutos na média dos três, sem erro que impeça a emissão.
+
+**O que anotar:** o tempo de cada etapa, os pontos de dúvida (onde parou mais de 10 segundos), os erros e o que a pessoa disse ao terminar.
+
+| Data | Profissional (conselho, sem nome) | Tempo total | Etapas mais lentas | Erros | Observações |
+|---|---|---|---|---|---|
+| | | | | | |
+| | | | | | |
+| | | | | | |
+
+## Epic G1 pelas decisões de 2026-12-15 (#43: #88, #89, #90, #47; 2026-12-15)
+
+Ambiente: Windows 11, Python 3.14, núcleo `v0.29.0`, Medvita Core `v0.15.0`, PostgreSQL 16 descartável deste repositório (`var/pgroot`), asserções na role runtime.
+
+- `python -m pytest -q -n 4` depois da #88 → 301 passed, 1 skipped.
+- Depois da #89 → 313 passed, 1 skipped.
+- Depois da #90 → 317 passed, 1 skipped.
+- `med_nutrition/tests/test_validation.py` cobre:
+  - o catálogo do que se valida (fórmulas pelo registro, arquivos pelo SHA-256, tabelas carregadas);
+  - quem valida (CRN ou CRM ativo com `apps.manage`) e quem é recusado;
+  - a validação que cai com uma impressão digital nova, a revogação sem apagar, o isolamento da organização B;
+  - a página, com validar e revogar.
+- `med_nutrition/tests/test_scope_custom.py` cobre:
+  - quem cadastra item próprio, campos inválidos, a organização B;
+  - o item selecionado e prescrito, com o alerta acima da faixa que pede ciência;
+  - a desativação que tira o item da seleção;
+  - a página.
+- `med_foods/tests/test_packaged_tables.py` cobre:
+  - o SHA-256 de cada arquivo do pacote;
+  - a leitura com as convenções;
+  - a recusa de arquivo alterado;
+  - a carga `--packaged` das duas tabelas e das medidas, idempotente.
+- `python -m django check --fail-level WARNING`, `makemigrations --check`, `ruff check .` e `ruff format --check .` → limpos.
+
+**Não executado:** o teste de usabilidade e a homologação (do dono), e as telas novas num navegador.
 
 ## Orçamento das páginas do paciente com o add-on (#68, 2026-12-13)
 

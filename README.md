@@ -6,7 +6,7 @@ Medvita Nutri é o add-on de nutrologia e nutrição clínica da suíte Medvita,
 
 ## Apps
 
-Cada app nasce no epic dela (veja as issues `epic` e o [plano de implantação](docs/plano-de-implantacao.md)). Nenhuma release foi publicada ainda: a primeira (0.1.0) sai com a fase 1 inteira.
+Cada app nasce no epic dela (veja as issues `epic` e o [plano de implantação](docs/plano-de-implantacao.md)). As releases saem assinadas pelo publicador `katua-tech` ([releases](https://github.com/alaorneto/medvita-addon-nutri/releases)). As tabelas oficiais TACO e POF 2008–2009 vão no pacote de `med_foods`, e depois de instalar basta carregá-las (`load_food_table <taco|pof> --packaged --confirm`, [origem e citação](med_foods/refdata/README.md)).
 
 | Pacote e label | `app_id` | Nome exibido | Para quê |
 |---|---|---|---|

@@ -32,6 +32,7 @@ urlpatterns = [
     path("plans/<uuid:plan_id>/finalize/", plan_views.plan_finalize, name="plan_finalize"),
     path("plans/<uuid:plan_id>/source/", plan_views.plan_source, name="plan_source"),
     path("plans/<uuid:plan_id>/command/", plan_views.plan_command, name="plan_command"),
+    path("plans/<uuid:plan_id>/shopping/", plan_views.plan_shopping, name="plan_shopping"),
     path(
         "plans/<uuid:plan_id>/items/<uuid:item_id>/substitutes/",
         plan_views.plan_substitutes,

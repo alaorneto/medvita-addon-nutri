@@ -65,6 +65,9 @@ __all__ = [
     "PlanItemInfo",
     "PlanItemInput",
     "PlanService",
+    "ShoppingGroupInfo",
+    "ShoppingLineInfo",
+    "ShoppingListInfo",
     "PlanTotalsInfo",
     "SourceChangeItem",
     "SourceChangeReport",
@@ -2567,6 +2570,38 @@ class PlanHeader:
 
 
 @dataclass(frozen=True, slots=True)
+class ShoppingLineInfo:
+    """A food to buy: grams rounded up to the gram; the household measure when the plan uses only one."""
+
+    ref: str
+    name: str
+    grams: Decimal
+    measure_label: str
+    measure_count: Decimal | None
+    from_recipe: bool
+
+
+@dataclass(frozen=True, slots=True)
+class ShoppingGroupInfo:
+    code: str
+    name: str
+    lines: tuple[ShoppingLineInfo, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class ShoppingListInfo:
+    """The shopping list of a final plan for ``days`` days (RF-22). ``missing_recipes``: recipes that no longer
+    open (one line by name); ``changed_recipes``: recipes changed since they entered the plan (opened as they
+    are now)."""
+
+    header: PlanHeader
+    days: int
+    groups: tuple[ShoppingGroupInfo, ...]
+    missing_recipes: tuple[str, ...]
+    changed_recipes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PlanInfo:
     header: PlanHeader
     food_source_code: str
@@ -3034,6 +3069,113 @@ class PlanService(ServiceAPI):
             via="page_med_nutrition_plan",
         )
         return _plan_info(actor, row)
+
+    @service_method(read_only=True, since="0.2.0")
+    def shopping_list(self, *, actor: Any, plan_id: UUID, days: int = 7) -> ShoppingListInfo:
+        """The shopping list of a final plan for ``days`` days (1 to 31), recipes opened into ingredients (RF-22).
+
+        Autorização: leitura do espaço **e** do prontuário; a receita e os alimentos são lidos pela biblioteca.
+        Erros: NotFound; InvalidInput("days"); Conflict("draft") para plano não finalizado.
+        Efeitos: grava a leitura na trilha do prontuário.
+        """
+        from applications.med_foods.service_api import FoodService
+        from applications.med_records.service_api import RecordsService
+
+        from .calc.shopping import MAX_DAYS, ShoppingError, ShoppingItem, ShoppingRecipe, shopping_list
+        from .models import MealPlan
+        from .plans import items_of as plan_items
+
+        row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id")
+        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
+            raise InvalidInput(
+                {"days": [gettext("Informe de 1 a %(max)s dias.") % {"max": MAX_DAYS}]},
+                gettext("Verifique os campos informados."),
+            )
+        if row.sealed_at is None:
+            raise Conflict("draft", gettext("Finalize o plano antes de gerar a lista de compras."))
+        RecordsService().record_read(
+            actor=actor,
+            chart_id=row.chart_id,
+            target_app=APP_LABEL,
+            target_table="med_nutrition.mealplan",
+            target_id=row.pk,
+            via="page_med_nutrition_shopping",
+        )
+        rows = plan_items(row)
+        foods = FoodService()
+        recipes: dict[str, ShoppingRecipe] = {}
+        changed: list[str] = []
+        recipe_infos = {}
+        for item in rows:
+            if not item.food_ref.startswith("r:") or item.food_ref in recipe_infos:
+                continue
+            try:
+                recipe_infos[item.food_ref] = foods.recipe(actor=actor, recipe_id=UUID(item.food_ref[2:]))
+            except (NotFound, ValueError):
+                recipe_infos[item.food_ref] = None
+        ingredient_refs = tuple(
+            dict.fromkeys(part.ref for info in recipe_infos.values() if info is not None for part in info.items)
+        )
+        ingredient_groups: dict[str, str] = {}
+        if ingredient_refs:
+            try:
+                vectors = foods.food_vectors(actor=actor, refs=ingredient_refs)
+            except NotFound:
+                vectors = ()
+            ingredient_groups = {vector.ref: vector.group_code for vector in vectors}
+        for item in rows:
+            info = recipe_infos.get(item.food_ref)
+            if info is None or not info.items:
+                continue
+            if item.source_version != f"recipe-r{info.revision}" and item.food_name not in changed:
+                changed.append(item.food_name)
+            yield_grams = info.totals.yield_grams if info.totals is not None else sum(p.grams for p in info.items)
+            recipes[item.food_ref] = ShoppingRecipe(
+                yield_grams,
+                tuple(
+                    ShoppingItem(part.ref, part.name, ingredient_groups.get(part.ref, ""), part.grams)
+                    for part in info.items
+                ),
+            )
+        groups = {group.code: group.name for group in foods.groups(actor=actor)}
+        try:
+            result = shopping_list(
+                (
+                    ShoppingItem(
+                        item.food_ref,
+                        item.food_name,
+                        item.group_code,
+                        item.grams,
+                        item.measure_label if item.measure_grams else "",
+                        item.measure_grams,
+                    )
+                    for item in rows
+                ),
+                days=days,
+                recipes=recipes,
+                group_order=tuple(groups),
+            )
+        except ShoppingError as error:  # pragma: no cover - the plan's grams are checked when the item is saved
+            raise InvalidInput({str(error): [gettext("Valor inválido.")]}, gettext("Valor inválido.")) from error
+        return ShoppingListInfo(
+            _plan_header(row),
+            days,
+            tuple(
+                ShoppingGroupInfo(
+                    group.group_code,
+                    groups.get(group.group_code, ""),
+                    tuple(
+                        ShoppingLineInfo(
+                            line.ref, line.name, line.grams, line.measure_label, line.measure_count, line.from_recipe
+                        )
+                        for line in group.lines
+                    ),
+                )
+                for group in result.groups
+            ),
+            result.missing_recipes,
+            tuple(changed),
+        )
 
     @service_method(read_only=True, since="0.1.0")
     def plans(self, *, actor: Any, chart_id: UUID) -> tuple[PlanHeader, ...]:

@@ -616,6 +616,33 @@ def plan_view(request: HttpRequest, organization_id: UUID, plan_id: UUID) -> Htt
     return render(request, "med_nutrition/plan.html", context)
 
 
+SHOPPING_DAYS = (1, 3, 7, 14, 15, 30)
+
+
+@never_cache
+@tenant_page()
+def plan_shopping(request: HttpRequest, organization_id: UUID, plan_id: UUID) -> HttpResponse:
+    """The shopping list of a final plan, for printing (RF-22): ``?days=`` is only a number of days."""
+    try:
+        days = int(request.GET.get("days", "7"))
+    except ValueError:
+        days = 7
+    if days not in SHOPPING_DAYS:
+        days = 7
+    try:
+        info = PlanService().shopping_list(actor=request.user, plan_id=plan_id, days=days)
+    except NotFound:
+        raise Http404 from None
+    except Conflict as error:
+        messages.error(request, str(error))
+        return redirect("med_nutrition:plan", organization_id, plan_id)
+    return render(
+        request,
+        "med_nutrition/plan_shopping.html",
+        {"organization_id": organization_id, "info": info, "day_options": SHOPPING_DAYS},
+    )
+
+
 @never_cache
 @require_POST
 @tenant_page()

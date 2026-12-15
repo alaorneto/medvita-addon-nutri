@@ -22,7 +22,7 @@ from django.views.decorators.http import require_POST
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound, ServiceError
 from skeleton.web.views import tenant_page
 
-from .models import PrescriptionTemplate, ScopeCatalogItem, SupplementProduct
+from .models import PrescriptionTemplate, SupplementProduct
 from .service_api import (
     NutritionService,
     PrescriptionItemInput,
@@ -58,10 +58,19 @@ def _errors(request: HttpRequest, error: InvalidInput) -> None:
             messages.error(request, problem)
 
 
-def _categories(scope: Any) -> list[tuple[str, str]]:
-    """The supplement categories of the catalog the actor may use, plus "Injetável" for a physician."""
-    rows = ScopeCatalogItem.objects.filter(kind="supplement_category", is_current=True).order_by("label")
-    found = [(row.code, row.label) for row in rows if scope.active and scope.allows("supplement_category", row.code)]
+def _all_categories(request: HttpRequest) -> list[tuple[str, str]]:
+    """The supplement categories of the package's list and the organization's active ones (#89), by label."""
+    from .service_api import NutritionService
+
+    items = NutritionService().scope_items(actor=request.user)
+    rows = [(item.code, item.label) for item in items if item.kind == "supplement_category" and item.is_active]
+    return sorted(rows, key=lambda row: row[1])
+
+
+def _categories(request: HttpRequest, scope: Any) -> list[tuple[str, str]]:
+    """The supplement categories the actor may use, plus "Injetável" for a physician."""
+    rows = _all_categories(request)
+    found = [(code, label) for code, label in rows if scope.active and scope.allows("supplement_category", code)]
     if scope.injectables:
         found.append(("injectable", gettext("Injetável")))
     return found
@@ -107,7 +116,6 @@ def products(request: HttpRequest, organization_id: UUID) -> HttpResponse:
         else:
             messages.success(request, gettext("Produto incluído no catálogo."))
             return redirect("med_nutrition:products", organization_id)
-    categories = ScopeCatalogItem.objects.filter(kind="supplement_category", is_current=True).order_by("label")
     return render(
         request,
         "med_nutrition/products.html",
@@ -115,7 +123,7 @@ def products(request: HttpRequest, organization_id: UUID) -> HttpResponse:
             "organization_id": organization_id,
             "products": service.products(actor=request.user, include_inactive=True),
             "ingredients": sorted(ingredients.values(), key=lambda item: item.name),
-            "categories": [(row.code, row.label) for row in categories] + [("injectable", gettext("Injetável"))],
+            "categories": _all_categories(request) + [("injectable", gettext("Injetável"))],
             "kinds": SupplementProduct.Kind.choices,
             "rows": range(FORMULA_ROWS),
         },
@@ -276,7 +284,7 @@ def prescription_edit(request: HttpRequest, organization_id: UUID, prescription_
             "info": info,
             "products": [item for item in ProductService().products(actor=request.user) if item.allowed],
             "ingredients": sorted(ingredients.values(), key=lambda item: item.name),
-            "categories": _categories(scope),
+            "categories": _categories(request, scope),
             "rows": range(FORMULA_ROWS),
             "scope": scope,
         },

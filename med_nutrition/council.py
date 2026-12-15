@@ -70,6 +70,81 @@ def council_scope(*, actor: Any) -> CouncilScope:
     )
 
 
+@dataclass(frozen=True, slots=True)
+class CustomItem:
+    """An item of ``ScopeCustomItem`` as the request keeps it (``request_memo`` holds frozen values only)."""
+
+    pk: Any
+    kind: str
+    code: str
+    label: str
+    group: str
+    reference: str
+    category: str
+    unit: str
+    daily_min: Any
+    daily_max: Any
+    is_active: bool
+    revision: int
+
+
+def custom_items(*, actor: Any, include_inactive: bool = False) -> tuple[CustomItem, ...]:
+    """The organization's own items of the list (``ScopeCustomItem``), once per request; nothing without reading."""
+    from skeleton.service_api import request_memo
+
+    from .models import ScopeCustomItem
+    from .policies import workspace_queryset
+
+    def load() -> tuple[CustomItem, ...]:
+        rows = workspace_queryset(ScopeCustomItem, actor=actor, action="read").order_by("kind", "label", "code")
+        return tuple(
+            CustomItem(
+                row.pk,
+                row.kind,
+                row.code,
+                row.label,
+                row.group,
+                row.reference,
+                row.category,
+                row.unit,
+                row.daily_min,
+                row.daily_max,
+                row.is_active,
+                row.revision,
+            )
+            for row in rows
+        )
+
+    rows = request_memo("med_nutrition.custom_scope_items", getattr(actor, "pk", None), load)
+    return rows if include_inactive else tuple(row for row in rows if row.is_active)
+
+
+def ingredient_catalog(*, actor: Any) -> dict[str, Any]:
+    """The package's ingredients and the organization's active ingredients and phytotherapics (#89).
+
+    The organization's have no UL (``None`` in every band) and may have a daily range.
+    """
+    from .calc.supplements import BANDS, Ingredient, ingredients
+    from .models import ScopeKind
+
+    catalog = dict(ingredients())
+    for row in custom_items(actor=actor):
+        if row.kind in (ScopeKind.INGREDIENT, ScopeKind.PHYTOTHERAPIC):
+            catalog[row.code] = Ingredient(
+                row.code, row.label, row.category, row.unit, (None,) * len(BANDS), "", row.daily_min, row.daily_max
+            )
+    return catalog
+
+
+def custom_categories(*, actor: Any) -> tuple[tuple[str, str], ...]:
+    """``(code, label)`` of the organization's active supplement categories."""
+    from .models import ScopeKind
+
+    return tuple(
+        (row.code, row.label) for row in custom_items(actor=actor) if row.kind == ScopeKind.SUPPLEMENT_CATEGORY
+    )
+
+
 def item_allowed(scope: CouncilScope, *, category: str, kind: str, ingredients: tuple[str, ...]) -> bool:
     """Whether a prescription item is inside the actor's scope: its category, its product type and every ingredient.
 
@@ -84,7 +159,8 @@ def item_allowed(scope: CouncilScope, *, category: str, kind: str, ingredients: 
         return False
     if kind and not scope.allows("product_type", kind):
         return False
-    return all(scope.allows("ingredient", code) for code in ingredients)
+    # An ingredient of a formula may be a phytotherapic of the organization's list (#89).
+    return all(scope.allows("ingredient", code) or scope.allows("phytotherapic", code) for code in ingredients)
 
 
 def lab_scope(*, actor: Any) -> Any:

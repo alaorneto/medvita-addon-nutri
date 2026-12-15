@@ -8,7 +8,7 @@ workspace or the chart gets 404.
 from __future__ import annotations
 
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from django.contrib import messages
 from django.db import transaction
@@ -23,8 +23,9 @@ from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound
 from skeleton.web.views import tenant_page
 
 from . import forms as nutrition_forms
+from .calc.supplements import UNITS
 from .models import DietaryPattern, Restriction, ScopeKind
-from .service_api import NutritionService, ProfileInput
+from .service_api import NutritionService, ProfileInput, ScopeItemInput
 
 
 def _service() -> NutritionService:
@@ -135,6 +136,8 @@ def settings_scope(request: HttpRequest, organization_id: UUID) -> HttpResponse:
             return HttpResponseForbidden(
                 gettext("Só um nutricionista com conselho ativo e acesso de administração altera esta lista.")
             )
+        if request.POST.get("action") in ("add_item", "toggle_item"):
+            return _scope_custom_item(request, organization_id, service)
         chosen = tuple(tuple(value.split(":", 1)) for value in request.POST.getlist("enabled") if value.count(":") == 1)
         try:
             with transaction.atomic():
@@ -159,16 +162,68 @@ def settings_scope(request: HttpRequest, organization_id: UUID) -> HttpResponse:
     labels = dict(ScopeKind.choices)
     groups: list[dict[str, Any]] = []
     for kind in ScopeKind.values:
-        kind_items = [item for item in items if item.kind == kind]
+        kind_items = [item for item in items if item.kind == kind and item.is_active]
         if kind_items:
             groups.append({"kind": kind, "label": labels[kind], "items": kind_items})
+    categories = [(item.code, item.label) for item in items if item.kind == "supplement_category" and item.is_active]
     context = _context(
         organization_id,
         groups=groups,
         configure=configure,
         version=service.scope_version(actor=request.user),
+        custom_items=[item for item in items if item.custom],
+        custom_kinds=[(kind, labels[kind]) for kind in ("supplement_category", "ingredient", "phytotherapic")],
+        categories=categories,
+        units=UNITS,
     )
     return render(request, "med_nutrition/settings_scope.html", context)
+
+
+def _posted_revision(request: HttpRequest) -> int:
+    """The revision a form posted; a value that is not a number is a stale one (the service answers a conflict)."""
+    value = request.POST.get("revision", "")
+    return int(value) if value.isdigit() else -1
+
+
+def _scope_custom_item(request: HttpRequest, organization_id: UUID, service: NutritionService) -> HttpResponse:
+    """Add an item of the organization to the list, or (de)activate one (#89); the service authorizes."""
+    try:
+        with transaction.atomic():
+            if request.POST["action"] == "toggle_item":
+                service.set_scope_item_active(
+                    actor=request.user,
+                    item_id=request.POST.get("item_id", ""),
+                    active=request.POST.get("active") == "1",
+                    expected_revision=_posted_revision(request),
+                )
+                messages.success(request, gettext("Item próprio atualizado."))
+            else:
+                service.add_scope_item(
+                    actor=request.user,
+                    data=ScopeItemInput(
+                        kind=request.POST.get("kind", ""),
+                        label=request.POST.get("label", ""),
+                        group=request.POST.get("group", "")[:120],
+                        reference=request.POST.get("reference", "")[:300],
+                        category=request.POST.get("category", ""),
+                        unit=request.POST.get("unit", ""),
+                        daily_min=request.POST.get("daily_min", "") or None,
+                        daily_max=request.POST.get("daily_max", "") or None,
+                    ),
+                    idempotency_key=request.POST.get("idempotency_key", "") or uuid4().hex,
+                )
+                messages.success(request, gettext("Item próprio incluído. Marque-o na lista para liberá-lo."))
+    except Forbidden:
+        return HttpResponseForbidden(
+            gettext("Só um nutricionista com conselho ativo e acesso de administração altera esta lista.")
+        )
+    except InvalidInput as error:
+        for problems in error.errors.values():
+            for problem in problems:
+                messages.error(request, problem)
+    except (Conflict, NotFound):
+        messages.error(request, gettext("O item mudou enquanto você editava. Confira e tente de novo."))
+    return redirect("med_nutrition:settings_scope", organization_id)
 
 
 VALIDATION_DENIED = "Só um profissional com conselho ativo (CRN ou CRM) e acesso de administração valida."
@@ -194,7 +249,7 @@ def settings_validation(request: HttpRequest, organization_id: UUID) -> HttpResp
                     service.revoke_validation(
                         actor=request.user,
                         validation_id=request.POST.get("validation_id", ""),
-                        expected_revision=request.POST.get("revision", ""),
+                        expected_revision=_posted_revision(request),
                     )
                     messages.success(request, gettext("Validação revogada."))
                 else:

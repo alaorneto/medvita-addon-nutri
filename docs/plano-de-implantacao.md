@@ -1188,6 +1188,11 @@ Substitui o desenho anterior de RN-08 (regra global carregada por comando com re
 - **Efeito no uso:** `council_scope(actor)` (seção 13) passa a ler a seleção da organização em vez da regra global. CRM ativo continua com tudo (o ato médico não depende dessa lista). A prescrição e o pedido fotografam a versão da seleção vigente (a revisão mais recente da tabela, com `decided_by_council_label`), para que a auditoria saiba quem liberou o quê.
 - **Mudanças depois:** desmarcar um item não altera documento já emitido. Nos rascunhos, o item fica marcado "não permitido" e a emissão é recusada até ele sair.
 - **Exames:** a mesma seleção alimenta o `register_lab_scope` dos exames do Core (L-11).
+- **Itens próprios (decisão de 2026-12-15, #89):** um profissional da organização escolhe da lista do pacote **e** cadastra o que ela não traz:
+  - categoria de suplemento, ingrediente ou fitoterápico (`ScopeCustomItem`), com código `org.<nome>`;
+  - no ingrediente e no fitoterápico, a categoria, a unidade e uma faixa de dose **diária** opcional. Dose fora da faixa é alerta que pede ciência na emissão, como o UL (RF-27).
+
+  Quem cadastra é quem decide a seleção. O item chega desmarcado, e desativá-lo o tira da seleção. Os exames não entram: a lista do pacote já traz o catálogo inteiro do Core. A conferência jurídica da lista do pacote deixa de bloquear o G1.
 
 ### 22.6 Itens do GitHub (acréscimos)
 

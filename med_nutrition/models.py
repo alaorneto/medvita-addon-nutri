@@ -148,6 +148,46 @@ class NutritionistScopeSelection(OrganizationRecord):
         ordering = ("kind", "item_code")
 
 
+CUSTOM_SCOPE_KINDS = (ScopeKind.SUPPLEMENT_CATEGORY, ScopeKind.INGREDIENT, ScopeKind.PHYTOTHERAPIC)
+
+
+class ScopeCustomItem(OrganizationRecord):
+    """An item the organization added to the list of what the nutritionist may use (#89, decision of 2026-12-15).
+
+    A category of supplement, an ingredient or a phytotherapic, with a code ``org.<slug>`` that never
+    collides with the package's. An ingredient or phytotherapic has its category and unit and may have
+    a daily range (``daily_min``/``daily_max``, in the unit): a prescription out of it is an alert that
+    asks for acknowledgement, like the UL. Like the package's list it frees nothing: the selection does.
+    Deactivating keeps the row (nothing is deleted).
+    """
+
+    workspace = models.ForeignKey(NutritionWorkspace, on_delete=models.PROTECT, related_name="+")
+    kind = models.CharField(max_length=20, choices=ScopeKind.choices)
+    code = models.CharField(max_length=60)
+    label = models.CharField(max_length=200)
+    group = models.CharField(max_length=120, blank=True)
+    reference = models.CharField(max_length=300, blank=True)
+    category = models.CharField(max_length=60, blank=True)
+    unit = models.CharField(max_length=8, blank=True)
+    daily_min = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    daily_max = models.DecimalField(max_digits=14, decimal_places=4, null=True, blank=True)
+    author = models.ForeignKey("sk_accounts.User", on_delete=models.PROTECT, related_name="+")
+    author_council_label = models.CharField(max_length=40)
+    is_active = models.BooleanField(default=True)
+    immutable_fields = ("workspace_id", "kind", "code", "unit", "author_id", "author_council_label")
+
+    class Meta(OrganizationRecord.Meta):
+        constraints = OrganizationRecord.Meta.constraints + [
+            models.UniqueConstraint(
+                fields=("workspace", "code"),
+                condition=Q(deleted_at__isnull=True),
+                name="med_nutrition_one_custom_scope_code",
+                violation_error_code="unique",
+            ),
+        ]
+        ordering = ("kind", "label", "code")
+
+
 class ValidationKind(models.TextChoices):
     """What the organization validates: a formula version, a reference file of the package, a loaded table."""
 

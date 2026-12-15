@@ -26,6 +26,7 @@ def register_tables() -> None:
         NutritionWorkspace,
         ReferenceValidation,
         ScopeCatalogItem,
+        ScopeCustomItem,
     )
 
     register(
@@ -95,6 +96,34 @@ def register_tables() -> None:
             write_fields=(),
             sensitive_fields=(),
             personal_fields=("decided_by_council_label",),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+    register(
+        TableSpec(
+            model=ScopeCustomItem,
+            description=_("Itens que a organização acrescentou à lista do que o nutricionista pode usar."),
+            label=_("Itens próprios da lista do nutricionista"),
+            scope="organization",
+            read_fields=(
+                "workspace",
+                "kind",
+                "code",
+                "label",
+                "group",
+                "reference",
+                "category",
+                "unit",
+                "daily_min",
+                "daily_max",
+                "author",
+                "author_council_label",
+                "is_active",
+            ),
+            write_fields=(),
+            sensitive_fields=(),
+            personal_fields=("author_council_label",),
             expose_api=False,
             access_parent="workspace",
         )

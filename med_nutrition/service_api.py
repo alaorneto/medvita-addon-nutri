@@ -28,7 +28,7 @@ from skeleton.service_api import (
 )
 
 from . import common, policies
-from .council import CouncilScope, council_scope
+from .council import CouncilScope, council_scope, ingredient_catalog
 from .models import (
     DietaryPattern,
     NutritionistScopeSelection,
@@ -37,6 +37,7 @@ from .models import (
     ReferenceValidation,
     Restriction,
     ScopeCatalogItem,
+    ScopeCustomItem,
     ValidationKind,
 )
 from .registration import WORKSPACE_TABLE
@@ -94,6 +95,7 @@ __all__ = [
     "ProfileInfo",
     "ProfileInput",
     "ScopeItemInfo",
+    "ScopeItemInput",
     "ScopeVersion",
     "ValidationInfo",
     "ValidationItemInfo",
@@ -138,12 +140,40 @@ class ProfileInfo:
 
 @dataclass(frozen=True, slots=True)
 class ScopeItemInfo:
+    """An item of the list: the package's, or one of the organization's (``custom``, #89, with its own fields)."""
+
     kind: str
     code: str
     label: str
     group: str
     reference: str
     enabled: bool
+    custom: bool = False
+    sysid: UUID | None = None
+    category: str = ""
+    unit: str = ""
+    daily_min: Decimal | None = None
+    daily_max: Decimal | None = None
+    is_active: bool = True
+    revision: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ScopeItemInput:
+    """An item the organization adds to the list (#89): a supplement category, an ingredient or a phytotherapic.
+
+    ``category`` and ``unit`` are for an ingredient or phytotherapic; ``daily_min``/``daily_max`` are an
+    optional daily range in that unit.
+    """
+
+    kind: str
+    label: str
+    group: str = ""
+    reference: str = ""
+    category: str = ""
+    unit: str = ""
+    daily_min: Decimal | None = None
+    daily_max: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -262,6 +292,90 @@ def _scope_version(rows: list[NutritionistScopeSelection]) -> ScopeVersion:
         last.decided_by_council_label if last else "",
         last.decided_at if last else None,
     )
+
+
+def _custom_info(row: ScopeCustomItem, enabled: bool) -> ScopeItemInfo:
+    return ScopeItemInfo(
+        row.kind,
+        row.code,
+        row.label,
+        row.group,
+        row.reference,
+        enabled,
+        True,
+        row.pk,
+        row.category,
+        row.unit,
+        row.daily_min,
+        row.daily_max,
+        row.is_active,
+        row.revision,
+    )
+
+
+def _slug(text: str) -> str:
+    import re
+    import unicodedata
+
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "_", folded).strip("_")[:50] or "item"
+
+
+def _range_value(value: object, field: str) -> Decimal | None:
+    if value is None or value == "":
+        return None
+    try:
+        number = Decimal(str(value).replace(",", "."))
+    except ArithmeticError:
+        raise InvalidInput({field: [gettext("Use um número maior que zero.")]}) from None
+    if not number.is_finite() or number <= 0 or number >= Decimal("1e10") or number.as_tuple().exponent < -4:
+        raise InvalidInput({field: [gettext("Use um número maior que zero, com até 4 casas.")]})
+    return number
+
+
+def _clean_custom_item(data: object, *, actor: Any) -> dict[str, Any]:
+    from .calc.supplements import UNITS
+    from .council import custom_categories
+    from .models import CUSTOM_SCOPE_KINDS, ScopeKind
+
+    if not isinstance(data, ScopeItemInput):
+        raise InvalidInput({"data": [gettext("Use ScopeItemInput.")]})
+    errors: dict[str, list[str]] = {}
+    if data.kind not in CUSTOM_SCOPE_KINDS:
+        errors["kind"] = [gettext("Escolha categoria, ingrediente ou fitoterápico.")]
+    if not isinstance(data.label, str) or not 1 <= len(data.label.strip()) <= 200:
+        errors["label"] = [gettext("Dê um nome (até 200 caracteres).")]
+    for name, limit in (("group", 120), ("reference", 300)):
+        value = getattr(data, name)
+        if not isinstance(value, str) or len(value) > limit:
+            errors[name] = [gettext("Use até %(limit)s caracteres.") % {"limit": limit}]
+    values: dict[str, Any] = {"category": "", "unit": "", "daily_min": None, "daily_max": None}
+    if data.kind in (ScopeKind.INGREDIENT, ScopeKind.PHYTOTHERAPIC):
+        categories = _categories(actor) - {"injectable"} | {code for code, _label in custom_categories(actor=actor)}
+        if data.category not in categories:
+            errors["category"] = [gettext("Escolha a categoria.")]
+        if data.unit not in UNITS:
+            errors["unit"] = [gettext("Escolha a unidade.")]
+        try:
+            low = _range_value(data.daily_min, "daily_min")
+            high = _range_value(data.daily_max, "daily_max")
+        except InvalidInput as error:
+            errors.update(error.errors)
+            low = high = None
+        if low is not None and high is not None and low > high:
+            errors["daily_max"] = [gettext("O máximo diário deve ser maior que o mínimo.")]
+        values = {"category": data.category, "unit": data.unit, "daily_min": low, "daily_max": high}
+    elif data.category or data.unit or data.daily_min is not None or data.daily_max is not None:
+        errors["kind"] = [gettext("Categoria não tem unidade nem faixa de dose.")]
+    if errors:
+        raise InvalidInput(errors)
+    return {
+        "kind": data.kind,
+        "label": data.label.strip(),
+        "group": data.group.strip(),
+        "reference": data.reference.strip(),
+        **values,
+    }
 
 
 class NutritionService(ServiceAPI):
@@ -460,10 +574,16 @@ class NutritionService(ServiceAPI):
         """
         policies.require_workspace(actor)
         enabled = set(_selection_rows(actor).filter(enabled=True).values_list("kind", "item_code"))
+        from .council import custom_items
+
         rows = ScopeCatalogItem.objects.filter(is_current=True).order_by("kind", "group", "label", "code")
-        return tuple(
+        package = tuple(
             ScopeItemInfo(row.kind, row.code, row.label, row.group, row.reference, (row.kind, row.code) in enabled)
             for row in rows
+        )
+        return package + tuple(
+            _custom_info(row, (row.kind, row.code) in enabled)
+            for row in custom_items(actor=actor, include_inactive=True)
         )
 
     @service_method(read_only=True, since="0.1.0")
@@ -501,7 +621,10 @@ class NutritionService(ServiceAPI):
             raise InvalidInput({"note": [gettext("Use até 300 caracteres.")]})
         if not isinstance(enabled, tuple) or not all(isinstance(pair, tuple) and len(pair) == 2 for pair in enabled):
             raise InvalidInput({"enabled": [gettext("Use pares (tipo, código).")]})
+        from .council import custom_items
+
         catalog = set(ScopeCatalogItem.objects.filter(is_current=True).values_list("kind", "code"))
+        catalog |= {(row.kind, row.code) for row in custom_items(actor=actor)}
         wanted = set(enabled)
         unknown = wanted - catalog
         if unknown:
@@ -543,6 +666,95 @@ class NutritionService(ServiceAPI):
             elif row.enabled != want:
                 common.apply_changes(row, {"enabled": want, **decision})
         return _scope_version(list(rows.values()))
+
+    @service_method(read_only=False, since="0.2.0")
+    def add_scope_item(self, *, actor: Any, data: ScopeItemInput, idempotency_key: str) -> ScopeItemInfo:
+        """Add an item of the organization to the list (#89): it comes not enabled, like the package's.
+
+        Autorização: a mesma de ``set_scope`` (``can_configure_scope``).
+        Erros: Forbidden para quem não pode configurar; NotFound sem espaço legível; InvalidInput por
+        campo (``kind``, ``label``, ``group``, ``reference``, ``category``, ``unit``, ``daily_min``,
+        ``daily_max``) ou quando já há item próprio com o mesmo nome e tipo.
+        Efeitos: grava o item com o código ``org.<nome>`` e quem o cadastrou (conselho); a mesma chave
+        devolve o já criado.
+        """
+        if not self.can_configure_scope(actor=actor):
+            raise Forbidden(
+                gettext("Só um nutricionista com conselho ativo e acesso de administração altera esta lista.")
+            )
+        values = _clean_custom_item(data, actor=actor)
+        key = common.key(idempotency_key)
+        container = policies.require_workspace_create(ScopeCustomItem, actor=actor)
+        sysid = common.deterministic_id("scope-item", actor, key)
+        rows = policies.workspace_queryset(ScopeCustomItem, actor=actor, action="read")
+        row = rows.filter(pk=sysid).first()
+        if row is None:
+            code = f"org.{_slug(values['label'])}"
+            if rows.filter(code=code).exists():
+                raise InvalidInput({"label": [gettext("Já há um item próprio com este nome.")]})
+            row = ScopeCustomItem(
+                sysid=sysid,
+                organization_id=container.organization_id,
+                workspace=container,
+                code=code,
+                author_id=actor.pk,
+                author_council_label=council_scope(actor=actor).council_label[:40],
+                **values,
+            )
+            row.save()
+        enabled = _selection_rows(actor).filter(kind=row.kind, item_code=row.code, enabled=True).exists()
+        return _custom_info(row, enabled)
+
+    @service_method(read_only=False, since="0.2.0")
+    def set_scope_item_active(
+        self, *, actor: Any, item_id: UUID, active: bool, expected_revision: int
+    ) -> ScopeItemInfo:
+        """Deactivate (or reactivate) an item of the organization; deactivating also takes it out of the selection.
+
+        Autorização: a mesma de ``set_scope``.
+        Erros: Forbidden para quem não pode configurar; NotFound para item ilegível; InvalidInput para
+        ``active`` que não é sim ou não; Conflict("stale_revision").
+        Efeitos: marca ``is_active`` (nada é apagado); documento já emitido não muda.
+        """
+        from django.utils import timezone
+
+        if not self.can_configure_scope(actor=actor):
+            raise Forbidden(
+                gettext("Só um nutricionista com conselho ativo e acesso de administração altera esta lista.")
+            )
+        if type(active) is not bool:
+            raise InvalidInput({"active": [gettext("Informe sim ou não.")]})
+        row = (
+            policies.workspace_queryset(ScopeCustomItem, actor=actor, action="update")
+            .filter(pk=as_uuid(item_id, field="item_id"))
+            .select_for_update()
+            .first()
+        )
+        if row is None:
+            raise NotFound()
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, {"is_active": active})
+        if not active:
+            scope = council_scope(actor=actor)
+            for selection in policies.workspace_queryset(
+                NutritionistScopeSelection, actor=actor, action="update"
+            ).filter(kind=row.kind, item_code=row.code, enabled=True):
+                common.apply_changes(
+                    selection,
+                    {
+                        "enabled": False,
+                        "decided_by_id": actor.pk,
+                        "decided_by_council_label": scope.council_label[:40],
+                        "decided_at": timezone.now(),
+                        "note": gettext("Item próprio desativado."),
+                    },
+                )
+        return _custom_info(
+            row,
+            False
+            if not active
+            else _selection_rows(actor).filter(kind=row.kind, item_code=row.code, enabled=True).exists(),
+        )
 
     # ------------------------------------------------------------------ validation by the organization
 
@@ -3940,15 +4152,18 @@ class IngredientInfo:
     allowed: bool
 
 
-def _categories() -> set[str]:
+def _categories(actor: Any) -> set[str]:
+    from .council import custom_categories
+
     codes = set(
         ScopeCatalogItem.objects.filter(kind="supplement_category", is_current=True).values_list("code", flat=True)
     )
-    return codes | {"injectable"}
+    return codes | {code for code, _label in custom_categories(actor=actor)} | {"injectable"}
 
 
-def _clean_product(data: object) -> dict[str, Any]:
+def _clean_product(data: object, *, actor: Any) -> dict[str, Any]:
     from .calc.supplements import IngredientError, check_ingredients
+    from .council import ingredient_catalog
 
     if not isinstance(data, ProductInput):
         raise InvalidInput({"data": [gettext("Use ProductInput.")]})
@@ -3957,14 +4172,16 @@ def _clean_product(data: object) -> dict[str, Any]:
         errors["name"] = [gettext("Dê um nome (até 160 caracteres).")]
     if data.kind not in PRODUCT_KINDS:
         errors["kind"] = [gettext("Escolha produto industrializado ou fórmula manipulada.")]
-    if not isinstance(data.category, str) or data.category not in _categories():
+    if not isinstance(data.category, str) or data.category not in _categories(actor):
         errors["category"] = [gettext("Escolha a categoria.")]
     for name, value in (("unit_label", data.unit_label), ("default_route", data.default_route)):
         if not isinstance(value, str) or not 1 <= len(value.strip()) <= 40:
             errors[name] = [gettext("Use de 1 a 40 caracteres.")]
     clean: tuple[tuple[str, Decimal, str], ...] = ()
     try:
-        clean = check_ingredients(data.ingredients if isinstance(data.ingredients, tuple) else ())
+        clean = check_ingredients(
+            data.ingredients if isinstance(data.ingredients, tuple) else (), ingredient_catalog(actor=actor)
+        )
     except IngredientError as error:
         errors[f"ingredients.{error.code}" if error.code else "ingredients"] = [_ingredient_message(error.reason)]
     if errors:
@@ -4024,15 +4241,17 @@ class ProductService(ServiceAPI):
         Erros: NotFound sem espaço legível.
         Efeitos: nenhum.
         """
-        from .calc.supplements import ingredients
-
         policies.require_workspace(actor)
         scope = council_scope(actor=actor)
         return tuple(
             IngredientInfo(
-                item.code, item.name, item.category, item.unit, scope.active and scope.allows("ingredient", item.code)
+                item.code,
+                item.name,
+                item.category,
+                item.unit,
+                scope.active and (scope.allows("ingredient", item.code) or scope.allows("phytotherapic", item.code)),
             )
-            for item in ingredients().values()
+            for item in ingredient_catalog(actor=actor).values()
         )
 
     @service_method(read_only=True, since="0.1.0")
@@ -4063,7 +4282,7 @@ class ProductService(ServiceAPI):
         """
         from .models import SupplementProduct
 
-        values = _clean_product(data)
+        values = _clean_product(data, actor=actor)
         key = common.key(idempotency_key)
         container = policies.require_workspace_create(SupplementProduct, actor=actor)
         sysid = common.deterministic_id("product", actor, key)
@@ -4088,7 +4307,7 @@ class ProductService(ServiceAPI):
         """
         from .models import SupplementProduct
 
-        values = _clean_product(data)
+        values = _clean_product(data, actor=actor)
         if type(is_active) is not bool:
             raise InvalidInput({"is_active": [gettext("Informe sim ou não.")]})
         pk = as_uuid(product_id, field="product_id")
@@ -4145,12 +4364,16 @@ class PrescriptionItemInfo:
 
 @dataclass(frozen=True, slots=True)
 class DoseAlertInfo:
+    """A daily amount above the UL of the age (``kind="ul"``) or out of the organization's daily range
+    (``above_range``/``below_range``, #89; ``ul`` then holds the bound that was crossed)."""
+
     item_id: UUID
     ingredient: str
     name: str
     daily: Decimal
     ul: Decimal
     unit: str
+    kind: str = "ul"
 
 
 @dataclass(frozen=True, slots=True)
@@ -4251,8 +4474,8 @@ def _rx_info(actor: Any, row: Any, *, skipped: int = 0) -> PrescriptionInfo:
             for item in items
         ),
         tuple(
-            DoseAlertInfo(UUID(alert.key), alert.ingredient, alert.name, alert.daily, alert.ul, alert.unit)
-            for alert in alerts(row, items)
+            DoseAlertInfo(UUID(alert.key), alert.ingredient, alert.name, alert.daily, alert.ul, alert.unit, alert.kind)
+            for alert in alerts(row, items, catalog=ingredient_catalog(actor=actor))
         ),
         tuple(row.acknowledged_alerts),
         row.sealed_at is not None,
@@ -4280,7 +4503,7 @@ def _own_rx(actor: Any, prescription_id: object, expected_revision: object) -> A
 def _rx_item_values(actor: Any, data: object, scope: CouncilScope) -> dict[str, Any]:
     """The values of an item, from a product (photographed) or a formula, refused out of the actor's scope."""
     from .calc.supplements import IngredientError, check_ingredients
-    from .council import item_allowed
+    from .council import ingredient_catalog, item_allowed
     from .models import SupplementProduct
 
     if not isinstance(data, PrescriptionItemInput):
@@ -4324,12 +4547,14 @@ def _rx_item_values(actor: Any, data: object, scope: CouncilScope) -> dict[str, 
             }
     else:
         values = {}
-        if not isinstance(data.category, str) or data.category not in _categories():
+        if not isinstance(data.category, str) or data.category not in _categories(actor):
             errors["category"] = [gettext("Escolha a categoria.")]
         if not isinstance(data.display_name, str) or not 1 <= len(data.display_name.strip()) <= 160:
             errors["display_name"] = [gettext("Dê um nome à fórmula (até 160 caracteres).")]
         try:
-            clean = check_ingredients(data.formula if isinstance(data.formula, tuple) else ())
+            clean = check_ingredients(
+                data.formula if isinstance(data.formula, tuple) else (), ingredient_catalog(actor=actor)
+            )
         except IngredientError as error:
             errors[f"formula.{error.code}" if error.code else "formula"] = [_ingredient_message(error.reason)]
             clean = ()
@@ -4616,12 +4841,17 @@ class PrescriptionService(ServiceAPI):
                 raise Forbidden(
                     gettext("A prescrição tem item fora do que você pode prescrever."), code="council_scope"
                 )
-        found = alerts(row, items)
+        catalog = ingredient_catalog(actor=actor)
+        found = alerts(row, items, catalog=catalog)
         if found and not acknowledge_alerts:
-            raise Conflict("dose_alerts", gettext("Há dose acima do limite superior (UL): confirme que está ciente."))
+            raise Conflict(
+                "dose_alerts", gettext("Há dose acima do limite superior ou fora da faixa: confirme que está ciente.")
+            )
         token = _scope_version(list(_selection_rows(actor))).token
         records = RecordsService()
-        body = prescription_text(row, author_name=professional.display_name, council_label=professional.council_label)
+        body = prescription_text(
+            row, author_name=professional.display_name, council_label=professional.council_label, catalog=catalog
+        )
         draft = records.draft_document(
             actor=actor,
             chart_id=row.chart_id,

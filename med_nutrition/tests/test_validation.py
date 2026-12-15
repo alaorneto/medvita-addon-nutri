@@ -229,3 +229,12 @@ def test_the_validation_page(ready):
     page = client_for(clinic.a.admin).get(address)
     assert page.context["validated"] == 1
     assert "Validado pela organização".encode() in page.content and b"Dra. Admin" in page.content
+    validated = next(row for group in page.context["groups"] for row in group["items"] if row.code == "dri")
+    revoke = {
+        "action": "revoke",
+        "validation_id": str(validated.validation.sysid),
+        "revision": validated.validation.revision,
+    }
+    done = client_for(clinic.a.admin).post(address, revoke, follow=True)
+    assert [str(message) for message in done.context["messages"]] == ["Validação revogada."]
+    assert done.context["validated"] == 0

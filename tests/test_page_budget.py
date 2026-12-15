@@ -71,16 +71,10 @@ pytestmark = [
 
 # Routes measured over the budget, each with the issue that brings it back under. The list only
 # shrinks: a route leaves it with the change that makes it fast, and a route not listed fails the test.
-# Since #69 the header highlight and the panels of med_nutrition read the patient's status once per request
-# whatever the charts and the history, and the panels load after the page: the patient's page, registration,
-# timeline and agenda tab are within the budget. Three tabs are not (#81): the chart tab is over 300 ms on a
-# slow runner with the add-on off (Medvita Core v0.12.0), and the add-on still adds about 15 statements a
-# page (the core's savepoints around its contributions, the read trail, the status).
-KNOWN_OVER: dict[str, int] = {
-    "med_nutrition:patient_section": 81,
-    "med_records:patient_labs": 81,
-    "med_records:patient_section": 81,
-}
+# Empty since #81: on the core v0.29.0 (one savepoint per slot, the authorized queryset built once per
+# request) and the Medvita Core v0.15.0 (the chart tab and the read trail cheaper), every page is within
+# the budget with the add-on on, the chart, labs and nutrition tabs included.
+KNOWN_OVER: dict[str, int] = {}
 
 
 class _Links(HTMLParser):

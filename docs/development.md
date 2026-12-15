@@ -12,7 +12,7 @@ medvita-addon-nutri/      <- raiz do repositório git; não é pacote Python
   tests/apps/nutri_reference/  <- app de referência do harness (nunca publicada)
 ```
 
-O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.27.0`; `MEDVITA_CORE_REF`, hoje `v0.12.0`):
+O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.29.0`; `MEDVITA_CORE_REF`, hoje `v0.15.0`):
 
 ```bash
 uv venv --python 3.14 .venv
@@ -45,6 +45,8 @@ No PowerShell: `python tools/devenv.py --powershell | Invoke-Expression`.
 | `TEST_DATABASE_URL` | banco de teste com a role `skeleton_runtime` (asserções) |
 | `TEST_MIGRATION_DATABASE_URL` | o mesmo banco com a role `skeleton_owner` (migrations) |
 | `SKELETON_TEST_PG_DUMP` | opcional: caminho do `pg_dump` da mesma versão do servidor |
+| `SKELETON_TEST_TEMPLATE_CACHE` | opcional: diretório do cache do template (padrão `var/test-template-cache`); `0` desliga |
+| `SKELETON_TEST_SCHEMA_REUSE` | opcional: `0` recria o schema em todo teste, sem reaproveitamento |
 
 As duas URLs têm senha: ficam no ambiente ou num `.env` na raiz, que o Git ignora e que os settings do hospedeiro leem. O script nunca as imprime. No Windows, escreva os caminhos do `.env` com barra normal (`C:/.../pg_dump.exe`): carregado pelo bash (`set -a; . ./.env`), a barra invertida some, o `pg_dump` não é achado e cada teste migra o banco do zero.
 
@@ -62,7 +64,12 @@ Para rodar em paralelo (`-n N`), provisione também um banco por worker: `nutri_
 
 Sem PostgreSQL instalado, o script `tools/dev_postgres.py` de um clone do Skeleton (na mesma tag) sobe um servidor descartável, sem Docker, com `local_skeleton_test` e um banco por worker (`start --workers 8`); `env` mostra as URLs a copiar para o `.env`. O servidor é por checkout do Skeleton: para não dividir o banco de teste com outro repositório, copie o script e o `deploy/postgres/bootstrap.sql` da tag para uma pasta só deste repositório (por exemplo `var/pgroot/tools/` e `var/pgroot/deploy/postgres/`, ignoradas pelo Git) e rode de lá.
 
-A fixture migra o schema uma vez por worker e, antes de cada teste, o recria a partir de um `pg_dump` dele. Sem `pg_dump`, ou com `MED_TEST_SCHEMA_TEMPLATE=0`, cada teste migra do zero.
+A fixture usa o cache do template e o reaproveitamento do schema do kit de testes do núcleo (`skeleton.testing.schema`, #84):
+
+- **Cache do template entre execuções.** O `pg_dump` do schema migrado fica em `var/test-template-cache`. A chave cobre todos os arquivos das apps carregadas fora de uma distribuição instalada (as daqui, a de referência e as do Core em `MEDVITA_CORE_DIR`), o `conftest.py`, as versões do núcleo, das bibliotecas, do PostgreSQL e do `pg_dump`, as apps instaladas e as variáveis `SKELETON_*`. Editar só testes mantém o cache; editar uma app, daqui ou do Core, migra de novo. Sem o template no cache, um worker migra e os outros esperam por ele. `SKELETON_TEST_TEMPLATE_CACHE=0` desliga o cache e qualquer outro valor muda o diretório; no CI, o job usa um diretório vazio, e por isso migra uma vez.
+- **Reaproveitamento do schema entre testes.** Antes de cada teste, o kit apaga como `skeleton_owner` as linhas que o teste anterior gravou, devolve as sequências e confere que nada mais mudou; uma mudança de estrutura, de linha semeada pelas migrations, um erro ou uma dúvida dá a recriação do schema a partir do template. `SKELETON_TEST_SCHEMA_REUSE=0` recria o schema em todo teste.
+
+A execução termina com uma linha de quantos schemas foram migrados, lidos do cache, recriados e reaproveitados, e dos motivos de cada recriação. Sem `pg_dump`, ou com `MED_TEST_SCHEMA_TEMPLATE=0`, cada teste migra do zero.
 
 ## Comandos
 

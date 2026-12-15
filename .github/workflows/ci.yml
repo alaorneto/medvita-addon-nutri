@@ -22,9 +22,9 @@ env:
   # Tags da release do núcleo e do Medvita Core instaladas: são as versões mínimas de
   # compatibility.skeleton e das dependências io.medvita.* dos manifestos e as referências do
   # AGENTS.md da raiz; sobem todas na mesma mudança (docs/development.md, "Trocar o núcleo ou o Core").
-  SKELETON_REF: v0.27.0
+  SKELETON_REF: v0.29.0
   SKELETON_REPOSITORY: alaorneto/skeleton
-  MEDVITA_CORE_REF: v0.12.0
+  MEDVITA_CORE_REF: v0.15.0
   MEDVITA_CORE_REPOSITORY: alaorneto/medvita-core
   RUFF_VERSION: "0.17.4"
   # As apps deste repositório que viram pacote, na ordem de carga. Cada epic acrescenta a sua
@@ -62,7 +62,10 @@ jobs:
             -c fsync=off -c synchronous_commit=off -c full_page_writes=off
             -c max_locks_per_transaction=2048
         ports: ["5432:5432"]
+        # O modelo do schema (pg_dump) traz as tabelas de referência do Core (CID-10, TUSS, LOINC):
+        # recriá-lo pede mais memória compartilhada que os 64 MB de /dev/shm do Docker.
         options: >-
+          --shm-size=1g
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
@@ -109,6 +112,10 @@ jobs:
       - name: Nenhuma migration pendente
         run: python -m django makemigrations --check --dry-run
       - name: Testes
+        # O cache do template é um diretório vazio do job: um worker migra de verdade, os outros
+        # leem o template dele (#84).
+        env:
+          SKELETON_TEST_TEMPLATE_CACHE: ${{ runner.temp }}/schema-template-cache
         run: python -m pytest -q -n "${WORKERS}"
 
   performance:
@@ -120,9 +127,16 @@ jobs:
         image: postgres:16.15
         env:
           POSTGRES_PASSWORD: ci-superuser-only
-          POSTGRES_INITDB_ARGS: -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+          # Recriar o schema numa transação trava todas as tabelas dele de uma vez; com o Core v0.15
+          # elas não cabem mais na tabela de travas padrão (max_locks_per_transaction=64).
+          POSTGRES_INITDB_ARGS: >-
+            -c fsync=off -c synchronous_commit=off -c full_page_writes=off
+            -c max_locks_per_transaction=2048
         ports: ["5432:5432"]
+        # O modelo do schema (pg_dump) traz as tabelas de referência do Core (CID-10, TUSS, LOINC):
+        # recriá-lo pede mais memória compartilhada que os 64 MB de /dev/shm do Docker.
         options: >-
+          --shm-size=1g
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:

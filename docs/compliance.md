@@ -41,7 +41,7 @@ Responsabilidade do deployment, fora do código: RNF-05, RNF-09, RNF-10 e RNF-11
 
 ## Dados pessoais e de saúde
 
-As regras são as do Medvita Core ([conformidade do Core](https://github.com/alaorneto/medvita-core/blob/v0.12.0/docs/compliance.md)) e valem integralmente para as apps daqui:
+As regras são as do Medvita Core ([conformidade do Core](https://github.com/alaorneto/medvita-core/blob/v0.15.0/docs/compliance.md)) e valem integralmente para as apps daqui:
 
 - Dado pessoal em `TableSpec.personal_fields`; conteúdo clínico (medidas, avaliações, inquéritos, planos, prescrições, restrições, orientação ao paciente, notas internas) em `sensitive_fields`.
 - Payload de evento, snapshot de notificação, log, URL, título de página e nome de arquivo nunca levam dado pessoal nem de saúde: levam `sysid`, código comercial e situação.

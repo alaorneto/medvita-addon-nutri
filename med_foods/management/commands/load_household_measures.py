@@ -1,7 +1,8 @@
 """Load the household measures of a loaded table version from the canonical CSV file.
 
-    python -m django load_household_measures pof medidas.csv --version pof-2017            # validates
-    python -m django load_household_measures pof medidas.csv --version pof-2017 --confirm  # writes
+    python -m django load_household_measures pof medidas.csv --version pof-2008-2009            # validates
+    python -m django load_household_measures pof medidas.csv --version pof-2008-2009 --confirm  # writes
+    python -m django load_household_measures pof --packaged --confirm  # the measures shipped in refdata/
 
 Every ``source_code`` must exist in that version of the table. Like ``load_food_table``: the whole
 file is validated first, an error names the line, nothing is written without ``--confirm``, and
@@ -28,14 +29,28 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser):
         parser.add_argument("source", choices=("taco", "pof"))
-        parser.add_argument("path", type=Path)
-        parser.add_argument("--version", dest="table_version", required=True, help="The loaded table version.")
+        parser.add_argument("path", type=Path, nargs="?")
+        parser.add_argument("--version", dest="table_version", help="The loaded table version.")
+        parser.add_argument("--packaged", action="store_true", help="Load the measures shipped in refdata/.")
         parser.add_argument("--confirm", action="store_true", help="Write the measures (without it, only validate).")
 
-    def handle(self, *args, source: str, path: Path, table_version: str, confirm: bool, **options):
+    def handle(self, *args, source: str, path, table_version, confirm: bool, packaged: bool = False, **options):
         from ...catalog import CatalogError, check_version, read_file, read_measures
         from ...models import Food, FoodSource, HouseholdMeasure
+        from ...packaged import MEASURES, PackagedFileError, checked
 
+        if packaged:
+            if path is not None or table_version:
+                raise CommandError("--packaged takes neither a file nor --version.")
+            if source not in MEASURES:
+                raise CommandError(f"No measures of {source} are packaged.")
+            try:
+                path = checked(MEASURES[source][0])
+            except PackagedFileError as error:
+                raise CommandError(str(error)) from None
+            table_version = MEASURES[source][1]
+        elif path is None or not table_version:
+            raise CommandError("Give the file and --version, or --packaged.")
         if not path.is_file():
             raise CommandError("File not found.")
         try:

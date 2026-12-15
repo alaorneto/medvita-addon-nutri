@@ -19,7 +19,7 @@ class SourceCode(models.TextChoices):
     """The composition tables the app knows. ``tbca`` is reserved: not loaded in this version (D-04)."""
 
     TACO = "taco", gettext_lazy("TACO (NEPA/Unicamp)")
-    POF = "pof", gettext_lazy("POF 2017–2018 (IBGE)")
+    POF = "pof", gettext_lazy("POF (IBGE)")
     TBCA = "tbca", gettext_lazy("TBCA (USP/FoRC)")
 
 

@@ -31,8 +31,8 @@ def test_clean_vector_keeps_known_codes_as_canonical_text():
         ({"protein_g": "abc"}, "not_a_number"),
         ({"protein_g": 1.5}, "not_a_number"),
         ({"protein_g": "NaN"}, "not_a_number"),
-        ({"protein_g": "101"}, "too_large"),
-        ({"energy_kcal": "901"}, "too_large"),
+        ({"protein_g": "101.5"}, "too_large"),
+        ({"energy_kcal": "911"}, "too_large"),
         ((("protein_g", "1"), ("protein_g", "2")), "repeated"),
     ],
 )

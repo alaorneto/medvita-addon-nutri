@@ -59,9 +59,10 @@ BY_CODE: dict[str, Nutrient] = {item.code: item for item in NUTRIENTS}
 CODES: tuple[str, ...] = tuple(BY_CODE)
 # The four values every plan and survey shows first.
 MACROS = ("energy_kcal", "protein_g", "carbohydrate_g", "lipid_g")
-# Upper bound of a value per 100 g: a gram value above 100 g per 100 g is a typing error; energy
-# above 900 kcal per 100 g (pure fat) too.
-_MAXIMUM = {"g": Decimal(100), "kcal": Decimal(900), "mg": Decimal(100000), "mcg": Decimal(10000000)}
+# Upper bound of a value per 100 g, against typing errors: about 100 g per 100 g and 900 kcal (pure
+# fat), with the margin of the rounding of compiled tables (POF 2008-2009: olive oil with 100.43 g of
+# lipids, lard with 902 kcal).
+_MAXIMUM = {"g": Decimal(101), "kcal": Decimal(910), "mg": Decimal(100000), "mcg": Decimal(10000000)}
 
 
 class NutrientError(ValueError):

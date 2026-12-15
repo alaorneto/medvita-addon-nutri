@@ -91,7 +91,15 @@ Se `python -m django <comando>` não achar um comando do núcleo com os settings
 
 ## Tabelas de alimentos no ambiente
 
-O banco nasce sem tabela de composição: a migration nunca carrega catálogo. Para navegar com dados, carregue as amostras do carregador (que **não** são dados de referência, veja `med_foods/tests/data/README.md`) ou a tabela oficial convertida (`tools/README.md`):
+O banco nasce sem tabela de composição: a migration nunca carrega catálogo. Para navegar com dados, carregue as amostras do carregador (que **não** são dados de referência, veja `med_foods/tests/data/README.md`) ou as tabelas oficiais que vão no pacote (`med_foods/refdata/README.md`):
+
+```bash
+python -m django load_food_table taco --packaged --confirm
+python -m django load_food_table pof --packaged --confirm
+python -m django load_household_measures pof --packaged --confirm
+```
+
+As amostras:
 
 ```bash
 python -m django load_food_groups --version v1 --confirm

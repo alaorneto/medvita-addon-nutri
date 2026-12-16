@@ -2,6 +2,44 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.2.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.1.0...v0.2.0) — 2026-12-16
+
+### ⚠ Mudanças incompatíveis
+
+- **deps:** run on the core v0.29.0 and the Medvita Core v0.15.0 (PR [#87](https://github.com/alaorneto/medvita-addon-nutri/pull/87)) — `!` em a153043: run on the core v0.29.0 and the Medvita Core v0.15.0; BREAKING CHANGE em a153043: the packages require the core >=0.29.0,<0.30.0 and the; `!` em título do PR: run on the core v0.29.0 and the Medvita Core v0.15.0; label `breaking-change`; Os pacotes passam a exigir o núcleo >=0.29.0,<0.30.0 e o Medvita Core v0.15.0; instalação em núcleo anterior é recusada
+
+### Funcionalidades
+
+- Validar pela organização as fórmulas e os dados de referência ([#88](https://github.com/alaorneto/medvita-addon-nutri/issues/88)) — PR [#96](https://github.com/alaorneto/medvita-addon-nutri/pull/96)
+- Cadastrar itens próprios na lista de prescrição, com faixa de dose ([#89](https://github.com/alaorneto/medvita-addon-nutri/issues/89)) — PR [#96](https://github.com/alaorneto/medvita-addon-nutri/pull/96)
+- Levar no pacote as tabelas oficiais TACO e POF ([#90](https://github.com/alaorneto/medvita-addon-nutri/issues/90)) — PR [#96](https://github.com/alaorneto/medvita-addon-nutri/pull/96)
+- Receitas com cálculo por porção e receita no plano ([#91](https://github.com/alaorneto/medvita-addon-nutri/issues/91)) — PR [#100](https://github.com/alaorneto/medvita-addon-nutri/pull/100)
+- Lista de compras a partir do plano ([#92](https://github.com/alaorneto/medvita-addon-nutri/issues/92)) — PR [#100](https://github.com/alaorneto/medvita-addon-nutri/pull/100)
+- Fotos de evolução por pose com comparação ([#93](https://github.com/alaorneto/medvita-addon-nutri/issues/93)) — PR [#100](https://github.com/alaorneto/medvita-addon-nutri/pull/100)
+- Importar bioimpedância por CSV ([#94](https://github.com/alaorneto/medvita-addon-nutri/issues/94)) — PR [#100](https://github.com/alaorneto/medvita-addon-nutri/pull/100)
+- Periodização esportiva com metas por fase ([#95](https://github.com/alaorneto/medvita-addon-nutri/issues/95)) — PR [#100](https://github.com/alaorneto/medvita-addon-nutri/pull/100)
+
+### Melhorias
+
+- Levar as telas de nutrição aos padrões v4 ([#71](https://github.com/alaorneto/medvita-addon-nutri/issues/71)) — PR [#83](https://github.com/alaorneto/medvita-addon-nutri/pull/83)
+- Trazer de volta ao orçamento as abas Prontuário, Exames e Nutrição com o add-on ([#81](https://github.com/alaorneto/medvita-addon-nutri/issues/81)) — PR [#87](https://github.com/alaorneto/medvita-addon-nutri/pull/87)
+
+### Documentação
+
+- Alinhar a documentação do Medvita Nutri ao sistema de design v6 ([#72](https://github.com/alaorneto/medvita-addon-nutri/issues/72)) — PR [#73](https://github.com/alaorneto/medvita-addon-nutri/pull/73)
+
+### Manutenção
+
+- Medir no orçamento de 300 ms as páginas do paciente com a app de nutrição ativa ([#68](https://github.com/alaorneto/medvita-addon-nutri/issues/68)) — PR [#74](https://github.com/alaorneto/medvita-addon-nutri/pull/74)
+- Subir o núcleo para v0.27 e o Medvita Core para v0.12 ([#76](https://github.com/alaorneto/medvita-addon-nutri/issues/76)) — PR [#79](https://github.com/alaorneto/medvita-addon-nutri/pull/79)
+- Atualizar o skill dev-workflow para a 1.3.1 (gatilho do workflow de evidências) ([#77](https://github.com/alaorneto/medvita-addon-nutri/issues/77)) — PR [#78](https://github.com/alaorneto/medvita-addon-nutri/pull/78)
+- Subir o núcleo para v0.29 e o Medvita Core para v0.15 ([#86](https://github.com/alaorneto/medvita-addon-nutri/issues/86)) — PR [#87](https://github.com/alaorneto/medvita-addon-nutri/pull/87)
+- Usar o cache do template e o reaproveitamento do schema do kit de testes do núcleo ([#84](https://github.com/alaorneto/medvita-addon-nutri/issues/84)) — PR [#87](https://github.com/alaorneto/medvita-addon-nutri/pull/87)
+- Publicar os pacotes assinados e fechar o gate G1 pelas decisões de 2026-12-15 ([#47](https://github.com/alaorneto/medvita-addon-nutri/issues/47)) — PR [#96](https://github.com/alaorneto/medvita-addon-nutri/pull/96)
+- **release:** publish the signed packages and the source index (PR [#65](https://github.com/alaorneto/medvita-addon-nutri/pull/65)) — parte de [#47](https://github.com/alaorneto/medvita-addon-nutri/issues/47)
+- **deps:** Bump anthropics/claude-code-action from 1.0.290 to 1.0.295 (PR [#66](https://github.com/alaorneto/medvita-addon-nutri/pull/66))
+- **deps:** Bump anthropics/claude-code-action from 1.0.296 to 1.0.298 (PR [#97](https://github.com/alaorneto/medvita-addon-nutri/pull/97))
+
 ## [0.1.0](https://github.com/alaorneto/medvita-addon-nutri/releases/tag/v0.1.0) — 2026-12-01
 
 ### Funcionalidades

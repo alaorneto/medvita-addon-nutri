@@ -1,8 +1,9 @@
 """Service API of the food app: the only module other apps may import (docs/service-api.md).
 
 Every method reads the clinic's library first: without reading it, the actor gets ``NotFound``
-(default deny), also for the global tables. Global foods are referenced as ``g:<sysid>`` and the
-clinic's own as ``c:<sysid>``; a reference of another organization answers like an unknown one.
+(default deny), also for the global tables. Global foods are referenced as ``g:<sysid>``, the
+clinic's own as ``c:<sysid>`` and its recipes as ``r:<sysid>`` (#91); a reference of another
+organization answers like an unknown one.
 """
 
 from __future__ import annotations
@@ -24,10 +25,12 @@ from .compute import (
     ItemInput,
     Nutrient,
     NutrientTotals,
+    RecipeTotals,
     fold,
     nutrients,
     parse_ref,
     per_100g,
+    recipe_totals,
     round_output,
     sum_items,
 )
@@ -40,9 +43,11 @@ from .models import (
     FoodSource,
     HouseholdMeasure,
     LabelSource,
+    Recipe,
+    RecipeItem,
     SourceCode,
 )
-from .nutrients import read_vector
+from .nutrients import CODES, read_vector
 from .registration import LIBRARY_TABLE
 
 APP_LABEL = "med_foods"
@@ -68,6 +73,12 @@ __all__ = [
     "FoodSourceInfo",
     "FoodVector",
     "MeasureInfo",
+    "RecipeInfo",
+    "RecipeInput",
+    "RecipeItemInfo",
+    "RecipeTotals",
+    "RecipeTotalsInfo",
+    "recipe_totals",
 ]
 
 
@@ -169,6 +180,65 @@ class CustomFoodInfo:
     revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class RecipeInput:
+    """A recipe of the clinic: ``yield_grams`` is the weight after preparation (empty: the sum of the ingredients)."""
+
+    name: str
+    servings: int = 1
+    yield_grams: Decimal | None = None
+    instructions: str = ""
+    group_code: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeItemInfo:
+    """An ingredient, with the photograph of the food taken when it was added."""
+
+    sysid: UUID
+    ref: str
+    name: str
+    grams: Decimal
+    position: int
+    nutrients: tuple[tuple[str, Decimal], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeTotalsInfo:
+    """The totals of a recipe, unrounded: whole, per serving and per 100 g; ``incomplete`` as in ``NutrientTotals``."""
+
+    total: tuple[tuple[str, Decimal], ...]
+    per_serving: tuple[tuple[str, Decimal], ...]
+    per_100g: tuple[tuple[str, Decimal], ...]
+    grams: Decimal
+    yield_grams: Decimal
+    serving_grams: Decimal
+    incomplete: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class RecipeInfo:
+    """A recipe with its ingredients and totals; ``totals`` is ``None`` while it has no ingredient.
+
+    ``nutrients`` is what a plan photographs (per 100 g, only the complete nutrients).
+    """
+
+    sysid: UUID
+    ref: str
+    library_id: UUID
+    name: str
+    servings: int
+    yield_grams: Decimal | None
+    instructions: str
+    group_code: str
+    is_active: bool
+    revision: int
+    nutrients: tuple[tuple[str, Decimal], ...]
+    serving_grams: Decimal | None
+    items: tuple[RecipeItemInfo, ...]
+    totals: RecipeTotalsInfo | None
+
+
 def _vector(stored: dict | None) -> tuple[tuple[str, Decimal], ...]:
     return tuple(read_vector(stored).items())
 
@@ -202,6 +272,103 @@ def _custom_info(row: CustomFood) -> CustomFoodInfo:
 
 def _custom_version(row: CustomFood) -> str:
     return f"{CUSTOM_SOURCE}-r{row.revision}"
+
+
+def _recipe_version(row: Recipe) -> str:
+    return f"recipe-r{row.revision}"
+
+
+def _item_info(row: RecipeItem) -> RecipeItemInfo:
+    return RecipeItemInfo(row.pk, row.food_ref, row.food_name, row.grams, row.position, _vector(row.nutrients))
+
+
+def _totals_info(totals: RecipeTotals | None) -> RecipeTotalsInfo | None:
+    if totals is None:
+        return None
+    return RecipeTotalsInfo(
+        totals.total.values,
+        totals.per_serving,
+        totals.per_100g,
+        totals.grams,
+        totals.yield_grams,
+        totals.serving_grams,
+        tuple(code for code in CODES if code in totals.incomplete),
+    )
+
+
+def _totals(row: Recipe, items: tuple[RecipeItemInfo, ...]) -> RecipeTotals | None:
+    if not items:
+        return None
+    return recipe_totals(
+        (ItemInput(item.grams, dict(item.nutrients)) for item in items),
+        servings=row.servings,
+        yield_grams=row.yield_grams,
+    )
+
+
+def _recipe_info(row: Recipe, items: tuple[RecipeItemInfo, ...]) -> RecipeInfo:
+    return RecipeInfo(
+        row.pk,
+        str(FoodRef("r", row.pk)),
+        row.library_id,
+        row.name,
+        row.servings,
+        row.yield_grams,
+        row.instructions,
+        row.group_code,
+        row.is_active,
+        row.revision,
+        _vector(row.nutrients),
+        row.serving_grams,
+        items,
+        _totals_info(_totals(row, items)),
+    )
+
+
+def _readable_recipes(actor: Any) -> Any:
+    from skeleton.access.policies import authorized_queryset
+
+    return authorized_queryset(Recipe, user=actor, action="read")
+
+
+def _recipe_items(actor: Any, recipe_ids: list[UUID]) -> dict[UUID, tuple[RecipeItemInfo, ...]]:
+    """The ingredients of the recipes, one query whatever the number of recipes."""
+    from skeleton.access.policies import authorized_queryset
+
+    found: dict[UUID, list[RecipeItemInfo]] = {pk: [] for pk in recipe_ids}
+    if recipe_ids:
+        rows = authorized_queryset(RecipeItem, user=actor, action="read").filter(recipe_id__in=recipe_ids)
+        for row in rows.order_by("position", "sysid"):
+            found[row.recipe_id].append(_item_info(row))
+    return {pk: tuple(items) for pk, items in found.items()}
+
+
+def _refresh_recipe(actor: Any, row: Recipe, values: dict[str, Any] | None = None) -> RecipeInfo:
+    """Save the changed fields and the recalculated vector and serving of the recipe (one save, one revision)."""
+    from .services import nutrient_vector
+
+    values = dict(values or {})
+    original = {name: getattr(row, name) for name in values}
+    for name, value in values.items():
+        setattr(row, name, value)  # the totals use the new servings and yield
+    items = _recipe_items(actor, [row.pk])[row.pk]
+    totals = _totals(row, items)
+    for name, value in original.items():
+        setattr(row, name, value)  # so that apply_changes sees what changes
+    try:
+        vector = nutrient_vector(dict(totals.vector)) if totals else {}
+    except InvalidInput:
+        raise InvalidInput(
+            {"yield_grams": [gettext("O rendimento deixa a receita com mais de 100 g por 100 g: confira o peso.")]}
+        ) from None
+    serving = None
+    if totals is not None:
+        from decimal import ROUND_HALF_EVEN
+
+        serving = totals.serving_grams.quantize(Decimal("0.001"), rounding=ROUND_HALF_EVEN)
+    values.update({"nutrients": vector, "serving_grams": serving})
+    common.apply_changes(row, values)
+    return _recipe_info(row, items)
 
 
 def _library(actor: Any, *, write: bool = False) -> FoodLibrary:
@@ -368,7 +535,7 @@ class FoodService(ServiceAPI):
         """Foods whose name starts with the words (first) or contains all of them, without accents.
 
         ``sources`` limits the global tables by code (``taco``, ``pof``; current versions only);
-        ``include_own`` adds the clinic's active foods.
+        ``include_own`` adds the clinic's active foods and its active recipes with ingredients.
         Autorização: leitura da biblioteca; alimentos próprios só os legíveis.
         Erros: NotFound sem biblioteca legível; InvalidInput para busca acima de 100 caracteres,
         tabela desconhecida, grupo inválido ou limite fora de 1 a 50.
@@ -404,6 +571,21 @@ class FoodService(ServiceAPI):
                         True,
                     )
                 )
+            recipes = _readable_recipes(actor).filter(is_active=True).exclude(nutrients={})
+            if group:
+                recipes = recipes.filter(group_code=group)
+            for row in matching(recipes, words, limit):
+                hits.append(
+                    FoodHit(
+                        str(FoodRef("r", row.pk)),
+                        row.name,
+                        CUSTOM_SOURCE,
+                        _recipe_version(row),
+                        row.group_code,
+                        read_vector(row.nutrients).get("energy_kcal"),
+                        True,
+                    )
+                )
         rows = global_foods(current_sources(sources))
         if group:
             rows = rows.filter(group_code=group)
@@ -428,8 +610,9 @@ class FoodService(ServiceAPI):
         """The vectors of the foods, in the order of ``refs`` (repeated refs once), to photograph in an item.
 
         One query per kind of reference and one per kind of measure, whatever the number of refs.
-        Autorização: leitura da biblioteca; alimentos próprios só os legíveis (inativos também:
-        um item antigo continua reproduzível).
+        Autorização: leitura da biblioteca; alimentos próprios e receitas só os legíveis (inativos
+        também: um item antigo continua reproduzível). Uma receita (``r:``) vem com os nutrientes
+        por 100 g da receita pronta e a medida "Porção da receita".
         Erros: NotFound sem biblioteca legível ou com uma referência inexistente, de outra
         organização ou ilegível; InvalidInput para referência malformada ou mais de 200.
         Efeitos: nenhum.
@@ -439,14 +622,16 @@ class FoodService(ServiceAPI):
         _library(actor)
         wanted = _refs(refs)
         global_ids = [ref.sysid for ref in wanted if ref.is_global]
-        own_ids = [ref.sysid for ref in wanted if not ref.is_global]
+        own_ids = [ref.sysid for ref in wanted if ref.kind == "c"]
+        recipe_ids = [ref.sysid for ref in wanted if ref.is_recipe]
         foods = (
             {row.pk: row for row in Food.objects.filter(pk__in=global_ids).select_related("source")}
             if global_ids
             else {}
         )
         own = {row.pk: row for row in _readable_custom(actor).filter(pk__in=own_ids)} if own_ids else {}
-        if len(foods) != len(global_ids) or len(own) != len(own_ids):
+        recipes = {row.pk: row for row in _readable_recipes(actor).filter(pk__in=recipe_ids)} if recipe_ids else {}
+        if len(foods) != len(global_ids) or len(own) != len(own_ids) or len(recipes) != len(recipe_ids):
             raise NotFound()
         measures: dict[str, list[MeasureInfo]] = {str(ref): [] for ref in wanted}
         if global_ids:
@@ -458,6 +643,10 @@ class FoodService(ServiceAPI):
                 ref = str(FoodRef("c", row.pk))
                 label = row.serving_label or gettext("Porção")
                 measures[ref].append(MeasureInfo(None, ref, label, row.serving_grams, True))
+        for row in recipes.values():
+            if row.serving_grams is not None:
+                ref = str(FoodRef("r", row.pk))
+                measures[ref].append(MeasureInfo(None, ref, gettext("Porção da receita"), row.serving_grams, True))
         mine = authorized_queryset(CustomMeasure, user=actor, action="read").filter(food_ref__in=list(measures))
         for row in mine.order_by("grams", "label"):
             measures[row.food_ref].append(MeasureInfo(row.pk, row.food_ref, row.label, row.grams, True, row.revision))
@@ -474,6 +663,20 @@ class FoodService(ServiceAPI):
                         row.source.version,
                         row.group_code,
                         row.edible_fraction,
+                        _vector(row.nutrients),
+                        tuple(measures[text]),
+                    )
+                )
+            elif ref.is_recipe:
+                row = recipes[ref.sysid]
+                result.append(
+                    FoodVector(
+                        text,
+                        row.name,
+                        CUSTOM_SOURCE,
+                        _recipe_version(row),
+                        row.group_code,
+                        None,
                         _vector(row.nutrients),
                         tuple(measures[text]),
                     )
@@ -660,3 +863,165 @@ class FoodService(ServiceAPI):
         )
         common.check_revision(row, expected_revision)
         row.delete()
+
+    # ------------------------------------------------------------------ recipes (RF-21, #91)
+
+    @service_method(read_only=True, since="0.2.0")
+    def recipes(self, *, actor: Any, include_inactive: bool = False) -> tuple[RecipeInfo, ...]:
+        """The clinic's recipes with their ingredients and totals, by name (the first 500).
+
+        Autorização: leitura da biblioteca e de cada receita.
+        Erros: NotFound sem biblioteca legível.
+        Efeitos: nenhum. Duas consultas, qualquer que seja o número de receitas.
+        """
+        _library(actor)
+        rows = _readable_recipes(actor)
+        if not include_inactive:
+            rows = rows.filter(is_active=True)
+        rows = list(rows.order_by("search_text", "sysid")[:500])
+        items = _recipe_items(actor, [row.pk for row in rows])
+        return tuple(_recipe_info(row, items[row.pk]) for row in rows)
+
+    @service_method(read_only=True, since="0.2.0")
+    def recipe(self, *, actor: Any, recipe_id: UUID) -> RecipeInfo:
+        """One recipe with its ingredients, the totals, the serving and the values per 100 g.
+
+        Autorização: leitura da receita (derivada da biblioteca).
+        Erros: NotFound para receita inexistente, de outra organização ou ilegível.
+        Efeitos: nenhum.
+        """
+        row = common.row(actor, Recipe, recipe_id, field="recipe_id", write=False)
+        return _recipe_info(row, _recipe_items(actor, [row.pk])[row.pk])
+
+    @service_method(read_only=False, since="0.2.0")
+    def create_recipe(self, *, actor: Any, data: RecipeInput, idempotency_key: str | None = None) -> RecipeInfo:
+        """Register a recipe of the clinic, still without ingredients.
+
+        Autorização: alteração na biblioteca.
+        Erros: NotFound sem biblioteca legível; Forbidden se só lê; InvalidInput com o campo para
+        nome vazio, porções fora de 1 a 200, rendimento inválido, grupo desconhecido ou modo de
+        preparo acima de 5.000 caracteres.
+        Efeitos: grava a receita; a mesma chave do mesmo ator devolve a já criada.
+        """
+        from skeleton.access.policies import require_parent_action
+
+        values = _clean_recipe(data)
+        library = _library(actor, write=True)
+        require_parent_action(Recipe, library, user=actor, action="create")
+        row = Recipe(organization_id=library.organization_id, library=library, **values)
+        if idempotency_key is not None:
+            row.sysid = common.deterministic_id("recipe", actor, common.key(idempotency_key))
+            existing = Recipe.objects.filter(pk=row.sysid).first()
+            if existing is not None:
+                return self.recipe(actor=actor, recipe_id=existing.pk)
+        row.save()
+        return _recipe_info(row, ())
+
+    @service_method(read_only=False, since="0.2.0")
+    def update_recipe(self, *, actor: Any, recipe_id: UUID, data: RecipeInput, expected_revision: int) -> RecipeInfo:
+        """Change a recipe, with CAS; the vector per 100 g is recalculated. Plan items keep their photograph.
+
+        Autorização: alteração na receita.
+        Erros: NotFound; Forbidden se só lê; InvalidInput como em ``create_recipe``, e para um
+        rendimento que deixa a receita com mais de 100 g por 100 g; Conflict("stale_revision").
+        Efeitos: grava só o que mudou.
+        """
+        values = _clean_recipe(data)
+        row = common.row(actor, Recipe, recipe_id, field="recipe_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
+        return _refresh_recipe(actor, row, values)
+
+    @service_method(read_only=False, since="0.2.0")
+    def set_recipe_active(self, *, actor: Any, recipe_id: UUID, active: bool, expected_revision: int) -> RecipeInfo:
+        """Deactivate (or reactivate) a recipe: an inactive recipe leaves the search.
+
+        Autorização: alteração na receita.
+        Erros: NotFound; Forbidden se só lê; InvalidInput para ``active`` que não é booleano;
+        Conflict("stale_revision").
+        Efeitos: grava ``is_active``.
+        """
+        if type(active) is not bool:
+            raise InvalidInput({"active": [gettext("Use verdadeiro ou falso.")]})
+        row = common.row(actor, Recipe, recipe_id, field="recipe_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
+        common.apply_changes(row, {"is_active": active})
+        return self.recipe(actor=actor, recipe_id=row.pk)
+
+    @service_method(read_only=False, since="0.2.0")
+    def add_recipe_item(
+        self, *, actor: Any, recipe_id: UUID, ref: str, grams: Decimal, expected_revision: int
+    ) -> RecipeInfo:
+        """Add an ingredient (a table food or one of the clinic's) with the photograph of its vector.
+
+        Autorização: alteração na receita e leitura do alimento.
+        Erros: NotFound para receita ou alimento ilegível; Forbidden se só lê; InvalidInput para
+        referência malformada, uma receita como ingrediente, gramas inválidos ou mais de 60
+        ingredientes; Conflict("stale_revision").
+        Efeitos: grava o ingrediente e recalcula a receita (uma revisão nova).
+        """
+        from skeleton.access.policies import require_parent_action
+
+        from .services import grams as clean_grams
+
+        food = _ref(ref)
+        if food.is_recipe:
+            raise InvalidInput({"ref": [gettext("Uma receita não entra como ingrediente de outra.")]})
+        amount = clean_grams(grams, "grams")
+        row = common.row(actor, Recipe, recipe_id, field="recipe_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
+        (vector,) = self.food_vectors(actor=actor, refs=(str(food),))
+        current = _recipe_items(actor, [row.pk])[row.pk]
+        if len(current) >= MAX_RECIPE_ITEMS:
+            raise InvalidInput({"ref": [gettext("Uma receita tem até 60 ingredientes.")]})
+        require_parent_action(RecipeItem, row, user=actor, action="create")
+        RecipeItem(
+            organization_id=row.organization_id,
+            recipe=row,
+            food_ref=vector.ref,
+            food_name=vector.name[:300],
+            nutrients={code: str(value) for code, value in vector.nutrients},
+            grams=amount,
+            position=max((item.position for item in current), default=0) + 1,
+        ).save()
+        return _refresh_recipe(actor, row)
+
+    @service_method(read_only=False, since="0.2.0")
+    def remove_recipe_item(self, *, actor: Any, recipe_id: UUID, item_id: UUID, expected_revision: int) -> RecipeInfo:
+        """Remove an ingredient (logical delete) and recalculate the recipe.
+
+        Autorização: alteração na receita.
+        Erros: NotFound para receita ou ingrediente ilegível ou de outra receita; Forbidden se só
+        lê; Conflict("stale_revision") com a revisão da receita desatualizada.
+        Efeitos: exclusão lógica do ingrediente; uma revisão nova da receita.
+        """
+        row = common.row(actor, Recipe, recipe_id, field="recipe_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
+        item = common.row(actor, RecipeItem, item_id, field="item_id", write=True)
+        if item.recipe_id != row.pk:
+            raise NotFound()
+        item.delete()
+        return _refresh_recipe(actor, row)
+
+
+MAX_RECIPE_ITEMS = 60
+
+
+def _clean_recipe(data: object) -> dict[str, Any]:
+    from .services import grams as clean_grams
+    from .services import group_code, text
+
+    if not isinstance(data, RecipeInput):
+        raise InvalidInput({"data": [gettext("Use RecipeInput.")]})
+    name = text(data.name, "name", limit=200, required=True)
+    if type(data.servings) is not int or not 1 <= data.servings <= 200:
+        raise InvalidInput({"servings": [gettext("Use de 1 a 200 porções.")]})
+    if not isinstance(data.instructions, str) or len(data.instructions) > 5000:
+        raise InvalidInput({"instructions": [gettext("Use até 5.000 caracteres.")]})
+    return {
+        "name": name,
+        "servings": data.servings,
+        "yield_grams": None if data.yield_grams is None else clean_grams(data.yield_grams, "yield_grams"),
+        "instructions": data.instructions.strip(),
+        "group_code": group_code(data.group_code),
+        "search_text": fold(name)[:320],
+    }

@@ -22,6 +22,8 @@ class MedNutritionConfig(AppConfig):
         registration.register_surveys()
         registration.register_plans()
         registration.register_prescriptions()
+        registration.register_photos()
+        registration.register_periodization()
         sections.register()
         integration.register()
         slots.contribute_all()

@@ -153,7 +153,46 @@ def make_prescription_item(workspace):
     return item
 
 
+def make_photo(workspace):
+    from uuid import uuid4
+
+    from applications.med_nutrition.models import EvolutionPhoto
+
+    photo = EvolutionPhoto(
+        **_clinical(workspace), attachment_id=uuid4(), pose="front", taken_on=AT.date(), author=workspace.owner
+    )
+    photo.save()
+    return photo
+
+
+def make_periodization(workspace):
+    from applications.med_nutrition.models import TrainingPeriodization
+
+    row = TrainingPeriodization(**_clinical(workspace), title="Ciclo", author=workspace.owner)
+    row.save()
+    return row
+
+
+def make_phase(workspace):
+    from applications.med_nutrition.models import TrainingPhase
+
+    periodization = make_periodization(workspace)
+    phase = TrainingPhase(
+        organization=periodization.organization,
+        periodization=periodization,
+        label="Base",
+        kind="preparation",
+        starts_on=AT.date(),
+        ends_on=AT.date(),
+    )
+    phase.save()
+    return phase
+
+
 TABLES = {
+    "evolutionphoto": ("EvolutionPhoto", make_photo),
+    "trainingperiodization": ("TrainingPeriodization", make_periodization),
+    "trainingphase": ("TrainingPhase", make_phase),
     "mealplan": ("MealPlan", make_plan),
     "meal": ("Meal", make_meal),
     "mealitem": ("MealItem", make_item),  # workspace → plan → meal → item: three hops

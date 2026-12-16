@@ -749,3 +749,87 @@ def register_prescriptions() -> None:
         )
     )
     register_lab_scope(LAB_SCOPE, lab_scope)
+
+
+def register_photos() -> None:
+    """The photographs of evolution by pose: only the reference of the chart's attachment (#93)."""
+    from skeleton.system.registry import TableSpec, register
+
+    from .models import EvolutionPhoto
+
+    register(
+        TableSpec(
+            model=EvolutionPhoto,
+            description=_("Fotos de evolução por pose: a referência do anexo do prontuário, a pose e a data."),
+            label=_("Fotos de evolução"),
+            scope="organization",
+            read_fields=(
+                *CLINICAL_REFERENCES,
+                "attachment_id",
+                "pose",
+                "taken_on",
+                "assessment",
+                "note",
+                "author",
+                "is_active",
+            ),
+            write_fields=(),
+            sensitive_fields=("attachment_id", "pose", "taken_on", "assessment", "note"),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+
+
+def register_periodization() -> None:
+    """The training periodization and its phases, with the professional's targets (#95)."""
+    from skeleton.system.registry import TableSpec, register
+
+    from .models import TrainingPeriodization, TrainingPhase
+
+    register(
+        TableSpec(
+            model=TrainingPeriodization,
+            description=_("Periodização do treino do paciente, com as fases e as metas do profissional."),
+            label=_("Periodizações de treino"),
+            scope="organization",
+            read_fields=(*CLINICAL_REFERENCES, "title", "notes", "author", "is_active"),
+            write_fields=(),
+            sensitive_fields=("title", "notes"),
+            expose_api=False,
+            access_parent="workspace",
+        )
+    )
+    register(
+        TableSpec(
+            model=TrainingPhase,
+            description=_("Fases da periodização: datas e metas de energia e de macronutrientes por quilo."),
+            label=_("Fases de treino"),
+            scope="organization",
+            read_fields=(
+                "periodization",
+                "label",
+                "kind",
+                "starts_on",
+                "ends_on",
+                "target_kcal",
+                "protein_g_per_kg",
+                "carbohydrate_g_per_kg",
+                "lipid_g_per_kg",
+                "notes",
+            ),
+            write_fields=(),
+            sensitive_fields=(
+                "label",
+                "starts_on",
+                "ends_on",
+                "target_kcal",
+                "protein_g_per_kg",
+                "carbohydrate_g_per_kg",
+                "lipid_g_per_kg",
+                "notes",
+            ),
+            expose_api=False,
+            access_parent="periodization",
+        )
+    )

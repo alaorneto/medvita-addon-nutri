@@ -40,10 +40,12 @@ def compute(row: Assessment, protocols: tuple[str, ...], fat_formula: str = "fat
     """
     measures = measures_of(row)
     values = formula_values(row, measures)
-    # A recomputation replaces the draft's results: the old rows are deleted logically, never physically.
-    for model in (BodyCompositionResult, GrowthAssessment):
-        for item in model.objects.filter(assessment=row):
-            item.delete()
+    # A recomputation replaces the draft's computed results: the old rows are deleted logically, never
+    # physically. An imported bioimpedance (#94) is not computed here, so it stays.
+    for item in BodyCompositionResult.objects.filter(assessment=row, source=BodyCompositionResult.Source.CALCULATED):
+        item.delete()
+    for item in GrowthAssessment.objects.filter(assessment=row):
+        item.delete()
     row.bmi = row.bmi_zscore = row.bmi_formula_version = None
     row.bmi_class = ""
     refused: list[tuple[str, str]] = []

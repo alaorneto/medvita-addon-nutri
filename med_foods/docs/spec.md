@@ -15,6 +15,8 @@
 | `FoodLibrary` | contêiner (`SecuredRecord`, exposto) | `name`, `is_default` | Uma por organização |
 | `CustomFood` | derivada (`library`) | `name`, `brand`, `group_code`, `serving_grams`, `serving_label`, `nutrients` (por 100 g), `label_source` (`label`, `manual`; `recipe` reservado à fase 2), `is_active`, `search_text` | Alimento próprio ou rótulo de industrializado |
 | `CustomMeasure` | derivada (`library`) | `food_ref`, `label`, `grams` | Medida própria para alimento da tabela ou da clínica; única viva por (`library`, `food_ref`, `label`) |
+| `Recipe` | derivada (`library`) | `name`, `servings`, `yield_grams`, `instructions`, `group_code`, `nutrients` (vetor por 100 g da receita pronta, recalculado), `serving_grams`, `is_active` | Receita da clínica (RF-21, #91) |
+| `RecipeItem` | derivada (`recipe`, dois saltos) | `food_ref`, `food_name` e `nutrients` (fotografia), `grams`, `position` | Ingrediente; a fotografia não muda quando o alimento muda |
 
 As tabelas globais são `SystemRecord` com `TableSpec(scope="global")`: o modelo e o guard do banco (`"writes": "system"`) recusam escrita fora do contexto de comando. Nenhum campo é pessoal nem sensível.
 
@@ -24,7 +26,7 @@ Os códigos ficam em `nutrients.py` (energia, macronutrientes, gorduras por tipo
 
 ### Referência e fotografia
 
-Um alimento é referido por texto opaco: `g:<sysid>` (tabela) ou `c:<sysid>` (da clínica). Quem guarda um item (inquérito, plano) guarda também a fotografia devolvida por `FoodService.food_vectors`: nome, tabela e versão (`taco-4ed`; para alimento da clínica, `custom-r<revisão>`), vetor e medidas. Uma versão nova da tabela ou a edição de um alimento da clínica não muda o cálculo antigo.
+Um alimento é referido por texto opaco: `g:<sysid>` (tabela), `c:<sysid>` (da clínica) ou `r:<sysid>` (receita da clínica, #91). Quem guarda um item (inquérito, plano) guarda também a fotografia devolvida por `FoodService.food_vectors`: nome, tabela e versão (`taco-4ed`; para alimento da clínica, `custom-r<revisão>`; para receita, fonte `custom` e versão `recipe-r<revisão>`), vetor e medidas. A receita chega com o vetor por 100 g da receita pronta e a medida "Porção da receita" (rendimento ÷ porções). Uma versão nova da tabela ou a edição de um alimento da clínica não muda o cálculo antigo.
 
 ### Carga das bases
 
@@ -42,7 +44,7 @@ A TACO 4ª edição e a POF 2008–2009 (composição e medidas caseiras) vão c
 
 - O `setup` (capacidade `access.manage`) cria a biblioteca única, privada, dá ao papel `member` a permissão de tabela e concede leitura e alteração aos grupos escolhidos. A página sugere os grupos dos perfis clínicos (Profissional de saúde, Médico e, quando existirem, Nutricionista e Nutrólogo); a recepção não precisa da biblioteca.
 - Toda leitura do serviço exige ler a biblioteca, inclusive das tabelas globais: sem ela, `NotFound` (default deny). Escrever exige alteração na biblioteca.
-- `CustomFood` e `CustomMeasure` derivam da biblioteca e nunca entram no gateway genérico, OpenAPI, CSV, busca global nem fluxos.
+- `CustomFood`, `CustomMeasure` e `Recipe` derivam da biblioteca, e `RecipeItem` da receita; nenhuma entra no gateway genérico, OpenAPI, CSV, busca global nem fluxos.
 - O manifesto contribui com leitura e alteração de `med_foods.foodlibrary` para os perfis Profissional de saúde e Médico do Medvita Core.
 
 ### Busca
@@ -60,6 +62,7 @@ Em `/o/<org>/apps/med_foods/`, só com componentes do núcleo, sem script, ender
 | `food_search` | Busca por POST (o termo nunca vai à URL; um `?q=` é ignorado), filtro por tabela e grupo |
 | `food`, `custom_food` | Nutrientes por 100 g ("não analisado" para o desconhecido) e medidas caseiras; no da clínica, editar, desativar e medidas próprias |
 | `custom_foods`, `custom_food_new`, `custom_food_edit` | Alimentos da clínica e o formulário do rótulo: os nutrientes da rotulagem brasileira por porção, convertidos para 100 g (`compute.per_100g`) |
+| `recipes`, `recipe_new`, `recipe`, `recipe_edit` | Receitas (#91): a lista com a energia por porção; a receita com os ingredientes, a busca por POST para acrescentar um, e os nutrientes da receita inteira, por porção e por 100 g ("incompleto" quando falta em algum ingrediente) |
 
 A entrada "Alimentos" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg` (sistema de design v6, #71). Os botões dizem o que fazem ("Salvar o alimento", "Buscar alimento"), e o aviso de alimento desativado usa o alerta do núcleo.
 
@@ -74,3 +77,4 @@ O passo "Tabela de alimentos" entra na lista de configuração da clínica do Me
 - A busca acha sem acento e pelo começo do nome; `food_vectors` de muitas referências custa as mesmas consultas que de uma.
 - Nutriente ausente nunca vira zero, nem na soma nem na tela.
 - Um rótulo de 120 kcal numa porção de 30 g é gravado com 400 kcal por 100 g.
+- Uma receita de 200 g de arroz e 100 g de feijão crus, com rendimento de 900 g em 4 porções, dá 225 g por porção e 116 kcal por 100 g; o nutriente que falta em algum ingrediente fica "incompleto" e sai do vetor que o plano fotografa; o item do plano guarda os valores de quando a receita entrou.

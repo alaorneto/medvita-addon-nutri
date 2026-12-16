@@ -69,3 +69,23 @@ Cada contribuição é registrada por nome do encaixe (`skeleton.system.slots.co
 ## Consequences
 
 Contribuição para encaixe de pacote ausente fica inerte. Os destaques que dependem de dado ainda inexistente (peso, IMC, plano) só entram com o epic que cria esse dado.
+
+## ADR-006: bioimpedância por um CSV canônico, sem formato de fabricante
+
+## Context
+
+O RF-12 pede o resultado da bioimpedância na avaliação. Cada fabricante exporta num formato próprio (colunas, unidades, separadores, às vezes PDF), e alguns têm API. Não há arquivo real de exportação conferido neste repositório, e escrever um leitor por fabricante sem amostra seria adivinhar o formato (#94).
+
+## Decision
+
+A app lê um único CSV canônico (`calc/bioimpedance.py`):
+- **Formato.** Cabeçalho, uma medição por linha, separador `,` ou `;` (com `;`, vale a vírgula decimal). Colunas obrigatórias: `data` (AAAA-MM-DD) e `gordura_pct`. Opcionais: `peso_kg`, `massa_gorda_kg`, `massa_magra_kg`, `agua_pct`, `gordura_visceral` e `aparelho`. Coluna desconhecida recusa o arquivo inteiro, para que um erro de digitação no cabeçalho nunca descarte um valor em silêncio.
+- **Faixas.** Só pegam erro de digitação ou de exportação; não são limites clínicos.
+- **Linha usada.** Entra a medição mais recente dos 7 dias até a data da avaliação, como `BodyCompositionResult` de origem `bioimpedance` (protocolo `bia`, versão 1). Uma importação nova substitui a anterior por exclusão lógica. As medidas da avaliação não mudam.
+- **Massas.** Com peso e gordura, a massa gorda e a massa magra que faltarem são calculadas pela definição (peso × gordura ÷ 100; peso − massa gorda). Nenhum coeficiente entra, e os nomes das massas calculadas ficam em `inputs`.
+- **Relatório.** O relatório das linhas recusadas leva só o número da linha, a coluna e o motivo, nunca o valor.
+- **Arquivo.** O arquivo é lido em memória (até 256 KB e 500 linhas) e descartado.
+
+## Consequences
+
+Quem usa um aparelho converte a exportação para o formato canônico (uma planilha basta). Um leitor por fabricante, ou a API de um, entra depois como conversor para este mesmo formato, com uma amostra real conferida. O recálculo das dobras só substitui os resultados calculados, então a bioimpedância importada fica.

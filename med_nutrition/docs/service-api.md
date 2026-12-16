@@ -2,7 +2,7 @@
 
 ## Visão geral
 
-`NutritionService` dá a outras apps (o portal do Business, os lembretes do Pro, os indicadores) o espaço da nutrição clínica, o perfil nutricional do paciente e o escopo do que o ator pode prescrever. Todo método clínico exige o espaço **e** o prontuário legível (ou alterável), lido pelo serviço do Medvita Core.
+`NutritionService` dá a outras apps (o portal, as mensagens e os indicadores do Business) o espaço da nutrição clínica, o perfil nutricional do paciente e o escopo do que o ator pode prescrever. Todo método clínico exige o espaço **e** o prontuário legível (ou alterável), lido pelo serviço do Medvita Core.
 
 ## Dependência
 

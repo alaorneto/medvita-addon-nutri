@@ -2,7 +2,7 @@
 
 > Este documento não é parecer jurídico nem promessa de certificação. Confira o texto oficial das normas antes de afirmar conformidade.
 
-O que o Medvita Nutri faz, e o que fica com o núcleo, o Medvita Core, o Pro, o Business ou o deployment, em relação aos requisitos não funcionais do [documento de requisitos](plano-de-implantacao.md) (seção 5 do plano). Cada epic atualiza a linha do que entregou e registra a prova em [`testing-evidence.md`](testing-evidence.md).
+O que o Medvita Nutri faz, e o que fica com o núcleo, o Medvita Core, o Medvita Business ou o deployment, em relação aos requisitos não funcionais do [documento de requisitos](plano-de-implantacao.md) (seção 5 do plano). Cada epic atualiza a linha do que entregou e registra a prova em [`testing-evidence.md`](testing-evidence.md).
 
 ## Normas de referência
 
@@ -19,8 +19,8 @@ O que o Medvita Nutri faz, e o que fica com o núcleo, o Medvita Core, o Pro, o 
 
 | ID | Requisito | Onde | O que o Nutri faz |
 |---|---|---|---|
-| RNF-01 | SBIS-CFM NGS2 (certificação na fase 2) | Skeleton + Core + Pro + Nutri | Auditoria de escrita por trigger (núcleo), trilha de leitura do prontuário (Core), selo e assinatura ICP (Core e Pro). O Nutri grava a leitura do próprio conteúdo clínico na trilha do prontuário (`RecordsService.record_read`) e mantém aqui o checklist do pacote |
-| RNF-02 | Assinatura ICP-Brasil em evolução, prescrição e atestado | Pro (`med_signature`) | O Nutri emite plano e prescrição como documento do prontuário ou seção de atendimento, assináveis pelo Pro sem código no Nutri |
+| RNF-01 | SBIS-CFM NGS2 (certificação na fase 2) | Skeleton + Core + Business + Nutri | Auditoria de escrita por trigger (núcleo), trilha de leitura do prontuário (Core), selo (Core) e assinatura ICP (Business, `med_signature`). O Nutri grava a leitura do próprio conteúdo clínico na trilha do prontuário (`RecordsService.record_read`) e mantém aqui o checklist do pacote |
+| RNF-02 | Assinatura ICP-Brasil em evolução, prescrição e atestado | Business (`med_signature`) | O Nutri emite plano e prescrição como documento do prontuário ou seção de atendimento, assináveis pelo Business sem código no Nutri |
 | RNF-03 | Guarda de 20 anos | Core + Nutri | Guarda de retenção registrada no Core com o último registro do Nutri; nada apagado fisicamente |
 | RNF-04 | LGPD: consentimento, finalidade, DPO, direitos do titular | Core + Skeleton + Nutri | `personal_fields`/`sensitive_fields` em toda tabela; provedor do relatório do titular; finalidade de consentimento para o envio do plano; nada pessoal em evento. DPO é dado da organização, fora do código |
 | RNF-05 | TLS e AES-256 com KMS | Deployment | Responsabilidade de quem implanta (guia de implantação do Core e do núcleo) |
@@ -65,7 +65,7 @@ Preenchido no epic de integração da fase 1 (#43). "Coberto" quer dizer que há
 | Auditoria de escrita | Coberto pelo núcleo | Triggers de auditoria em toda tabela (`record_infrastructure`); conferido pelo `package doctor` |
 | Integridade do registro finalizado | Coberto | Avaliação, inquérito, plano e prescrição selados com os filhos; serviço, modelo e SQL recusam mudança (testes de selo de cada um); documentos verificados pelo `verify_document` do Core |
 | Identificação do profissional | Coberto | Conselho e UF da ficha do profissional no documento emitido (`test_prescriptions.py`); o escopo vem do conselho, não do perfil de acesso |
-| Assinatura digital ICP-Brasil | Pendente (Medvita Pro) | Os documentos emitidos pelo Core são assináveis pelo Pro sem código aqui (ADR-003) |
+| Assinatura digital ICP-Brasil | Pendente (Medvita Business) | Os documentos emitidos pelo Core são assináveis pelo `med_signature` do Business sem código aqui (ADR-003) |
 | Guarda de 20 anos | Coberto | Guarda de retenção com a data mais recente do Nutri (perfil, avaliação, inquérito); nenhuma exclusão física |
 | Dado pessoal e de saúde fora de evento, log e URL | Coberto | Eventos só com código, prontuário, paciente, situação e documento; buscas em POST; títulos sem nome do paciente (testes das páginas) |
 | IP na trilha | Pendente (Core, L-02) | Decisão do Core |

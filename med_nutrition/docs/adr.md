@@ -32,7 +32,7 @@ Corrigir uma fórmula é publicar outra versão e manter a antiga (os resultados
 
 ## Context
 
-Plano alimentar e prescrição de suplementos precisam valer como documento do prontuário (RF-37, RN-09): selado, verificável, assinável com ICP-Brasil pelo Medvita Pro, sem que o Nutri implemente assinatura nem duplique o modelo de documento do Core.
+Plano alimentar e prescrição de suplementos precisam valer como documento do prontuário (RF-37, RN-09): selado, verificável, assinável com ICP-Brasil pelo Medvita Business (`med_signature`), sem que o Nutri implemente assinatura nem duplique o modelo de documento do Core.
 
 ## Decision
 
@@ -40,7 +40,7 @@ O Nutri registra os tipos de documento `med_nutrition.meal_plan` e `med_nutritio
 
 ## Consequences
 
-A verificação e a assinatura são as do Core e do Pro, sem código aqui. O documento é texto: as tabelas e os totais ficam na tela do plano. Uma correção é um plano ou prescrição nova a partir da emitida, e um documento novo.
+A verificação e a assinatura são as do Core e do Business, sem código aqui. O documento é texto: as tabelas e os totais ficam na tela do plano. Uma correção é um plano ou prescrição nova a partir da emitida, e um documento novo.
 
 ## ADR-004: o que o nutricionista prescreve vem da organização, não do código
 

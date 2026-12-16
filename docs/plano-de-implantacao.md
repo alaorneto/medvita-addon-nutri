@@ -16,22 +16,23 @@ O documento descreve um produto inteiro (prontuário, agenda, financeiro, teleco
 |---|---|
 | Skeleton `v0.12.0` | Organizações, MFA obrigatório por organização, auditoria imutável de escrita, RLS, arquivos privados, jobs, notificações, cobrança e limites, exportação CSV |
 | Medvita Core `v0.3.0` | Cadastro com responsável e consentimento LGPD, importação CSV, prontuário com atendimento selado e adendo, trilha de leitura, alergias, documentos simples, guarda de 20 anos, agenda por profissional e por sala com encaixe, caixa e recibos |
-| Medvita Pro (planejado) | Assinatura ICP-Brasil (PAdES), receita de medicamentos, lembretes por WhatsApp/SMS/e-mail, pagamento online por Pix e cartão |
-| Medvita Business (planejado) | Teleconsulta, portal do paciente com agendamento online e pré-consulta, estoque com lote e validade, pacotes de sessões, NFS-e, indicadores, interoperabilidade FHIR e laboratórios, assistente de IA |
+| Medvita Business | Assinatura ICP-Brasil (PAdES), receita de medicamentos, mensagens e lembretes por WhatsApp/SMS/e-mail, pagamento online por Pix e cartão, teleconsulta, portal do paciente com agendamento online e pré-consulta, estoque com lote e validade, pacotes de sessões, NFS-e, indicadores, interoperabilidade FHIR e laboratórios, assistente de IA |
 | **Medvita Nutri (este repositório)** | Avaliação antropométrica e composição corporal, gasto energético, inquérito alimentar, bases de alimentos, plano alimentar calculado e livre, substituições, receitas, prescrição de suplementos e fórmulas, módulos gestante, pediátrico, esportivo e de doenças crônicas, permissões por conselho, documentos da especialidade e a publicação do plano ao paciente |
 
-São duas apps neste repositório, num só trem de versão, como o Pro e o Business:
+> **Atualização de 2026-12-16.** O Medvita Pro deixou de existir: as apps dele (`med_signature`, `med_prescription`, `med_online_payments` e os lembretes, hoje `med_messages`) passaram para o Medvita Business. Este plano fala só em Business; as menções ao Pro que restam são histórico do E0.
+
+São duas apps neste repositório, num só trem de versão, como o Business:
 
 | Pacote e label | `app_id` | Nome exibido | Para quê |
 |---|---|---|---|
 | `med_foods` | `io.medvita.foods` | Alimentos | Tabelas de composição (TACO e POF/IBGE; TBCA fora por decisão), medidas caseiras, grupos de substituição, alimentos e receitas da clínica; o cálculo de nutrientes de uma lista de itens |
 | `med_nutrition` | `io.medvita.nutrition` | Nutrição clínica | Avaliação, gasto energético, inquérito, plano alimentar, prescrição de suplementos, módulos especiais, regras por conselho, documentos e publicação ao paciente |
 
-Na fase 2 entra ainda `med_nutrition_import` (importador Nutro 3.0 e Dietbox), descrita na seção 6. O que o Nutri mostra em telas de outros pacotes (Core, Pro, Business) entra por **encaixes de interface** (seção 21): a contribuição para um pacote que a clínica não tem fica pendente, inerte, sem dependência declarada.
+Na fase 2 entra ainda `med_nutrition_import` (importador Nutro 3.0 e Dietbox), descrita na seção 6. O que o Nutri mostra em telas de outros pacotes (Core, Business) entra por **encaixes de interface** (seção 21): a contribuição para um pacote que a clínica não tem fica pendente, inerte, sem dependência declarada.
 
 **Exames laboratoriais vão para o Medvita Core (decidido em 2026-11-30, D-03).** Pedido por painel, resultados com valores de referência e gráfico por marcador (RF-29, RF-30, RF-32) servem a qualquer especialidade. O desenho dos exames continua neste plano (seção 8.2 e epic E2) como proposta entregue ao Core pela lacuna L-11; as issues são abertas em `alaorneto/medvita-core`, e o Nutri só consome o `service_api` dos exames e registra nele a regra de conselho e a gestação.
 
-O MVP (fase 1) cobre os 26 Must que cabem à especialidade ou que o Core já cumpre; os Must que dependem de app do Pro, do Business ou de app móvel ficam listados na seção 3 com a camada e a condição.
+O MVP (fase 1) cobre os 26 Must que cabem à especialidade ou que o Core já cumpre; os Must que dependem de app do Business ou de app móvel ficam listados na seção 3 com a camada e a condição.
 
 ## 1. Como ler este plano
 
@@ -48,20 +49,18 @@ Convenções herdadas, que este plano não repete em cada issue: o `AGENTS.md` d
 ```text
 Medvita Nutri       (add-on de especialidade: este repositório)
         ▲
-Medvita Business    (clínica, pessoa jurídica)          ← nenhuma dependência: o Nutri contribui nos encaixes do portal (seção 21)
-        ▲
-Medvita Pro         (avançado)                          ← nenhuma dependência declarada; o Pro se pluga sozinho
+Medvita Business    (clínica, assinatura, prescrição, mensagens)   ← nenhuma dependência: o Nutri contribui nos encaixes (seção 21), e a assinatura se pluga sozinha
         ▲
 Medvita Core        (pacientes, agenda, prontuário, financeiro)   ← dependência obrigatória
         ▲
 Skeleton            (núcleo)
 ```
 
-O Skeleton não tem dependência opcional entre apps: tudo em `dependencies` do manifesto é obrigatório. Por isso as duas apps do MVP dependem **só** do Medvita Core (inclusive dos exames, que passam a ser dele) e entre si. O que o Pro acrescenta (assinatura ICP-Brasil, envio por WhatsApp, receita de medicamento) chega sem dependência, porque o Pro se pluga nos pontos de extensão do Core: o documento que este add-on emite é um `ClinicalDocument` do prontuário, e a assinatura do Pro assina qualquer documento emitido pelo `seal_digest` publicado em `med_records.document_issued`. O que aparece nas telas do Business (portal do paciente) entra pelos encaixes de interface do núcleo (seção 21), sem dependência: sem o Business, a contribuição fica pendente.
+O Skeleton não tem dependência opcional entre apps: tudo em `dependencies` do manifesto é obrigatório. Por isso as duas apps do MVP dependem **só** do Medvita Core (inclusive dos exames, que passam a ser dele) e entre si. O que o Business acrescenta (assinatura ICP-Brasil, envio por WhatsApp, receita de medicamento) chega sem dependência, porque o Business se pluga nos pontos de extensão do Core: o documento que este add-on emite é um `ClinicalDocument` do prontuário, e a assinatura do Business assina qualquer documento emitido pelo `seal_digest` publicado em `med_records.document_issued`. O que aparece nas telas do Business (portal do paciente) entra pelos encaixes de interface do núcleo (seção 21), sem dependência: sem o Business, a contribuição fica pendente.
 
 ## 3. Requisitos funcionais: onde cada um é atendido
 
-Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); **Core** = já existe no Medvita Core `v0.3.0`; **Pro** / **Business** = app planejada naquela camada (issue citada quando existe); **Skeleton** = núcleo; **Fora** = fora do escopo do add-on, com o motivo. Fase: 1 = MVP, 2, 3 (seção 16).
+Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); **Core** = já existe no Medvita Core `v0.3.0`; **Business** = app daquele pacote (issue citada quando existe); **Skeleton** = núcleo; **Fora** = fora do escopo do add-on, com o motivo. Fase: 1 = MVP, 2, 3 (seção 16).
 
 | ID | Pri. | Requisito (resumo) | Onde | Fase | Observação |
 |---|---|---|---|---|---|
@@ -90,7 +89,7 @@ Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); *
 | RF-23 | Must | Alerta de alergia, intolerância e restrição ao inserir alimento | Nutri + Core | 1 | Alergias do prontuário (`RecordsService.allergies`, categoria alimento) mais restrições próprias do Nutri (intolerância, padrão alimentar) |
 | RF-24 | Could | Sugestão de plano por IA | Nutri + Business (`med_assistant`) | 3 | Sempre rascunho (RN-16) |
 | RF-25 | Must | Suplementos e fórmulas manipuladas com posologia | Nutri | 1 | Filtrado pela regra do conselho (RN-08) |
-| RF-26 | Should | Medicamentos e injetáveis só para médico | Pro (`med_prescription`, alaorneto/medvita-pro#34) + Nutri | 2 | Medicamento é do Pro. Terapia injetável de nutrologia entra no Nutri como item de categoria `injectable`, só para CRM ativo |
+| RF-26 | Should | Medicamentos e injetáveis só para médico | Business (`med_prescription`) + Nutri | 2 | Medicamento é do Business. Terapia injetável de nutrologia entra no Nutri como item de categoria `injectable`, só para CRM ativo |
 | RF-27 | Should | Alerta de interação e dose fora da faixa | Nutri | 2 | Faixa (UL) do catálogo de suplementos; interação só com base licenciada (D-06) |
 | RF-28 | Should | Modelos de prescrição por protocolo | Nutri | 1 | Mesma forma dos modelos de plano |
 | RF-29 | Must | Pedido de exames por painéis | Core (exames, novo: L-11) | 1 | O Nutri registra a regra de conselho (RN-08) |
@@ -101,18 +100,18 @@ Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); *
 | RF-34 | Should | Esportivo: periodização e suplementação | Nutri | 2 | |
 | RF-35 | Should | Pediátrico: curvas OMS e cálculo por faixa | Nutri | 1 | As curvas já são de RF-11; a faixa etária é parte do motor de RF-14 |
 | RF-36 | Could | Bariátrico e doenças crônicas | Nutri | 3 | |
-| RF-37 | Must | PDF de plano, prescrição, pedido, atestado e relatório com logo e assinatura | Nutri + Core + Pro | 1 | Nutri emite `ClinicalDocument`; impressão HTML com timbre no MVP; PDF/PAdES do Pro (alaorneto/medvita-pro#30). Atestado já existe no Core |
-| RF-38 | Must | Enviar documento por app, e-mail ou WhatsApp | Pro (`med_reminders`) / Business (`med_portal`) | 2 | Fora do Nutri. No MVP: impresso ou PDF baixado |
+| RF-37 | Must | PDF de plano, prescrição, pedido, atestado e relatório com logo e assinatura | Nutri + Core + Business | 1 | Nutri emite `ClinicalDocument`; impressão HTML com timbre no MVP; PDF/PAdES do Business (`med_signature`). Atestado já existe no Core |
+| RF-38 | Must | Enviar documento por app, e-mail ou WhatsApp | Business (`med_messages`, `med_portal`) | 2 | Fora do Nutri. No MVP: impresso ou PDF baixado |
 | RF-39 | Must | Agenda por profissional e sala, bloqueio e encaixe | Core (`med_scheduling`) | 1 | Já existe |
-| RF-40 | Must | Agendamento online e lembretes | Business (`med_portal`) + Pro (`med_reminders`) | 2 | Fora do Nutri |
+| RF-40 | Must | Agendamento online e lembretes | Business (`med_portal`, `med_messages`) | 2 | Fora do Nutri |
 | RF-41 | Should | Google Agenda e Outlook | Skeleton (assinatura `.ics`) | 1 | Só leitura, já existe; dois sentidos fica fora |
 | RF-42 | Should | Teleconsulta | Business (`med_telehealth`) | 2 | Fora do Nutri |
 | RF-43 | Must | Contas a receber e a pagar, recibos, relatórios | Core (`med_finance`) + Skeleton (`skeleton_ledger`) | 1 | Já existe |
-| RF-44 | Should | Pacotes, Pix e cartão | Business (`med_packages`) + Pro (`med_online_payments`) | 2 | Fora do Nutri |
+| RF-44 | Should | Pacotes, Pix e cartão | Business (`med_packages`, `med_online_payments`) | 2 | Fora do Nutri |
 | RF-45 | Could | NFS-e | Business (`med_nfse`) | 3 | Fora do Nutri |
 | RF-46 | Could | Estoque de suplementos e injetáveis com baixa | Business (`med_inventory`) | 3 | Baixa pelo `register_consumable_provider` do Core |
 | RF-47 | Must | App do paciente: plano, substituições, receitas, lista offline | Nutri (contribuição nos encaixes do portal, seção 21) + Business (`med_portal`) + app móvel | 2 | Não há app móvel na suíte (D-01). Na fase 2 o plano publicado aparece no portal web |
-| RF-48 | Must | Lembretes de refeição, água e suplementos | Pro (`med_reminders`) ou app móvel | 2/3 | Depende de D-01 |
+| RF-48 | Must | Lembretes de refeição, água e suplementos | Business (`med_messages`) ou app móvel | 2/3 | Depende de D-01 |
 | RF-49 | Should | Diário alimentar com foto | app móvel ou portal + Nutri | 3 | |
 | RF-50 | Should | Chat com horário configurável | Business (portal) | 3 | Fora do Nutri |
 | RF-51 | Could | Apple Saúde e Health Connect | app móvel | 3 | Fora do Nutri |
@@ -132,26 +131,26 @@ Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); *
 | RN-04 | Gestação: meta a partir do IMC pré-gestacional, faixas do IOM | `med_nutrition/calc/pregnancy.py` | `gestational_weight_gain_target(pre_pregnancy_bmi, gestational_weeks, twins=False)`; IMC pré-gestacional obrigatório no `PregnancyFollowUp` |
 | RN-05 | Valor do alimento vem da base escolhida no plano; trocar exige recálculo e aviso | `MealPlan.food_source` + `med_foods` | O plano guarda a base (`FoodSource`) e a versão; `change_food_source` recalcula e devolve a lista de alimentos sem equivalente na base nova; a tela mostra o aviso antes de confirmar |
 | RN-06 | Fórmulas versionadas; mudar não altera o gravado | `med_nutrition/calc/registry.py` | Toda fórmula é um `FormulaSpec(code, version, ...)` registrado em código; resultado grava `formula_code`, `formula_version`, entradas e saída. Uma versão publicada nunca muda: correção = versão nova. Teste de "versão congelada" compara o hash do código-fonte de cada versão publicada com `tests/formula_fingerprints.json` |
-| RN-07 | Medicamento e injetável só para CRM ativo | `med_nutrition/council.py` | `council_scope(actor)` lê a ficha do profissional pela agenda (`SchedulingService`) e só libera `injectable` com `council == "crm"` e profissional ativo; serviço recusa com `Forbidden("council_scope")`, a tela nem mostra a categoria. Medicamento é do Pro |
+| RN-07 | Medicamento e injetável só para CRM ativo | `med_nutrition/council.py` | `council_scope(actor)` lê a ficha do profissional pela agenda (`SchedulingService`) e só libera `injectable` com `council == "crm"` e profissional ativo; serviço recusa com `Forbidden("council_scope")`, a tela nem mostra a categoria. Medicamento é do Business (`med_prescription`) |
 | RN-08 | Nutricionista: lista permitida de suplementos, fitoterápicos e exames configurável | `ScopeCatalogItem` (global) + `NutritionistScopeSelection` (organização) | Lista pré-preenchida no pacote; um nutricionista com CRN ativo e `apps.manage` marca o que vale na organização; sem seleção, nada liberado (seção 22.5) |
 | RN-09 | Conselho e UF obrigatórios e em todo documento | Core (`author_council` no documento) + Nutri | O Core já recusa emitir sem ficha com conselho (`Conflict("professional_required")`); o Nutri usa o mesmo caminho e mostra o conselho na impressão própria |
 | RN-10 | Recepção nunca vê conteúdo clínico | Core + Nutri | Os contêineres do Nutri seguem o arquivo clínico (seção 7): a recepção não recebe concessão; teste de matriz de isolamento estendido |
 | RN-11 | Cada profissional vê só seus pacientes, salvo compartilhamento | Core (`setup(mode="per_professional")`) + Nutri | O contêiner do Nutri é por arquivo clínico, então herda a separação |
 | RN-12 | Assinado não muda; adendo com data, hora e autor | Core + Nutri | Encontro do prontuário selado pelo Core; tabelas definitivas do Nutri com `SealableMixin` e correção por nova versão que aponta para a anterior (`supersedes`) |
 | RN-13 | Guarda de 20 anos após o último registro | Core + Nutri | O Nutri registra `register_retention_guard("med_nutrition.retention", ...)` com a mesma constante de 20 anos e mantém `last_entry_at` próprio; exportação na seção 15 (L-07) |
-| RN-14 | Sem medicamento controlado | Pro | O Nutri não tem categoria de controlado; o Pro decide |
+| RN-14 | Sem medicamento controlado | Business (`med_prescription`) | O Nutri não tem categoria de controlado; o Business decide |
 | RN-15 | Paciente só vê o publicado; notas internas nunca | Nutri | `PlanPublication` (seção 8): só versões publicadas, sem campos `internal_note`; o método `allow_external` devolve um DTO sem nenhum campo interno |
 | RN-16 | IA sempre rascunho até aprovar | Nutri (fase 3) | `origin="assistant"` impede `finalize` sem `approved_by` |
 | RN-17 | Sem conflito de horário | Core | Já existe (`book` com trava) |
-| RN-18 | Lembrete 24 h, "não confirmado" | Pro (`med_reminders`) | Fora do Nutri |
+| RN-18 | Lembrete 24 h, "não confirmado" | Business (`med_messages`) | Fora do Nutri |
 | RN-19 | Pacote consome sessão | Business (`med_packages`) | Fora do Nutri |
 
 ## 5. Requisitos não funcionais
 
 | ID | Requisito | Onde | Situação e o que o Nutri faz |
 |---|---|---|---|
-| RNF-01 | SBIS-CFM NGS2 (certificação na fase 2) | Skeleton + Core + Pro + Nutri | Auditoria de escrita por trigger, trilha de leitura do prontuário, selo e assinatura ICP. O Nutri grava a leitura de conteúdo clínico dele na trilha do prontuário (lacuna L-01) e publica o checklist NGS2 do pacote em `docs/compliance.md` |
-| RNF-02 | Assinatura ICP-Brasil em evolução, prescrição e atestado | Pro (`med_signature`) | O Nutri emite tudo como `ClinicalDocument` ou como seção de atendimento, assináveis pelo Pro sem código no Nutri |
+| RNF-01 | SBIS-CFM NGS2 (certificação na fase 2) | Skeleton + Core + Business + Nutri | Auditoria de escrita por trigger, trilha de leitura do prontuário, selo e assinatura ICP. O Nutri grava a leitura de conteúdo clínico dele na trilha do prontuário (lacuna L-01) e publica o checklist NGS2 do pacote em `docs/compliance.md` |
+| RNF-02 | Assinatura ICP-Brasil em evolução, prescrição e atestado | Business (`med_signature`) | O Nutri emite tudo como `ClinicalDocument` ou como seção de atendimento, assináveis pelo Business sem código no Nutri |
 | RNF-03 | 20 anos | Core + Nutri | RN-13 |
 | RNF-04 | LGPD: consentimento, finalidade, DPO, direitos do titular | Core + Skeleton + Nutri | Nutri: `personal_fields`/`sensitive_fields`, `register_patient_data_provider` (relatório do titular), finalidade de consentimento, nada pessoal em evento. DPO é dado da organização (fora do código) |
 | RNF-05 | TLS e AES-256 com KMS | Implantação | Fora do código; registrar em `docs/compliance.md` que é responsabilidade do deployment (guia do Core) |
@@ -329,7 +328,7 @@ Esta tabela é o desenho entregue ao Core, escrito como app `med_labs`. Se o Cor
 
 Sequências do núcleo (`skeleton.sequences`): `med_nutrition.assessment`, `med_nutrition.plan`, `med_nutrition.prescription`, `med_nutrition.survey`, `med_labs.order` — códigos sem lacuna por organização, nunca com dado pessoal.
 
-Eventos publicados (payload só com `sysid`, código e situação, nunca conteúdo): `med_nutrition.assessment_finalized`, `med_nutrition.plan_finalized`, `med_nutrition.plan_published`, `med_nutrition.plan_withdrawn`, `med_nutrition.prescription_issued`, `med_labs.order_issued`, `med_labs.results_confirmed`. Campos: `code`, `chart`, `patient`, `status` e, nos emitidos, `document`. É deles que o Pro (lembretes) e o Business (portal, indicadores) partem.
+Eventos publicados (payload só com `sysid`, código e situação, nunca conteúdo): `med_nutrition.assessment_finalized`, `med_nutrition.plan_finalized`, `med_nutrition.plan_published`, `med_nutrition.plan_withdrawn`, `med_nutrition.prescription_issued`, `med_labs.order_issued`, `med_labs.results_confirmed`. Campos: `code`, `chart`, `patient`, `status` e, nos emitidos, `document`. É deles que o Business (mensagens, portal, indicadores) parte.
 
 ## 9. Motor de cálculo
 
@@ -439,10 +438,10 @@ Regras comuns dos comandos de carga, iguais ao `load_icd10` do Core: validam o a
 | `register_setup_step` | `med_nutrition.setup`, `med_labs.setup`, `med_foods.setup` | Passos "Configurar nutrição", "Configurar exames", "Carregar tabela de alimentos" (este último só lê se há `FoodSource` corrente) |
 | `register_appointment_action` | `med_nutrition.assess` | "Avaliação nutricional" na consulta em "chegou" ou "em atendimento", só para quem escreve no prontuário |
 | `register_section_type` | `med_nutrition.nutrition_anamnesis` (v1), `med_nutrition.assessment_summary` (v1) | Anamnese nutricional (hábito intestinal, ingestão hídrica, apetite, mastigação, histórico de dietas, atividade física, sono, uso de suplementos) e o resumo da avaliação (peso, altura, IMC, classificação, % gordura e protocolo, TMB e fórmula, GET, meta) |
-| `register_document_kind` | `med_nutrition.meal_plan`, `med_nutrition.supplement_prescription`, `med_nutrition.nutrition_report`, `med_labs.lab_order` | Documentos emitidos pelo prontuário, assináveis pelo Pro |
+| `register_document_kind` | `med_nutrition.meal_plan`, `med_nutrition.supplement_prescription`, `med_nutrition.nutrition_report`, `med_labs.lab_order` | Documentos emitidos pelo prontuário, assináveis pelo Business (`med_signature`) |
 | `register_document_panel` | `med_nutrition.source`, `med_labs.source` | No documento emitido, o link "Ver plano com tabelas" para a página rica do Nutri |
 
-O texto canônico do documento (`documents.py`) é determinístico: o mesmo plano final gera sempre o mesmo texto (refeições, horários, alimentos, medidas, quantidades, substituições, orientação, totais diários de energia e macronutrientes). É esse texto que o Core sela e o Pro assina. A página rica do Nutri é a mesma informação com tabelas, para tela e impressão.
+O texto canônico do documento (`documents.py`) é determinístico: o mesmo plano final gera sempre o mesmo texto (refeições, horários, alimentos, medidas, quantidades, substituições, orientação, totais diários de energia e macronutrientes). É esse texto que o Core sela e o Business assina. A página rica do Nutri é a mesma informação com tabelas, para tela e impressão.
 
 ### 11.3 Eventos consumidos
 
@@ -521,10 +520,10 @@ Cada uma vira issue no repositório dono, no formato dele. Nada aqui é contorna
 | L-05 | medvita-business (`med_portal`) | Declarar os encaixes do portal (`med_portal.patient_home`, `med_portal.patient_menu`, `audience="external"`, seção 21) e formulários de pré-consulta registráveis | RF-06, RF-47, RN-15 na fase 2 | Fase 2 (`med_nutrition_portal`) |
 | L-06 | medvita-business (`med_interop`) | Registry de mapeamento FHIR por app (`Observation`, `NutritionOrder`) | RNF-17 | Fase 3 |
 | L-07 | medvita-core | Plano de exportação e custódia do prontuário completo quando a clínica cancela (RN-13) | A Lei 13.787/2018 pede guarda mesmo após o cancelamento | Decisão do dono; não bloqueia o MVP técnico |
-| L-08 | medvita-pro (`med_signature`) | Confirmar que a assinatura aceita qualquer `kind` de documento registrado por outra app (não só os do Core) | RNF-02 para plano e prescrição do Nutri | Fase 2 (assinatura) |
+| L-08 | medvita-business (`med_signature`) | Confirmar que a assinatura aceita qualquer `kind` de documento registrado por outra app (não só os do Core) | RNF-02 para plano e prescrição do Nutri | Fase 2 (assinatura) |
 | L-09 | skeleton (texto neutro) | Opcional: derivação de acesso entre apps declarada por dependência (seção 7, D-02) | Simplificaria a regra em conjunção | Nada |
 | L-11 | medvita-core | Exames laboratoriais: catálogo de marcadores, faixas e painéis, pedido por painel emitido como documento, resultados com a faixa fotografada, gráfico por marcador, e os registries `register_lab_scope` (regra de conselho) e `register_pregnancy_status_provider` (gestação) para o Nutri (briefing no epic E2) | D-03: exames servem a todas as especialidades | E5-2, E8-3 e a release do Nutri |
-| L-10 | medvita-pro, medvita-business | Atualizar o pin do núcleo e do Core (hoje `v0.6.0`/`v0.1.0` no Pro) | O Nutri nasce em Skeleton `v0.12.0` e Core `v0.3.0`; uma instalação com Pro e Nutri precisa das mesmas faixas | Instalação conjunta |
+| L-10 | medvita-business | Atualizar o pin do núcleo e do Core | O Nutri nasce em Skeleton `v0.12.0` e Core `v0.3.0`; uma instalação com Business e Nutri precisa das mesmas faixas | Instalação conjunta |
 
 ## 16. Fases e gates
 
@@ -534,7 +533,7 @@ As fases não têm data: dependem do tamanho da equipe (questão em aberto do do
 |---|---|---|
 | 0. Fundação | Repositório, dev-workflow, harness de testes com Skeleton `v0.12.0` e Core `v0.3.0`, CI, documentação base (epic E0) | **G0:** CI verde com app de referência; `doctor` limpo; `package build` das apps vazias passa |
 | 1. MVP | `med_foods` (bases, busca, alimentos próprios), exames no Medvita Core (L-11: catálogo, pedido, resultados, gráfico), `med_nutrition` (avaliação, composição, gasto energético, curvas OMS, inquérito com DRI, plano calculado e livre, substituições, alertas, modelos, prescrição de suplementos, regras por conselho, gestante, documentos, integração com o prontuário) — epics E1 a E9 | **G1** (redefinido em 2026-12-15, D-13):<br>• todos os casos de referência das fórmulas passam;<br>• a conferência por profissional é feita no produto, por organização, e o que não foi validado aparece "Não validado pela organização" (#88);<br>• matriz de isolamento verde;<br>• L-01 entregue no Core e usado;<br>• orçamento de 300 ms verde;<br>• pacotes `.skapp` assinados;<br>• o teste de usabilidade do plano de 6 refeições (RNF-15) e a homologação ficam com o dono e são registrados em `docs/testing-evidence.md` |
-| 2. Engajamento e escala | Contribuições nos encaixes do portal (plano publicado, pendente até o Business), `med_nutrition_import` (Nutro 3.0, Dietbox), bioimpedância por arquivo, receitas, lista de compras, fotos, esportivo, injetáveis, faixas de dose e interações, assinatura ICP (do Pro) nos documentos do Nutri — epics E10 a E13 | **G2:** L-05 e L-08 entregues; importação de um export real de cada sistema conferida linha a linha; certificação SBIS iniciada |
+| 2. Engajamento e escala | Contribuições nos encaixes do portal (plano publicado, pendente até o Business), `med_nutrition_import` (Nutro 3.0, Dietbox), bioimpedância por arquivo, receitas, lista de compras, fotos, esportivo, injetáveis, faixas de dose e interações, assinatura ICP (do Business) nos documentos do Nutri — epics E10 a E13 | **G2:** L-05 e L-08 entregues; importação de um export real de cada sistema conferida linha a linha; certificação SBIS iniciada |
 | 3. Inteligência | Sugestão de plano por IA (rascunho), OCR de laudo, bariátrico e doenças crônicas, FHIR — epic E14 | **G3:** decisão de LGPD do assistente do Business; avaliação de qualidade das sugestões com profissionais |
 
 App do paciente nativa (RF-47 a RF-51 completos, RNF-13 e RNF-14 no celular): fora destas fases até a decisão D-01.
@@ -572,8 +571,8 @@ python -m django package build --app-root <app> --git-ref HEAD --output dist/   
 | Trilha de leitura sem o conteúdo do Nutri (L-01 atrasar) | NGS2 não atendido | Gate G1 não passa sem L-01 |
 | Mudança nas resoluções do CFN ou CFM | Permissão errada | Regra em dados (`council_scope_vN.csv`) com versão e base legal por linha; revisão semestral; trava da organização só restringe |
 | Editor de plano lento ou difícil | Adoção baixa (concorrentes são rápidos) | Orçamento de 300 ms em teste; teste de usabilidade no gate; atalhos de teclado; modelos e cópia de plano |
-| Camadas Pro e Business ainda não implementadas | Must do documento (RF-38, 40, 47, 48) sem entrega | D-01 decide se o lançamento espera; o MVP do Nutri não depende delas |
-| Pino de versão divergente entre Pro, Business e Nutri | Instalação conjunta impossível | L-10 |
+| Apps do Business ainda não implementadas | Must do documento (RF-38, 40, 47, 48) sem entrega | D-01 decide se o lançamento espera; o MVP do Nutri não depende delas |
+| Pino de versão divergente entre Business e Nutri | Instalação conjunta impossível | L-10 |
 
 ## 19. Decisões em aberto
 
@@ -910,7 +909,7 @@ Um PR com label `release` (primeira versão `0.1.0` das duas apps). Depende de E
 | E10 Plano no portal (contribuições nos encaixes do Business, pendente até o portal existir) | 2 | Publicar e retirar o plano (`PlanPublication`, RN-15); contribuições `med_nutrition.published_plan` e `med_nutrition.plan_tab` nos encaixes do portal (L-05); finalidade de consentimento; método `allow_external` que devolve só o conteúdo publicado |
 | E11 Importação (`med_nutrition_import`) | 2 | ADR com os formatos reais (D-09); importador Nutro 3.0; importador Dietbox; relatório linha a linha; nunca sobrescrever dado existente |
 | E12 Receitas, lista de compras e fotos | 2 | `Recipe`/`RecipeItem` no `med_foods`; receita como item do plano; lista de compras agregada por grupo; fotos por pose como anexo do prontuário com comparação lado a lado |
-| E13 Esportivo, injetáveis, bioimpedância e doses | 2 | Periodização por fase de treino; terapia injetável (CRM) com dose, frequência e combinação; importação de bioimpedância por CSV (InBody, Tanita) com ADR; faixas de dose e, com base licenciada, interações (D-06); assinatura ICP do Pro nos documentos do Nutri (após L-08) |
+| E13 Esportivo, injetáveis, bioimpedância e doses | 2 | Periodização por fase de treino; terapia injetável (CRM) com dose, frequência e combinação; importação de bioimpedância por CSV (InBody, Tanita) com ADR; faixas de dose e, com base licenciada, interações (D-06); assinatura ICP do Business nos documentos do Nutri (após L-08) |
 | E14 Inteligência e crônicos | 3 | Sugestão de plano por IA como rascunho (RN-16) via assistente do Business; OCR de laudo com confirmação; protocolos bariátrico, diabetes e DRC; mapeamento FHIR (L-06) |
 
 ### Issues em outros repositórios
@@ -924,8 +923,8 @@ Um PR com label `release` (primeira versão `0.1.0` das duas apps). Depende de E
 | alaorneto/medvita-core | Definir a exportação e a custódia do prontuário quando a clínica cancela | `documentation` | L-07 |
 | alaorneto/medvita-business | Oferecer páginas e formulários de outras apps no portal do paciente | `feature`, `security` | L-05 |
 | alaorneto/medvita-business | Oferecer mapeamento FHIR por app na interoperabilidade | `feature` | L-06 |
-| alaorneto/medvita-pro | Confirmar a assinatura de documentos de tipos registrados por outras apps | `enhancement` | L-08 |
-| alaorneto/medvita-pro e medvita-business | Subir o núcleo para a v0.12.0 e o Medvita Core para a v0.3.0 | `chore` | L-10 |
+| alaorneto/medvita-business | Confirmar a assinatura de documentos de tipos registrados por outras apps | `enhancement` | L-08 |
+| alaorneto/medvita-business | Subir o núcleo para a v0.12.0 e o Medvita Core para a v0.3.0 | `chore` | L-10 |
 | alaorneto/skeleton (texto neutro) | Permitir derivação de acesso entre apps ligadas por dependência | `feature`, `security` | L-09 (opcional) |
 
 ### Ordem e dependências
@@ -942,7 +941,7 @@ Criação no GitHub (quando o plano for aceito): um epic "Plano: Medvita Nutri" 
 
 ## 21. Encaixes de interface: como um add-on põe informação nas telas dos pacotes base
 
-Pedido do dono em 2026-11-30: um add-on precisa pôr dados dele **em destaque** em telas que já existem nos pacotes base (página do paciente, prontuário), em lugares que a tela dona reserva para isso, e pode atender vários pacotes base ao mesmo tempo (Core, Pro, Business); o que depende de um pacote que a clínica não tem fica pendente, sem erro.
+Pedido do dono em 2026-11-30: um add-on precisa pôr dados dele **em destaque** em telas que já existem nos pacotes base (página do paciente, prontuário), em lugares que a tela dona reserva para isso, e pode atender vários pacotes base ao mesmo tempo (Core, Business); o que depende de um pacote que a clínica não tem fica pendente, sem erro.
 
 ### 21.1 O que existe hoje
 
@@ -954,7 +953,7 @@ Pedido do dono em 2026-11-30: um add-on precisa pôr dados dele **em destaque** 
 
 ### 21.2 Decisão: o protocolo vai para o núcleo
 
-O mecanismo é genérico (não sabe nada de saúde) e o núcleo já tem metade dele no painel. Ele só funciona bem no núcleo por um motivo que nenhum pacote resolve: **o núcleo é a única dependência comum de todos**. Se o encaixe for identificado por nome e registrado no núcleo, a app que contribui não importa a app dona e não precisa depender dela. Se a app dona não estiver instalada ou ativa, o encaixe não existe e a contribuição fica inerte. É isso que permite a um add-on atender Core, Pro e Business ao mesmo tempo, com o que depende de cada pacote ficando pendente até ele existir.
+O mecanismo é genérico (não sabe nada de saúde) e o núcleo já tem metade dele no painel. Ele só funciona bem no núcleo por um motivo que nenhum pacote resolve: **o núcleo é a única dependência comum de todos**. Se o encaixe for identificado por nome e registrado no núcleo, a app que contribui não importa a app dona e não precisa depender dela. Se a app dona não estiver instalada ou ativa, o encaixe não existe e a contribuição fica inerte. É isso que permite a um add-on atender Core e Business ao mesmo tempo, com o que depende de cada pacote ficando pendente até ele existir.
 
 O que fica no núcleo: o protocolo (declarar encaixe, contribuir, filtrar, desenhar, isolar falhas, checar, testar). O que fica nos pacotes: quais encaixes cada tela oferece e o que cada add-on põe neles. Os registries de **regra** do Core (guarda de retenção, finalidade de consentimento, provedor da linha do tempo, relatório do titular, tipos de seção e de documento, provedor de itens consumidos, origem de conta) continuam nas apps: não são tela.
 
@@ -1053,7 +1052,7 @@ def slot_contributions(slot_name: str, *, user) -> tuple[SlotContribution, ...]:
 
 Os `register_*` atuais continuam por uma linha minor como envelopes de `contribute(...)`, com `DeprecationWarning`, e saem numa versão seguinte (regra do Core: quebra de método público só com depreciação antes). A `med_example` dos testes do Core passa a usar os encaixes.
 
-O Business, quando implementar o portal, declara `med_portal.patient_home` (`panel`, `audience="external"`) e `med_portal.patient_menu` (`tab`, `audience="external"`). O Pro declara os dele quando precisar.
+O Business, quando implementar o portal, declara `med_portal.patient_home` (`panel`, `audience="external"`) e `med_portal.patient_menu` (`tab`, `audience="external"`). As outras apps do Business declaram os delas quando precisarem.
 
 ### 21.5 O que o Nutri põe em cada encaixe
 
@@ -1166,7 +1165,7 @@ Mesmo princípio dos encaixes (seção 21): o dono declara, outros contribuem pe
 |---|---|---|---|
 | `med_patients.reception` — Recepção / secretária | Medvita Core | agenda, financeiro | Nunca recebe contêiner clínico |
 | `med_patients.health_professional` — Profissional de saúde | Medvita Core | agenda, prontuário, **Nutri** (alimentos, nutrição) | O perfil clínico comum |
-| `med_patients.physician` — Médico | Medvita Core | prontuário, Pro (prescrição) | Clínico + o que é ato médico |
+| `med_patients.physician` — Médico | Medvita Core | prontuário, Business (prescrição) | Clínico + o que é ato médico |
 | `med_finance.finance` — Financeiro | Medvita Core | — | |
 | `med_patients.clinic_admin` — Administrador da clínica | Medvita Core | — | Sem capacidade própria: a administração continua sendo o papel interno `organization_admin` |
 | `med_nutrition.nutritionist` — Nutricionista | Nutri | — | Clínico + nutrição |

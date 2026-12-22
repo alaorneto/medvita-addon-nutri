@@ -548,7 +548,7 @@ class FoodService(ServiceAPI):
         """
         return FoodLibrary.objects.filter(is_default=True).exists()
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def access_groups(self, *, actor: Any) -> tuple[UUID, ...]:
         """The groups that search and register foods: the ones the library is shared with (#105).
 
@@ -562,7 +562,7 @@ class FoodService(ServiceAPI):
         grants = AccessService().record_grants(actor=actor, table_key=LIBRARY_TABLE, record_id=_default_library_id())
         return tuple(sorted({grant.group_id for grant in grants if grant.group_id is not None}))
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def set_access_groups(
         self, *, actor: Any, group_ids: tuple[UUID, ...], expected_group_ids: tuple[UUID, ...]
     ) -> tuple[UUID, ...]:
@@ -591,7 +591,7 @@ class FoodService(ServiceAPI):
                     change(actor=actor, table_key=LIBRARY_TABLE, record_id=library_id, action=action, group_id=group)
         return tuple(sorted(wanted))
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def library_tabs(self, *, actor: Any) -> tuple[LibraryTabInfo, ...]:
         """The one row of tabs of the nutrition area (#105): "Alimentos" and "Receitas" of the library, and the
         screens other active apps registered (``register_library_tab``), by order.
@@ -1134,7 +1134,7 @@ class FoodService(ServiceAPI):
         ).save()
         return _refresh_recipe(actor, row)
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def set_recipe_quantities(
         self, *, actor: Any, recipe_id: UUID, grams: tuple[tuple[UUID, Decimal], ...], expected_revision: int
     ) -> RecipeInfo:

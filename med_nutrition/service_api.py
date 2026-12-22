@@ -483,7 +483,7 @@ class NutritionService(ServiceAPI):
                 )
         return _workspace_info(row, writable=True)
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def access_groups(self, *, actor: Any) -> tuple[UUID, ...]:
         """The groups that record nutrition: the ones the workspace is shared with (#104).
 
@@ -499,7 +499,7 @@ class NutritionService(ServiceAPI):
         )
         return tuple(sorted({grant.group_id for grant in grants if grant.group_id is not None}))
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def set_access_groups(
         self, *, actor: Any, group_ids: tuple[UUID, ...], expected_group_ids: tuple[UUID, ...]
     ) -> tuple[UUID, ...]:
@@ -568,7 +568,7 @@ class NutritionService(ServiceAPI):
         patient = as_uuid(patient_id, field="patient_id")
         return request_memo("med_nutrition.patient_status", patient, lambda: _patient_status(actor, patient))
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def pending_work(self, *, actor: Any) -> PendingWork:
         """What waits for the actor: their newest draft plans and assessments, and the finalized plans they wrote
         that end from today to seven days from now, on the clinic's clock, without a newer one in the chart.
@@ -1634,7 +1634,7 @@ class AssessmentService(ServiceAPI):
             _headline_header(row) for row in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
         )
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def of_encounter(self, *, actor: Any, chart_id: UUID, encounter_id: UUID) -> AssessmentHeader | None:
         """The newest assessment started from an attendance of the chart, draft or finalized; ``None`` without one.
 
@@ -1651,7 +1651,7 @@ class AssessmentService(ServiceAPI):
         row = _with_headline(rows, actor).order_by("-created_at", "sysid").first()
         return _headline_header(row) if row is not None else None
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def previous(self, *, actor: Any, assessment_id: UUID) -> PreviousAssessment | None:
         """The finalized assessment before this one in the chart, to compare with; ``None`` when it is the first.
 
@@ -1703,7 +1703,7 @@ class AssessmentService(ServiceAPI):
             with_target.assessed_at if with_target is not None else None,
         )
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def growth(self, *, actor: Any, assessment_id: UUID, indicator: str) -> tuple[GrowthPoint, ...]:
         """The points of a WHO indicator in the finalized assessments of the chart and in this one, oldest first.
 
@@ -1754,7 +1754,7 @@ class AssessmentService(ServiceAPI):
         row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
         return _protocol_options(row, measures_of(row))
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def preview(
         self,
         *,
@@ -2273,7 +2273,7 @@ def _energy_methods():
         row.save(update_fields={"note"})
         return _assessment_info(actor, row)
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def energy_preview(
         self,
         *,
@@ -2510,7 +2510,7 @@ class PregnancyService(ServiceAPI):
         )
         return _pregnancy_info(actor, row) if row is not None else None
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def weighings(self, *, actor: Any, pregnancy_id: UUID) -> tuple[PregnancyWeighing, ...]:
         """The assessments with weight during the pregnancy (drafts too), oldest first, each with the gain since
         the weight before the pregnancy and the range the IOM expects at that gestational age.
@@ -3057,7 +3057,7 @@ class SurveyService(ServiceAPI):
         rows = policies.clinical_queryset(DietarySurvey, actor=actor, action="read", chart_id=chart_id)
         return tuple(_survey_header(row) for row in rows.order_by("-surveyed_at", "sysid")[:200])
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def update_details(
         self,
         *,
@@ -3934,7 +3934,7 @@ class PlanService(ServiceAPI):
         """Start a draft plan of the chart's patient: calculated or free, on a food table (``taco``, ``pof`` or ``""``
         for any), with targets copied from an energy assessment of the chart or typed, optionally from a template.
 
-        With ``from_plan_id`` (since 0.3.0) the draft starts with the meals, foods and substitutes of a finalized
+        With ``from_plan_id`` (since 0.4.0) the draft starts with the meals, foods and substitutes of a finalized
         plan of the same chart, on that plan's kind and table; the targets, the dates, the notes and the guidance
         are not copied.
 
@@ -4112,7 +4112,7 @@ class PlanService(ServiceAPI):
         rows = policies.clinical_queryset(MealPlan, actor=actor, action="read", chart_id=chart_id)
         return tuple(_plan_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def use(self, *, actor: Any, plan_id: UUID) -> PlanUseInfo:
         """How the plan stands among the plans of its chart: in force, future, expired, superseded and by which.
 
@@ -4400,7 +4400,7 @@ class PlanService(ServiceAPI):
         touch(row)
         return _plan_info(actor, row)
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def replace_item(
         self, *, actor: Any, plan_id: UUID, item_id: UUID, data: PlanItemInput, expected_revision: int
     ) -> PlanInfo:
@@ -4761,7 +4761,7 @@ class PlanService(ServiceAPI):
         """
         return self.substitute_search(actor=actor, plan_id=plan_id, item_id=item_id, basis=basis, query=query).options
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def substitute_search(
         self, *, actor: Any, plan_id: UUID, item_id: UUID, basis: str = "group", query: str = ""
     ) -> SubstituteSearch:
@@ -4924,7 +4924,7 @@ class PlanService(ServiceAPI):
         _issue_plan_document(actor, row, confirm_allergies=confirm_allergies)
         return _plan_info(actor, row)
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def deliver(
         self,
         *,
@@ -4972,7 +4972,7 @@ class PlanService(ServiceAPI):
             common.apply_changes(row, {"delivered_at": timezone.now(), "delivered_via": channel})
         return _plan_info(actor, row)
 
-    @service_method(read_only=True, since="0.3.0", allow_external=True)
+    @service_method(read_only=True, since="0.4.0", allow_external=True)
     def portal_plans(self, *, actor: Any) -> tuple[PortalPlanSummary, ...]:
         """The plans in force the person reads in the patient portal, by the patient's name.
 
@@ -4987,7 +4987,7 @@ class PlanService(ServiceAPI):
 
         return tuple(_portal_summary(row, name) for row, name in portal.plans_in_force(actor))
 
-    @service_method(read_only=True, since="0.3.0", allow_external=True)
+    @service_method(read_only=True, since="0.4.0", allow_external=True)
     def portal_plan(self, *, actor: Any, plan_id: UUID) -> PortalPlanInfo:
         """A plan as the patient reads it: the meals, the household measures, the swaps and the guidance.
 
@@ -5020,7 +5020,7 @@ class PlanService(ServiceAPI):
         )
         return PortalPlanInfo(_portal_summary(row, name), meals, row.patient_guidance)
 
-    @service_method(read_only=True, since="0.3.0", allow_external=True)
+    @service_method(read_only=True, since="0.4.0", allow_external=True)
     def portal_shopping(self, *, actor: Any, plan_id: UUID, days: int = 7) -> PortalShoppingInfo:
         """The shopping list of a plan the person reads, for ``days`` days, with the recipes as they were when
         the plan was delivered. A plan written as free text has no list.
@@ -5042,7 +5042,7 @@ class PlanService(ServiceAPI):
         found, _missing = _shopping_groups(items, days=days, recipes=recipes, groups=groups)
         return PortalShoppingInfo(_portal_summary(row, name), days, found)
 
-    @service_method(read_only=False, since="0.3.0", allow_external=True)
+    @service_method(read_only=False, since="0.4.0", allow_external=True)
     def portal_plan_pdf_url(self, *, actor: Any, plan_id: UUID) -> str:
         """The portal address of the PDF of a plan the person reads; "" while the PDF is not ready.
 
@@ -5446,7 +5446,7 @@ class TemplateService(ServiceAPI):
             rows = rows.filter(is_active=True)
         return tuple(_template_info(row) for row in rows.order_by("name", "sysid")[:200])
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def details(self, *, actor: Any, include_inactive: bool = False) -> tuple[TemplateDetail, ...]:
         """The templates of ``templates`` with their meals, foods and energy, for the list of the clinic.
 
@@ -5460,7 +5460,7 @@ class TemplateService(ServiceAPI):
             rows = rows.filter(is_active=True)
         return _template_details(actor, list(rows.order_by("name", "sysid")[:200]))
 
-    @service_method(read_only=True, since="0.3.0")
+    @service_method(read_only=True, since="0.4.0")
     def template(self, *, actor: Any, template_id: UUID) -> TemplateDetail:
         """One template with its meals and foods.
 
@@ -6208,7 +6208,7 @@ class PrescriptionService(ServiceAPI):
             names.setdefault(item.prescription_id, []).append(item.display_name)
         return tuple(_rx_header(row, tuple(names.get(row.pk, ()))) for row in found)
 
-    @service_method(read_only=False, since="0.3.0")
+    @service_method(read_only=False, since="0.4.0")
     def apply_template(
         self, *, actor: Any, prescription_id: UUID, template_id: UUID, expected_revision: int
     ) -> PrescriptionInfo:

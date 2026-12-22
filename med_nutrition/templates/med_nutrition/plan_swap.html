@@ -1,0 +1,12 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Trocar alimento" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{{ page_title }}</h1><p class="page-description">{{ description }}{% if alert %} · {{ alert|marker:"med_nutrition.alert" }}{% endif %}</p></div>
+<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-secondary" href="{{ plan_url }}">{% include "skeleton/web/components/icon.html" with name="arrow-left" class="size-4" only %}{% translate "Voltar ao plano" %}</a></nav></div>
+{% include "med_nutrition/_patient_bar.html" %}
+<section class="card mb-6" aria-labelledby="search-heading"><h2 class="section-heading" id="search-heading">{% translate "Procurar outro alimento" %}</h2>
+<form method="post" role="search" class="form-grid" data-live-search="swap-results">{% csrf_token %}<input type="hidden" name="action" value="search">{% include "skeleton/web/components/search-field.html" with id="swap-term" name="term" value=search.term.value label=_("Alimento") error=search.term.errors.0 span=12 %}</form></section>
+<div id="swap-results">{% if found is not None %}<h2 class="section-heading" id="found-heading">{% translate "Encontrados, com a mesma energia" %}</h2>{% include "med_nutrition/_plan_option_table.html" with rows=found heading_id="found-heading" button=_("Usar no lugar") empty_message=_("Nenhum alimento com esse nome") empty_hint=_("Confira a grafia ou use uma das sugestões abaixo.") %}{% endif %}</div>
+<h2 class="section-heading" id="suggested-heading">{% translate "Sugestões com a mesma energia" %}</h2>{% include "med_nutrition/_plan_option_table.html" with rows=suggested heading_id="suggested-heading" button=_("Usar no lugar") empty_message=_("Nenhuma sugestão no mesmo grupo") empty_hint=_("Procure outro alimento pelo nome.") %}
+{% include "med_nutrition/_plan_hidden_foods.html" %}
+{% if item.substitutes %}<p class="helptext">{% translate "As opções de troca deste alimento saem do plano junto com ele." %}</p>{% endif %}
+{% endblock %}

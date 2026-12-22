@@ -2,7 +2,7 @@
 
 The search goes by POST, so the typed term never lands in the URL, the history or a server log;
 URLs carry only ``sysid``s. Who does not read the clinic's library gets 404 (the administrator
-sees the setup instead).
+goes to the settings instead). The tables and the access live in Configuração > Nutrição (#105).
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from django.contrib import messages
 from django.db import transaction
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils.translation import gettext
 from django.views.decorators.http import require_GET, require_POST
 
@@ -24,7 +25,7 @@ from . import forms as food_forms
 from .compute import FoodRef
 from .models import LabelSource
 from .nutrients import NUTRIENTS
-from .service_api import CustomFoodInput, FoodService, RecipeInput
+from .service_api import CustomFoodInput, FoodService, RecipeInput, source_label
 
 
 def _service() -> FoodService:
@@ -48,6 +49,40 @@ def _context(organization_id: UUID, **values: Any) -> dict[str, Any]:
     return {"organization_id": organization_id, **values}
 
 
+def _tabs(request: HttpRequest, organization_id: UUID, current: str) -> list[dict[str, Any]]:
+    """The one row of tabs of the nutrition area, with ``current`` (a tab code) marked."""
+    return [
+        {
+            "label": tab.label,
+            "icon": tab.icon,
+            "url": reverse(tab.url_name, args=(organization_id,)),
+            "current": tab.code == current,
+        }
+        for tab in _service().library_tabs(actor=request.user)
+    ]
+
+
+def _crumbs(request: HttpRequest, organization_id: UUID, current: str, *titles: Any) -> list[dict[str, Any]]:
+    """The way back of a page under a tab: "Nutrição", the tab, then ``titles`` (a text or ``(text, url)``)."""
+    tabs = _tabs(request, organization_id, current)
+    crumbs = [{"label": gettext("Nutrição"), "url": tabs[0]["url"]}] if tabs else []
+    crumbs += [{"label": tab["label"], "url": tab["url"]} for tab in tabs if tab["current"]]
+    for title in titles:
+        crumbs.append({"label": title[0], "url": title[1]} if isinstance(title, tuple) else {"label": title})
+    return crumbs
+
+
+def _segments(organization_id: UUID, current: str) -> list[dict[str, Any]]:
+    """ "Todos" and "Da clínica": two views of the same tab, "Alimentos"."""
+    return [
+        {"label": label, "url": reverse(name, args=(organization_id,)), "current": name == current}
+        for name, label in (
+            ("med_foods:food_search", gettext("Todos")),
+            ("med_foods:custom_foods", gettext("Da clínica")),
+        )
+    ]
+
+
 def _nutrient_rows(vector: tuple[tuple[str, Any], ...]) -> list[dict[str, Any]]:
     """Every registered nutrient with its value per 100 g, or ``None`` (unknown) — never zero."""
     values = dict(vector)
@@ -57,23 +92,36 @@ def _nutrient_rows(vector: tuple[tuple[str, Any], ...]) -> list[dict[str, Any]]:
     ]
 
 
+@require_GET
 @tenant_page()
 def home(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+    """The menu item: the search for who uses the library, the settings while there is none."""
     try:
-        library = _service().library(actor=request.user)
+        _service().library(actor=request.user)
     except NotFound:
         if not _manager(request):
             raise Http404 from None
-        return render(request, "med_foods/home.html", _context(organization_id, library=None, manager=True))
-    context = _context(
-        organization_id,
-        library=library,
-        manager=_manager(request),
-        sources=_service().sources(actor=request.user),
-        own_count=len(_service().custom_foods(actor=request.user)),
-        recipe_count=len(_service().recipes(actor=request.user)),
+        return redirect("med_foods:settings", organization_id)
+    return redirect("med_foods:food_search", organization_id)
+
+
+@require_GET
+@tenant_page()
+def settings_tables(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+    """Configuração > Nutrição > Alimentos: the composition tables in use, or the access while there is no library."""
+    manager = _manager(request)
+    try:
+        sources = _service().sources(actor=request.user)
+        ready = True
+    except NotFound:
+        if not manager:
+            raise Http404 from None
+        sources, ready = (), _service().is_set_up(actor=request.user)
+    return render(
+        request,
+        "med_foods/settings_tables.html",
+        _context(organization_id, sources=sources, ready=ready, manager=manager),
     )
-    return render(request, "med_foods/home.html", context)
 
 
 def _profile_initial(request: HttpRequest) -> dict[str, list[str]]:
@@ -89,84 +137,124 @@ def _profile_initial(request: HttpRequest) -> dict[str, list[str]]:
     return initial
 
 
+@require_GET
+def setup_moved(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+    return redirect("med_foods:settings_access", organization_id)
+
+
+@require_GET
+def library_screen(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+    return redirect("med_foods:settings", organization_id)
+
+
 @tenant_page()
-def setup_view(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+def settings_access(request: HttpRequest, organization_id: UUID) -> HttpResponse:
+    """The groups that use the library: the first save makes it, the next ones change who has it."""
     from skeleton.service_api.organizations import OrganizationService
 
     if not _manager(request):
         raise Http404
+    service = _service()
+    ready = service.is_set_up(actor=request.user)
+    try:
+        current = tuple(str(group) for group in service.access_groups(actor=request.user)) if ready else ()
+    except NotFound:
+        raise Http404 from None
     groups = OrganizationService().groups(actor=request.user, page_size=100).items
-    form = food_forms.SetupForm(request.POST or None, groups=groups, initial=_profile_initial(request))
+    initial = {"member_groups": list(current)} if ready else _profile_initial(request)
+    form = food_forms.SetupForm(request.POST or None, groups=groups, initial=initial)
     status = 200
     if request.method == "POST":
         status = 400
         if form.is_valid():
+            chosen = tuple(UUID(value) for value in form.cleaned_data["member_groups"])
             try:
                 with transaction.atomic():
-                    _service().setup(
-                        actor=request.user,
-                        member_group_ids=tuple(UUID(value) for value in form.cleaned_data["member_groups"]),
-                        idempotency_key=f"page-setup-{organization_id}",
-                    )
+                    if ready:
+                        service.set_access_groups(
+                            actor=request.user,
+                            group_ids=chosen,
+                            expected_group_ids=tuple(request.POST.get("shown", "").split()),
+                        )
+                    else:
+                        service.setup(
+                            actor=request.user,
+                            member_group_ids=chosen,
+                            idempotency_key=f"page-setup-{organization_id}",
+                        )
             except (NotFound, Forbidden):
                 raise Http404 from None
             except InvalidInput as error:
                 food_forms.apply_service_errors(form, error)
             except Conflict:
-                form.add_error(None, gettext("A biblioteca de alimentos já foi configurada."))
+                messages.error(request, gettext("O acesso mudou enquanto você editava. Confira e salve de novo."))
+                return redirect("med_foods:settings_access", organization_id)
             else:
-                messages.success(request, gettext("Biblioteca de alimentos configurada."))
-                return redirect("med_foods:home", organization_id)
-    return render(request, "med_foods/setup.html", _context(organization_id, form=form), status=status)
-
-
-@require_GET
-def library_screen(request: HttpRequest, organization_id: UUID) -> HttpResponse:
-    """The tab in Configuração > Nutrição: the loaded tables, or the setup while there is no library."""
-    return redirect("med_foods:home", organization_id)
+                messages.success(request, gettext("Acesso aos alimentos salvo."))
+                return redirect("med_foods:settings", organization_id)
+    context = _context(organization_id, form=form, ready=ready, shown=" ".join(current))
+    return render(request, "med_foods/settings_access.html", context, status=status)
 
 
 @tenant_page()
 def food_search(request: HttpRequest, organization_id: UUID) -> HttpResponse:
-    _library(request)
+    library = _library(request)
     service = _service()
+    groups = service.groups(actor=request.user)
     form = food_forms.SearchForm(
         request.POST if request.method == "POST" else None,
         sources=service.sources(actor=request.user),
-        groups=service.groups(actor=request.user),
+        groups=groups,
     )
     hits = None
     status = 200
     if request.method == "POST":
         if form.is_valid():
             source = form.cleaned_data["source"]
-            try:
-                hits = service.search(
-                    actor=request.user,
-                    query=form.cleaned_data["q"],
-                    sources=(source,) if source and source != "custom" else None,
-                    group=form.cleaned_data["group"] or None,
-                    include_own=source in ("", "custom"),
-                )
-            except InvalidInput as error:
-                food_forms.apply_service_errors(form, error)
-                status = 400
-            if source == "custom" and hits is not None:
-                hits = tuple(hit for hit in hits if hit.own)
+            # An emptied field without a filter goes back to the page as it opens, not to the first 50 foods.
+            if form.cleaned_data["q"].strip() or source or form.cleaned_data["group"]:
+                try:
+                    hits = service.search(
+                        actor=request.user,
+                        query=form.cleaned_data["q"],
+                        sources=() if source == "custom" else (source,) if source else None,
+                        group=form.cleaned_data["group"] or None,
+                        include_own=source in ("", "custom"),
+                    )
+                except InvalidInput as error:
+                    for problem in error.errors.get("query", [gettext("Confira a busca.")]):
+                        form.add_error("q", problem)
+                    status = 400
         else:
             status = 400
-    rows = [{"hit": hit, "url": _food_url(organization_id, hit.ref)} for hit in hits or ()]
+    names = {item.code: item.name for item in groups}
+    rows = [
+        {
+            "hit": hit,
+            "url": _food_url(organization_id, hit.ref),
+            "source": source_label(hit.source_code, hit.source_version),
+            "group": names.get(hit.group_code, ""),
+        }
+        for hit in hits or ()
+    ]
     return render(
         request,
         "med_foods/search.html",
-        _context(organization_id, form=form, rows=rows, searched=hits is not None),
+        _context(
+            organization_id,
+            form=form,
+            rows=rows,
+            searched=hits is not None,
+            term=" ".join(form.cleaned_data.get("q", "").split()) if form.is_bound and form.is_valid() else "",
+            writable=library.writable,
+            tabs=_tabs(request, organization_id, "med_foods.foods"),
+            segments=_segments(organization_id, "med_foods:food_search"),
+        ),
         status=status,
     )
 
 
 def _food_url(organization_id: UUID, ref: str) -> str:
-    from django.urls import reverse
-
     parsed = FoodRef(ref[0], UUID(ref[2:]))
     name = {"g": "med_foods:food", "c": "med_foods:custom_food", "r": "med_foods:recipe"}[parsed.kind]
     return reverse(name, args=(organization_id, parsed.sysid))
@@ -182,7 +270,13 @@ def food(request: HttpRequest, organization_id: UUID, food_id: UUID) -> HttpResp
         request,
         "med_foods/food.html",
         _context(
-            organization_id, vector=vector, nutrients=_nutrient_rows(vector.nutrients), own=None, measure_form=None
+            organization_id,
+            vector=vector,
+            source=source_label(vector.source_code, vector.source_version),
+            nutrients=_nutrient_rows(vector.nutrients),
+            own=None,
+            measure_form=None,
+            breadcrumbs=_crumbs(request, organization_id, "med_foods.foods", vector.name),
         ),
     )
 
@@ -192,7 +286,14 @@ def custom_foods(request: HttpRequest, organization_id: UUID) -> HttpResponse:
     library = _library(request)
     foods = _service().custom_foods(actor=request.user, include_inactive=True)
     rows = [{"food": item, "energy": dict(item.nutrients).get("energy_kcal")} for item in foods]
-    return render(request, "med_foods/custom_foods.html", _context(organization_id, library=library, rows=rows))
+    context = _context(
+        organization_id,
+        library=library,
+        rows=rows,
+        tabs=_tabs(request, organization_id, "med_foods.foods"),
+        segments=_segments(organization_id, "med_foods:custom_foods"),
+    )
+    return render(request, "med_foods/custom_foods.html", context)
 
 
 def _save_food(request: HttpRequest, form: Any, food: Any = None) -> Any:
@@ -228,9 +329,18 @@ def custom_food_new(request: HttpRequest, organization_id: UUID) -> HttpResponse
     library = _library(request)
     if not library.writable:
         raise Http404
-    form = food_forms.CustomFoodForm(request.POST or None, groups=_service().groups(actor=request.user))
+    groups = _service().groups(actor=request.user)
+    # "Cadastrar" of an empty search brings the typed name, by POST: it never goes in an address.
+    named = request.POST.get("action") == "name"
+    if named:
+        form = food_forms.CustomFoodForm(
+            initial={"name": request.POST.get("name", "")[:100].strip(), "label_source": LabelSource.LABEL},
+            groups=groups,
+        )
+    else:
+        form = food_forms.CustomFoodForm(request.POST or None, groups=groups)
     status = 200
-    if request.method == "POST":
+    if request.method == "POST" and not named:
         status = 400
         if form.is_valid():
             try:
@@ -243,8 +353,12 @@ def custom_food_new(request: HttpRequest, organization_id: UUID) -> HttpResponse
             else:
                 messages.success(request, gettext("Alimento cadastrado."))
                 return redirect("med_foods:custom_food", organization_id, created.sysid)
+    crumbs = _crumbs(request, organization_id, "med_foods.foods", gettext("Novo alimento"))
     return render(
-        request, "med_foods/custom_food_edit.html", _context(organization_id, form=form, food=None), status=status
+        request,
+        "med_foods/custom_food_edit.html",
+        _context(organization_id, form=form, food=None, breadcrumbs=crumbs),
+        status=status,
     )
 
 
@@ -288,6 +402,7 @@ def custom_food(request: HttpRequest, organization_id: UUID, food_id: UUID) -> H
             own=own,
             writable=library.writable,
             measure_form=form,
+            breadcrumbs=_crumbs(request, organization_id, "med_foods.foods", own.name),
         ),
         status=status,
     )
@@ -323,8 +438,18 @@ def custom_food_edit(request: HttpRequest, organization_id: UUID, food_id: UUID)
             else:
                 messages.success(request, gettext("Alimento salvo."))
                 return redirect("med_foods:custom_food", organization_id, food_id)
+    crumbs = _crumbs(
+        request,
+        organization_id,
+        "med_foods.foods",
+        (own.name, reverse("med_foods:custom_food", args=(organization_id, food_id))),
+        gettext("Editar"),
+    )
     return render(
-        request, "med_foods/custom_food_edit.html", _context(organization_id, form=form, food=own), status=status
+        request,
+        "med_foods/custom_food_edit.html",
+        _context(organization_id, form=form, food=own, breadcrumbs=crumbs),
+        status=status,
     )
 
 
@@ -393,7 +518,10 @@ def recipes(request: HttpRequest, organization_id: UUID) -> HttpResponse:
     for item in found:
         energy = dict(item.totals.per_serving).get("energy_kcal") if item.totals else None
         rows.append({"recipe": item, "energy": energy})
-    return render(request, "med_foods/recipes.html", _context(organization_id, library=library, rows=rows))
+    context = _context(
+        organization_id, library=library, rows=rows, tabs=_tabs(request, organization_id, "med_foods.recipes")
+    )
+    return render(request, "med_foods/recipes.html", context)
 
 
 def _recipe_input(form: Any) -> RecipeInput:
@@ -427,63 +555,94 @@ def recipe_new(request: HttpRequest, organization_id: UUID) -> HttpResponse:
             else:
                 messages.success(request, gettext("Receita cadastrada. Acrescente os ingredientes."))
                 return redirect("med_foods:recipe", organization_id, created.sysid)
+    crumbs = _crumbs(request, organization_id, "med_foods.recipes", gettext("Nova receita"))
     return render(
-        request, "med_foods/recipe_edit.html", _context(organization_id, form=form, recipe=None), status=status
+        request,
+        "med_foods/recipe_edit.html",
+        _context(organization_id, form=form, recipe=None, breadcrumbs=crumbs),
+        status=status,
     )
+
+
+MACROS = ("energy_kcal", "protein_g", "carbohydrate_g", "lipid_g", "fiber_g")
+
+
+def _serving_rows(info: Any) -> list[dict[str, Any]]:
+    """Energy, macronutrients and fibre of one serving, with how many ingredients lack the value."""
+    if info.totals is None:
+        return []
+    serving = dict(info.totals.per_serving)
+    by_code = {item.code: item for item in NUTRIENTS}
+    return [
+        {
+            "label": by_code[code].label,
+            "unit": by_code[code].unit,
+            "value": serving.get(code),
+            "decimals": by_code[code].decimals,
+            "missing": sum(1 for item in info.items if code not in dict(item.nutrients))
+            if code in info.totals.incomplete
+            else 0,
+        }
+        for code in MACROS
+    ]
 
 
 @tenant_page()
 def recipe(request: HttpRequest, organization_id: UUID, recipe_id: UUID) -> HttpResponse:
-    """The recipe: totals, ingredients and, for who edits, the search and the addition of an ingredient.
+    """The recipe: ingredients, one serving beside them and, for who edits, the search with the amount beside it.
 
-    The search goes by POST (``action=search``), like the food search; ``action=add`` adds a hit.
+    The search goes by POST (``action=search``), like the food search; the button of a result (``add``) sends its
+    reference with the amount already typed.
     """
     try:
         info = _service().recipe(actor=request.user, recipe_id=recipe_id)
     except NotFound:
         raise Http404 from None
     writable = _service().library(actor=request.user).writable
-    search_form = food_forms.IngredientSearchForm(request.POST if request.POST.get("action") == "search" else None)
+    term = request.POST.get("q", "")[: food_forms.SEARCH_LENGTH]
+    search_error = grams_error = ""
     hits = None
     status = 200
     if request.method == "POST":
         if not writable:
             raise Http404
-        action = request.POST.get("action")
-        if action == "search":
-            if search_form.is_valid():
-                try:
-                    found = _service().search(actor=request.user, query=search_form.cleaned_data["q"], limit=20)
-                except InvalidInput as error:
-                    food_forms.apply_service_errors(search_form, error)
-                    status = 400
-                else:
-                    hits = tuple(hit for hit in found if not hit.ref.startswith("r:"))
-            else:
-                status = 400
-        elif action == "add":
+        adding = food_forms.IngredientForm({"ref": request.POST.get("add"), "grams": request.POST.get("grams")})
+        if "add" in request.POST and adding.is_valid():
             try:
                 with transaction.atomic():
                     _service().add_recipe_item(
                         actor=request.user,
                         recipe_id=recipe_id,
-                        ref=request.POST.get("ref", ""),
-                        grams=request.POST.get("grams", ""),
+                        ref=adding.cleaned_data["ref"],
+                        grams=adding.cleaned_data["grams"],
                         expected_revision=_revision(request),
                     )
             except (NotFound, Forbidden):
                 raise Http404 from None
             except InvalidInput as error:
-                for messages_list in error.errors.values():
-                    for message in messages_list:
-                        messages.error(request, message)
+                for problem in [text for texts in error.errors.values() for text in texts]:
+                    messages.error(request, problem)
             except Conflict:
                 messages.error(request, gettext("Outra pessoa alterou esta receita. Confira e tente de novo."))
             else:
                 messages.success(request, gettext("Ingrediente acrescentado."))
             return redirect("med_foods:recipe", organization_id, recipe_id)
-        else:
-            raise Http404
+        if "add" in request.POST:
+            status = 400
+            grams_error = " ".join(adding.errors.get("grams", []))
+        if term.strip():
+            try:
+                found = _service().search(actor=request.user, query=term, limit=20)
+            except InvalidInput as error:
+                search_error = " ".join(error.errors.get("query", []))
+                status = 400
+            else:
+                hits = [
+                    {"hit": hit, "source": source_label(hit.source_code, hit.source_version)}
+                    for hit in found
+                    if not hit.ref.startswith("r:")
+                ]
+    totals = dict(info.totals.per_100g) if info.totals else {}
     return render(
         request,
         "med_foods/recipe.html",
@@ -491,12 +650,47 @@ def recipe(request: HttpRequest, organization_id: UUID, recipe_id: UUID) -> Http
             organization_id,
             recipe=info,
             nutrients=_recipe_rows(info),
+            serving_rows=_serving_rows(info),
+            serving_grams=info.totals.serving_grams if info.totals else None,
+            yield_grams=info.totals.yield_grams if info.totals else None,
+            energy_100g=totals.get("energy_kcal"),
             writable=writable,
-            search_form=search_form if writable else None,
+            term=term,
+            grams=request.POST.get("grams", "")[:20],
+            search_error=search_error,
+            grams_error=grams_error,
             hits=hits,
+            breadcrumbs=_crumbs(request, organization_id, "med_foods.recipes", info.name),
         ),
         status=status,
     )
+
+
+@require_POST
+@tenant_page()
+def recipe_quantities(request: HttpRequest, organization_id: UUID, recipe_id: UUID) -> HttpResponse:
+    """The grams typed in the rows of the ingredients, saved together."""
+    from .nutrients import to_decimal
+
+    try:
+        grams = tuple(
+            (UUID(name.removeprefix("grams-")), to_decimal(value))
+            for name, value in request.POST.items()
+            if name.startswith("grams-")
+        )
+        with transaction.atomic():
+            _service().set_recipe_quantities(
+                actor=request.user, recipe_id=recipe_id, grams=grams, expected_revision=_revision(request)
+            )
+    except (NotFound, Forbidden):
+        raise Http404 from None
+    except (InvalidInput, ValueError, ArithmeticError):
+        messages.error(request, gettext("Nada foi salvo: use um número maior que zero em cada quantidade."))
+    except Conflict:
+        messages.error(request, gettext("Outra pessoa alterou esta receita. Confira e tente de novo."))
+    else:
+        messages.success(request, gettext("Quantidades salvas."))
+    return redirect("med_foods:recipe", organization_id, recipe_id)
 
 
 @tenant_page()
@@ -534,8 +728,18 @@ def recipe_edit(request: HttpRequest, organization_id: UUID, recipe_id: UUID) ->
             else:
                 messages.success(request, gettext("Receita salva."))
                 return redirect("med_foods:recipe", organization_id, recipe_id)
+    crumbs = _crumbs(
+        request,
+        organization_id,
+        "med_foods.recipes",
+        (info.name, reverse("med_foods:recipe", args=(organization_id, recipe_id))),
+        gettext("Editar"),
+    )
     return render(
-        request, "med_foods/recipe_edit.html", _context(organization_id, form=form, recipe=info), status=status
+        request,
+        "med_foods/recipe_edit.html",
+        _context(organization_id, form=form, recipe=info, breadcrumbs=crumbs),
+        status=status,
     )
 
 

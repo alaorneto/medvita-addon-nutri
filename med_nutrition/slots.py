@@ -405,6 +405,26 @@ def contributions() -> tuple[Any, ...]:
     )
 
 
+def declare_slots() -> None:
+    """The places other apps fill on this app's screens; called in ``ready()``.
+
+    ``med_nutrition.plan_delivery`` is on "Entregar o plano ao paciente": who knows whether the patient has
+    access to the portal is the portal's app, which says it there with a notice (#105)."""
+    from skeleton.system.slots import Slot, declare_slot
+
+    declare_slot(
+        Slot(
+            name="med_nutrition.plan_delivery",
+            owner_app=APP,
+            kind="notice",
+            subject=("patient_id",),
+            label=_("Entrega do plano alimentar"),
+            limit=1,
+            description=_("Se o paciente recebe pelo portal: quem tem acesso, convite pendente ou nenhum acesso."),
+        )
+    )
+
+
 def contribute_all() -> None:
     """Called in ``ready()``: every contribution of the table, by the slots' names only."""
     from skeleton.system.slots import contribute

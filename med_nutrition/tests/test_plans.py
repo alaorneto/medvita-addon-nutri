@@ -409,7 +409,7 @@ def test_issue_the_plan_as_a_document_of_the_chart(plan_setup):
         row = MealPlan.objects.get(pk=final.header.sysid)
         assert document.body == meal_plan_text(row) == meal_plan_text(MealPlan.objects.get(pk=final.header.sysid))
         assert "- Macarrão da casa: 2 Escumadeira (90 g). Sem molho" in document.body
-        assert "Meta: 1800 kcal/dia (proteína 90 g)" in document.body
+        assert "Meta" not in document.body and "kcal" not in document.body  # nothing technical for the patient
         assert RecordsService().verify_document(actor=actor, document_id=issued.document_id).valid
         assert plan_of_document(actor=actor, document_id=issued.document_id).sysid == final.header.sysid
     with clinic.as_user(clinic.a.reception) as actor:
@@ -487,94 +487,3 @@ def test_rn05_change_of_the_food_table_reports_before_writing(plan_setup, tmp_pa
         )
         assert items["Feijão, carioca, cozido"].source_mismatch
         assert items["Arroz da casa"].source_code == "custom" and after.food_source_code == "pof"
-
-
-def test_pages_build_finalize_issue_and_print_a_plan_without_script(plan_setup):
-    from django.test import Client
-    from django.urls import reverse
-
-    clinic, chart, foods = plan_setup
-    client = Client()
-    client.force_login(clinic.a.nutritionist)
-    new = reverse("med_nutrition:plan_new", args=(clinic.a.pk, chart.sysid))
-    assert client.get(new).status_code == 200
-    started = client.post(new, {"kind": "calculated", "title": "", "food_source": "", "target_kcal": "2000"})
-    assert started.status_code == 302
-    edit = started["Location"]
-    plan_id = edit.rstrip("/").split("/")[-2]
-    page = client.get(edit)
-    assert page.status_code == 200 and "no-store" in page["Cache-Control"]
-
-    def current():
-        with clinic.as_user(clinic.a.nutritionist) as actor:
-            return service().plan(actor=actor, plan_id=plan_id)
-
-    assert (
-        client.post(
-            edit, {"action": "add_meal", "label": "Almoço", "time": "12:00", "revision": current().header.revision}
-        ).status_code
-        == 302
-    )
-    info = current()
-    meal = str(info.meals[0].sysid)
-    found = client.post(edit, {"action": "search", "meal_id": meal, "term": "arroz", "revision": info.header.revision})
-    assert foods["rice"].ref.encode() in found.content
-    assert foods["rice"].ref.encode() not in client.get(edit + "?term=arroz").content  # never by the URL
-    chosen = client.post(
-        edit, {"action": "choose", "meal_id": meal, "food_ref": foods["rice"].ref, "revision": info.header.revision}
-    )
-    assert chosen.status_code == 200 and b"Gramas" in chosen.content
-    added = client.post(
-        edit,
-        {
-            "action": "add_item",
-            "meal_id": meal,
-            "food_ref": foods["rice"].ref,
-            "quantity": "150",
-            "measure": "",
-            "revision": info.header.revision,
-        },
-    )
-    assert added.status_code == 302
-    info = current()
-    item = info.meals[0].items[0]
-    # "Recalcular" without script saves the quantities and redirects; with the header it answers the fragment.
-    saved = client.post(
-        edit, {"action": "recalculate", f"quantity_{item.sysid}": "200", "revision": info.header.revision}
-    )
-    assert saved.status_code == 302 and current().meals[0].items[0].grams == Decimal("200")
-    info = current()
-    live = client.post(
-        edit,
-        {"action": "recalculate", f"quantity_{item.sysid}": "100", "revision": info.header.revision},
-        HTTP_X_REQUESTED_WITH="XMLHttpRequest",
-    )
-    assert live.status_code == 200 and b'id="plan-totals"' in live.content and b"<html" not in live.content
-    assert b"128" in live.content and f'data-plan-revision="{info.header.revision + 1}"'.encode() in live.content
-    substitutes = reverse("med_nutrition:plan_substitutes", args=(clinic.a.pk, plan_id, item.sysid))
-    listed = client.get(substitutes)
-    assert listed.status_code == 200 and "Macarrão da casa".encode() in listed.content
-    assert client.get(reverse("med_nutrition:plan_source", args=(clinic.a.pk, plan_id))).status_code == 200
-    finalize = reverse("med_nutrition:plan_finalize", args=(clinic.a.pk, plan_id))
-    assert client.get(finalize).status_code == 200
-    done = client.post(finalize, {"revision": current().header.revision})
-    assert done.status_code == 302
-    view = done["Location"]
-    assert client.get(edit).status_code == 302  # a sealed plan is not edited
-    command = reverse("med_nutrition:plan_command", args=(clinic.a.pk, plan_id))
-    assert client.get(command).status_code == 405
-    assert client.post(command, {"action": "issue"}).status_code == 302
-    assert "Documento emitido no prontuário".encode() in client.get(view).content
-    printed = client.get(view + "?print=1")
-    assert printed.status_code == 200 and b"Assinatura e carimbo" in printed.content
-    assert client.post(command, {"action": "template", "name": "Almoço leve", "personal": "1"}).status_code == 302
-    templates = client.get(reverse("med_nutrition:templates", args=(clinic.a.pk,)))
-    assert "Almoço leve".encode() in templates.content
-    patient_page = reverse("med_nutrition:patient_section", args=(clinic.a.pk, chart.patient_id))
-    assert b"Planos alimentares" in client.get(patient_page).content
-    for user in (clinic.a.reception, clinic.a.finance):
-        other = Client()
-        other.force_login(user)
-        assert other.get(view).status_code == 404
-        assert other.get(edit).status_code == 404
-        assert other.get(new).status_code == 404

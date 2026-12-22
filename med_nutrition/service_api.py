@@ -8,7 +8,7 @@ reads answers ``Forbidden("chart_read_only")`` on writes.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
@@ -3118,7 +3118,7 @@ class SurveyService(ServiceAPI):
     ) -> SurveyInfo:
         """Change the amount, the measure, the meal or the frequency of an item; the food photograph is kept.
 
-        To change the food, remove the item and add another. A new measure is read from the food library.
+        To change the food, use ``replace_item``. A new measure is read from the food library.
         Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
         Erros: NotFound (inclusive item de outro inquérito); Forbidden; InvalidInput como em ``add_item`` e em
         ``food_ref`` para outro alimento; Conflict("final") ou Conflict("stale_revision").
@@ -3138,7 +3138,7 @@ class SurveyService(ServiceAPI):
         if item is None:
             raise NotFound()
         if clean.food_ref != item.food_ref:
-            raise InvalidInput({"food_ref": [gettext("Para trocar o alimento, retire o item e inclua outro.")]})
+            raise InvalidInput({"food_ref": [gettext("Use a troca de alimento para pôr outro no lugar.")]})
         label, measure_grams = item.measure_label, item.measure_grams
         if clean.measure != item.measure_key:
             measure = _measure(_food_vector(actor, item.food_ref), clean.measure)
@@ -3329,6 +3329,22 @@ class PlanHeader:
     target_kcal: int | None = None
     supersedes_id: UUID | None = None
     document_id: UUID | None = None
+    delivered_at: datetime | None = None
+    delivered_via: str = ""  # "portal", "print" or "" when never handed over
+
+
+@dataclass(frozen=True, slots=True)
+class PlanUseInfo:
+    """How a plan stands among the plans of its chart (#105): ``state`` is a code of ``med_nutrition.plan_use``.
+
+    ``current`` is the plan in force and ``replaced_by`` the one that took the place of a superseded plan.
+    For a draft, ``becomes`` is its state once finalized today and ``leaving`` the plan it takes the place of."""
+
+    state: str
+    current: PlanHeader | None = None
+    replaced_by: PlanHeader | None = None
+    becomes: str = ""
+    leaving: PlanHeader | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3440,6 +3456,9 @@ class SourceChangeReport:
     unchanged: int
     applied: bool
     revision: int
+    # Energy of the day before and after the change; ``None`` without a food with energy.
+    kcal_before: Decimal | None = None
+    kcal_after: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -3453,6 +3472,17 @@ class SubstituteOption:
     grams: Decimal
     kcal: Decimal
     diff_kcal: Decimal
+    # The food has something the patient avoids (only in a search by name, where the professional asked for it).
+    alert: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SubstituteSearch:
+    """What may take the place of a food: ``hidden`` foods of the group left out by allergy, intolerance or
+    restriction."""
+
+    options: tuple[SubstituteOption, ...]
+    hidden: int
 
 
 def _energy(row: Any) -> Decimal | None:
@@ -3477,6 +3507,8 @@ def _plan_header(row: Any) -> PlanHeader:
         row.target_kcal,
         row.supersedes_id,
         row.document_id,
+        row.delivered_at,
+        row.delivered_via,
     )
 
 
@@ -3668,7 +3700,8 @@ def _current_source(actor: Any, code: str) -> tuple[str, str]:
     raise InvalidInput({"food_source": [gettext("Tabela de alimentos não carregada.")]})
 
 
-def _alert_inputs(actor: Any, row: Any) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+def _alert_inputs(actor: Any, row: Any) -> dict[str, Any]:
+    """What the patient avoids, as ``calc.meals`` takes it: restrictions, active allergies and intolerances."""
     from applications.med_records.service_api import RecordsService
 
     profile = policies.clinical_queryset(NutritionProfile, actor=actor, action="read", chart_id=row.chart_id).first()
@@ -3678,28 +3711,31 @@ def _alert_inputs(actor: Any, row: Any) -> tuple[tuple[str, ...], tuple[tuple[st
         for item in RecordsService().allergies(actor=actor, chart_id=row.chart_id)
         if item.status == "active"
     )
-    return restrictions, allergies
+    return {
+        "restrictions": restrictions,
+        "allergies": allergies,
+        "intolerances": profile.intolerances if profile is not None else "",
+    }
 
 
 def _plan_alerts(actor: Any, row: Any) -> tuple[PlanAlertInfo, ...]:
     from .calc.meals import alerts, allergen_groups
     from .plans import snapshot
 
-    restrictions, allergies = _alert_inputs(actor, row)
     labels = {group.code: group.label for group in allergen_groups()}
     return tuple(
         PlanAlertInfo(
             alert.code,
             alert.kind,
             alert.group,
-            labels.get(alert.group, alert.group),
+            labels.get(alert.group, alert.cause),
             UUID(alert.item_key),
             alert.meal_label,
             alert.food_name,
             alert.cause,
             alert.serious,
         )
-        for alert in alerts(snapshot(row), restrictions=restrictions, allergies=allergies)
+        for alert in alerts(snapshot(row), **_alert_inputs(actor, row))
     )
 
 
@@ -3726,15 +3762,20 @@ class PlanService(ServiceAPI):
         template_id: UUID | None = None,
         idempotency_key: str,
         training_phase_id: UUID | None = None,
+        from_plan_id: UUID | None = None,
     ) -> PlanInfo:
         """Start a draft plan of the chart's patient: calculated or free, on a food table (``taco``, ``pof`` or ``""``
         for any), with targets copied from an energy assessment of the chart or typed, optionally from a template.
 
+        With ``from_plan_id`` (since 0.3.0) the draft starts with the meals, foods and substitutes of a finalized
+        plan of the same chart, on that plan's kind and table; the targets, the dates, the notes and the guidance
+        are not copied.
+
         Autorização: alteração no espaço **e** no prontuário; leitura da biblioteca de alimentos para a tabela e o
         modelo.
         With ``training_phase_id`` (#95) the plan is linked to a phase of a periodization of the same chart.
-        Erros: NotFound (prontuário, gasto energético de outro prontuário, modelo ilegível, fase de outro
-        prontuário); Forbidden;
+        Erros: NotFound (prontuário, gasto energético de outro prontuário, modelo ilegível, fase ou plano de outro
+        prontuário); Forbidden; Conflict("draft") quando o plano de partida não está finalizado;
         InvalidInput em ``kind``, ``title``, ``food_source``, ``target_kcal``, ``target_macros`` ou ``ends_on``.
         Efeitos: grava o rascunho com o código da sequência; de um modelo, as refeições e os itens fotografados
         de novo (os alimentos que não existem mais ficam de fora). A mesma chave devolve o já criado.
@@ -3761,7 +3802,21 @@ class PlanService(ServiceAPI):
         existing = MealPlan.objects.filter(pk=sysid).first()
         if existing is not None:
             return _plan_info(actor, existing)
-        source_code, source_version = _current_source(actor, food_source) if kind == "calculated" else ("", "")
+        start = None
+        if from_plan_id is not None:
+            if template_id is not None:
+                raise InvalidInput({"template_id": [gettext("Comece do plano ou do modelo, não dos dois.")]})
+            start = policies.clinical_row(MealPlan, actor=actor, row_id=from_plan_id, field="from_plan_id")
+            if start.chart_id != chart.sysid:
+                raise NotFound()
+            if start.sealed_at is None:
+                raise Conflict("draft", gettext("Só um plano finalizado serve de partida."))
+            kind = start.kind
+            source_code, source_version = start.food_source_code, start.food_source_version
+        elif kind == "calculated":
+            source_code, source_version = _current_source(actor, food_source)
+        else:
+            source_code, source_version = "", ""
         energy = None
         if energy_assessment_id is not None:
             assessments = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart.sysid)
@@ -3816,6 +3871,10 @@ class PlanService(ServiceAPI):
         row.save()
         if template is not None:
             _apply_template(actor, row, template)
+        if start is not None:
+            from .plans import copy_children
+
+            copy_children(start, row)
         _touch_profile(actor, chart.sysid, timezone.now())
         return _plan_info(actor, row)
 
@@ -3962,6 +4021,38 @@ class PlanService(ServiceAPI):
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(MealPlan, actor=actor, action="read", chart_id=chart_id)
         return tuple(_plan_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
+
+    @service_method(read_only=True, since="0.3.0")
+    def use(self, *, actor: Any, plan_id: UUID) -> PlanUseInfo:
+        """How the plan stands among the plans of its chart: in force, future, expired, superseded and by which.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        from .models import MealPlan
+        from .situation import plan_states
+
+        row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id")
+        today = common.today(actor)
+        plans = self.plans(actor=actor, chart_id=row.chart_id)
+        states = plan_states(plans, today)
+        in_force = {item.sysid for item in plans if states[item.sysid] == "current"}
+        own = next((item for item in plans if item.sysid == row.pk), None) or _plan_header(row)
+        state = states.get(row.pk, row.status)
+        current = next((item for item in plans if item.sysid in in_force), None)
+        if state == "draft":
+            # The same rule, as if this draft were finalized now: nothing else tells what leaves force.
+            sealed = [replace(item, status="final") if item.sysid == own.sysid else item for item in plans]
+            after = plan_states(sealed, today)
+            leaving = next((item for item in plans if item.sysid in in_force and after[item.sysid] != "current"), None)
+            return PlanUseInfo(state, current, None, after.get(own.sysid, ""), leaving)
+        replaced_by = None
+        if state == "superseded":
+            replaced_by = next(
+                (item for item in plans if item.supersedes_id == own.sysid and item.status != "draft"), current
+            )
+        return PlanUseInfo(state, current, replaced_by)
 
     @service_method(read_only=False, since="0.1.0")
     def set_details(
@@ -4219,6 +4310,34 @@ class PlanService(ServiceAPI):
         touch(row)
         return _plan_info(actor, row)
 
+    @service_method(read_only=False, since="0.3.0")
+    def replace_item(
+        self, *, actor: Any, plan_id: UUID, item_id: UUID, data: PlanItemInput, expected_revision: int
+    ) -> PlanInfo:
+        """Put another food in the place of an item, photographed like in ``add_item``; the item keeps its place.
+
+        The substitutes were chosen for the food that leaves, so they leave with it.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; leitura da biblioteca.
+        Erros: NotFound; Forbidden; InvalidInput como em ``add_item`` e em ``food_ref`` para o mesmo alimento;
+        Conflict("final") ou Conflict("stale_revision").
+        Efeitos: grava o item, exclui logicamente os substitutos e move a revisão do plano.
+        """
+        from .models import MealItemSubstitute
+        from .plans import touch
+
+        clean = _clean_plan_item(data)
+        row = _own_plan(actor, plan_id, expected_revision)
+        item = _plan_item(actor, row, item_id)
+        if clean.food_ref == item.food_ref:
+            raise InvalidInput({"food_ref": [gettext("Escolha outro alimento.")]})
+        photo = _photograph(actor, row, clean)
+        group = photo.pop("_group_code")
+        for sub in MealItemSubstitute.objects.filter(plan=row, item=item):
+            sub.delete()
+        common.apply_changes(item, {**photo, "group_code": group, "note": clean.note, "source_mismatch": False})
+        touch(row)
+        return _plan_info(actor, row)
+
     @service_method(read_only=False, since="0.1.0")
     def remove_item(self, *, actor: Any, plan_id: UUID, item_id: UUID, expected_revision: int) -> PlanInfo:
         """Remove an item and its substitutes (logical deletion).
@@ -4305,7 +4424,7 @@ class PlanService(ServiceAPI):
 
     @service_method(read_only=True, since="0.1.0")
     def alerts(self, *, actor: Any, plan_id: UUID) -> tuple[PlanAlertInfo, ...]:
-        """Allergies of the chart and restrictions of the nutrition profile matched against the plan's foods (RF-23).
+        """Allergies of the chart, and intolerances and restrictions of the nutrition profile, matched against the plan's foods (RF-23).
 
         A severe allergy, or one of unknown severity, is serious: finalizing needs the acknowledgement.
         Autorização: leitura do espaço **e** do prontuário (as alergias pelo serviço do Core).
@@ -4494,6 +4613,11 @@ class PlanService(ServiceAPI):
                 unmatched.append(item)
             else:
                 matched.append((item, hit))
+        energies = {item.pk: _energy(item) for item in items}
+        before = _day_energy(energies)
+        for item, hit in matched:
+            energies[item.pk] = hit.energy_kcal * item.grams / 100 if hit.energy_kcal is not None else None
+        after = _day_energy(energies)
         if confirm:
             vectors = {
                 vector.ref: vector
@@ -4531,21 +4655,38 @@ class PlanService(ServiceAPI):
             unchanged,
             confirm,
             row.revision,
+            before,
+            after,
         )
 
     @service_method(read_only=True, since="0.1.0")
     def suggest_substitutes(
         self, *, actor: Any, plan_id: UUID, item_id: UUID, basis: str = "group", query: str = ""
     ) -> tuple[SubstituteOption, ...]:
-        """Substitutes of an item with the same energy in a household measure (RF-18): by its food group (within ±10 %)
-        or, with ``basis="kcal"``, among the foods of ``query``, with the difference in kcal.
+        """The options of ``substitute_search``, without the count of what was left out.
 
         Autorização: leitura do espaço **e** do prontuário; leitura da biblioteca.
         Erros: NotFound; InvalidInput em ``basis`` ou ``query`` (``kcal`` pede ao menos 2 letras).
-        Efeitos: nenhum.
+        Efeitos: a leitura das alergias vai para a trilha do prontuário (pelo Core).
+        """
+        return self.substitute_search(actor=actor, plan_id=plan_id, item_id=item_id, basis=basis, query=query).options
+
+    @service_method(read_only=True, since="0.3.0")
+    def substitute_search(
+        self, *, actor: Any, plan_id: UUID, item_id: UUID, basis: str = "group", query: str = ""
+    ) -> SubstituteSearch:
+        """Foods with the same energy as an item, in a household measure (RF-18): by its food group (within ±10 %)
+        or, with ``basis="kcal"``, among the foods of ``query``, with the difference in kcal.
+
+        By group, a food with something the patient avoids (allergy, intolerance or restriction) is left out and
+        counted; in a search by name it comes marked with ``alert``.
+        Autorização: leitura do espaço **e** do prontuário; leitura da biblioteca.
+        Erros: NotFound; InvalidInput em ``basis`` ou ``query`` (``kcal`` pede ao menos 2 letras).
+        Efeitos: a leitura das alergias vai para a trilha do prontuário (pelo Core).
         """
         from applications.med_foods.service_api import FoodService
 
+        from .calc.meals import causes_of
         from .calc.substitutions import Candidate, suggest
         from .models import MealItem, MealPlan
 
@@ -4561,20 +4702,26 @@ class PlanService(ServiceAPI):
         )
         if item is None:
             raise NotFound()
+        nothing = SubstituteSearch((), 0)
         target = _energy(item)
         if not target:
-            return ()
+            return nothing
         foods = FoodService()
         sources = (row.food_source_code,) if row.food_source_code else None
         if basis == "group":
             if not item.group_code:
-                return ()
+                return nothing
             hits = foods.search(actor=actor, query="", sources=sources, group=item.group_code, limit=50)
         else:
             hits = foods.search(actor=actor, query=query.strip(), sources=sources, limit=30)
-        refs = tuple(hit.ref for hit in hits if hit.ref != item.food_ref)
+        causes = causes_of(**_alert_inputs(actor, row))
+        avoided = {hit.ref for hit in hits if any(cause.matches(hit.name) for cause in causes)} - {item.food_ref}
+        hidden = len(avoided) if basis == "group" else 0
+        refs = tuple(
+            hit.ref for hit in hits if hit.ref != item.food_ref and (basis != "group" or hit.ref not in avoided)
+        )
         if not refs:
-            return ()
+            return SubstituteSearch((), hidden)
         candidates = tuple(
             Candidate(
                 vector.ref,
@@ -4594,19 +4741,23 @@ class PlanService(ServiceAPI):
             exclude_ref=item.food_ref,
             tolerance=Decimal("0.10") if basis == "group" else None,
         )
-        return tuple(
-            SubstituteOption(
-                option.ref,
-                option.name,
-                option.measure_key,
-                option.measure_label,
-                option.measure_grams,
-                option.quantity,
-                option.grams,
-                option.kcal,
-                option.diff_kcal,
-            )
-            for option in found
+        return SubstituteSearch(
+            tuple(
+                SubstituteOption(
+                    option.ref,
+                    option.name,
+                    option.measure_key,
+                    option.measure_label,
+                    option.measure_grams,
+                    option.quantity,
+                    option.grams,
+                    option.kcal,
+                    option.diff_kcal,
+                    option.ref in avoided,
+                )
+                for option in found
+            ),
+            hidden,
         )
 
     @service_method(read_only=False, since="0.1.0")
@@ -4663,44 +4814,118 @@ class PlanService(ServiceAPI):
         return _plan_info(actor, row)
 
     @service_method(read_only=False, since="0.1.0")
-    def issue_document(self, *, actor: Any, plan_id: UUID) -> PlanInfo:
+    def issue_document(self, *, actor: Any, plan_id: UUID, confirm_allergies: bool = False) -> PlanInfo:
         """Issue the finalized plan as a document of the chart (kind ``med_nutrition.meal_plan``) with its canonical
         text: sealed by the records app and signable by another app without code here (RF-37).
 
+        When a plan it replaces was already a document, the new one replaces that document.
         Autorização: leitura do plano, alteração no prontuário (pelo Core); só o autor do plano.
         Erros: NotFound; Forbidden; Conflict("draft") para plano não finalizado; os erros de emissão do Core
-        (Conflict("professional_required") sem ficha com conselho).
+        (Conflict("professional_required") sem ficha com conselho; Conflict("allergy") quando o texto cita uma
+        alergia ativa e não vem ``confirm_allergies``).
         Efeitos: cria e emite o documento pelo ``RecordsService`` e grava a referência no plano; um plano já
         emitido devolve o mesmo documento.
         """
+        from .models import MealPlan
+
+        if type(confirm_allergies) is not bool:
+            raise InvalidInput({"confirm_allergies": [gettext("Informe sim ou não.")]})
+        row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id", write=True, lock=True)
+        _issue_plan_document(actor, row, confirm_allergies=confirm_allergies)
+        return _plan_info(actor, row)
+
+    @service_method(read_only=False, since="0.3.0")
+    def deliver(
+        self,
+        *,
+        actor: Any,
+        plan_id: UUID,
+        channel: str,
+        confirm_allergies: bool = False,
+        expected_revision: int,
+    ) -> PlanInfo:
+        """Hand a finalized plan to the patient: ``portal`` or ``print``; the last time and way stay in the plan.
+
+        ``portal`` issues the document of the chart (as ``issue_document``) and queues its PDF, which is what the
+        patient reads there; ``print`` only records that the sheet was handed over.
+        Autorização: alteração no espaço **e** no prontuário; pelo portal, só o autor do plano.
+        Erros: NotFound; Forbidden; InvalidInput em ``channel`` ou ``confirm_allergies``; Conflict("draft");
+        Conflict("archived"); Conflict("stale_revision"); os de ``issue_document``.
+        Efeitos: grava quando e como; pelo portal, também o documento, o PDF e o aviso ao paciente que o app
+        do portal faz da emissão.
+        """
+        from django.utils import timezone
+
         from applications.med_records.service_api import RecordsService
 
         from .models import MealPlan
-        from .plans import meal_plan_text
-        from .registration import MEAL_PLAN_DOCUMENT
 
+        if channel not in MealPlan.Delivery.values:
+            raise InvalidInput({"channel": [gettext("Escolha o portal ou o papel.")]})
+        if type(confirm_allergies) is not bool:
+            raise InvalidInput({"confirm_allergies": [gettext("Informe sim ou não.")]})
         row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
         if row.sealed_at is None:
-            raise Conflict("draft", gettext("Finalize o plano antes de emitir o documento."))
-        if row.author_id != actor.pk:
-            raise Forbidden(gettext("Só quem fez o plano emite o documento."))
-        if row.document_id is None:
+            raise Conflict("draft", gettext("Finalize o plano antes de entregar."))
+        if row.status == MealPlan.Status.ARCHIVED:
+            raise Conflict("archived", gettext("O plano está arquivado."))
+        if channel == MealPlan.Delivery.PORTAL:
+            document_id = _issue_plan_document(actor, row, confirm_allergies=confirm_allergies)
             records = RecordsService()
-            draft = records.draft_document(
-                actor=actor,
-                chart_id=row.chart_id,
-                kind=MEAL_PLAN_DOCUMENT,
-                title=gettext("Plano alimentar %(code)s") % {"code": row.code},
-                body=meal_plan_text(row),
-                idempotency_key=f"plan-{row.pk}",
-            )
-            issued = draft
-            if not draft.header.issued:
-                issued = records.issue_document(
-                    actor=actor, document_id=draft.header.sysid, expected_revision=draft.header.revision
-                )
-            common.apply_changes(row, {"document_id": issued.header.sysid})
+            if not records.document_pdfs(actor=actor, document_id=document_id):
+                records.issue_document_pdf(actor=actor, document_id=document_id, idempotency_key=f"plan-{row.pk}")
+        common.apply_changes(row, {"delivered_at": timezone.now(), "delivered_via": channel})
         return _plan_info(actor, row)
+
+
+def _issue_plan_document(actor: Any, row: Any, *, confirm_allergies: bool) -> UUID:
+    """The document of the author's finalized plan, issued now when the plan has none; ``row`` is locked."""
+    from applications.med_records.service_api import RecordsService
+
+    from .plans import document_to_replace, meal_plan_text
+    from .registration import MEAL_PLAN_DOCUMENT
+
+    if row.sealed_at is None:
+        raise Conflict("draft", gettext("Finalize o plano antes de emitir o documento."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem fez o plano emite o documento."))
+    if row.document_id is not None:
+        return row.document_id
+    records = RecordsService()
+    title = gettext("Plano alimentar %(code)s") % {"code": row.code}
+    body, key = meal_plan_text(row), f"plan-{row.pk}"
+    draft = None
+    replaced = document_to_replace(row)
+    if replaced is not None:
+        try:
+            draft = records.replace_document(actor=actor, document_id=replaced, idempotency_key=key)
+        except (Forbidden, NotFound):  # another professional's document stays as it is
+            draft = None
+        else:
+            draft = records.update_document(
+                actor=actor,
+                document_id=draft.header.sysid,
+                title=title,
+                body=body,
+                expected_revision=draft.header.revision,
+            )
+    if draft is None:
+        draft = records.draft_document(
+            actor=actor, chart_id=row.chart_id, kind=MEAL_PLAN_DOCUMENT, title=title, body=body, idempotency_key=key
+        )
+    if not draft.header.issued:
+        cited = records.document_allergy_alerts(actor=actor, document_id=draft.header.sysid)
+        if cited and not confirm_allergies:
+            raise Conflict("allergy", gettext("O plano cita uma alergia do paciente: confirme antes de emitir."))
+        draft = records.issue_document(
+            actor=actor,
+            document_id=draft.header.sysid,
+            expected_revision=draft.header.revision,
+            confirmed_allergy_ids=tuple(item.sysid for item in cited),
+        )
+    common.apply_changes(row, {"document_id": draft.header.sysid})
+    return draft.header.sysid
 
 
 def _clean_meal(label: object, time: object, free_text: object) -> dict[str, Any]:
@@ -4722,6 +4947,11 @@ def _clean_meal(label: object, time: object, free_text: object) -> dict[str, Any
     if errors:
         raise InvalidInput(errors)
     return {"label": label.strip(), "time": when, "free_text": free_text.strip()}
+
+
+def _day_energy(energies: dict[Any, Decimal | None]) -> Decimal | None:
+    known = [value for value in energies.values() if value is not None]
+    return sum(known, Decimal(0)) if known else None
 
 
 def _plan_totals(row: Any) -> PlanTotalsInfo:
@@ -4773,11 +5003,27 @@ def _readable_templates(actor: Any, action: str = "read") -> Any:
     return rows.filter(Q(author__isnull=True) | Q(author_id=actor.pk))
 
 
+REFS_PER_READ = 200
+
+
+def _template_vectors(actor: Any, refs: tuple[str, ...]) -> dict[str, Any]:
+    """The foods of one or many templates that still open, a fixed number of queries for each 200 of them."""
+    from applications.med_foods.service_api import FoodService
+
+    foods = FoodService()
+    found = {}
+    for start in range(0, len(refs), REFS_PER_READ):
+        try:
+            read = foods.food_vectors(actor=actor, refs=refs[start : start + REFS_PER_READ], skip_missing=True)
+        except (NotFound, InvalidInput):  # no readable library, or a reference no version of the app wrote
+            continue
+        found.update({vector.ref: vector for vector in read})
+    return found
+
+
 def _apply_template(actor: Any, row: Any, template: Any) -> None:
     """Meals and items of a template into a new draft, the foods photographed again (missing ones left out)."""
     from datetime import time as clock
-
-    from applications.med_foods.service_api import FoodService
 
     from .models import Meal, MealItem
 
@@ -4790,14 +5036,7 @@ def _apply_template(actor: Any, row: Any, template: Any) -> None:
             if isinstance(item, dict) and isinstance(item.get("food_ref"), str)
         )
     )
-    vectors = {}
-    foods = FoodService()
-    for ref in refs:
-        try:
-            (vector,) = foods.food_vectors(actor=actor, refs=(ref,))
-        except (NotFound, InvalidInput):
-            continue
-        vectors[ref] = vector
+    vectors = _template_vectors(actor, refs)
     for position, meal in enumerate(meals[:PLAN_MEAL_LIMIT], start=1):
         time = None
         if meal.get("time"):
@@ -4864,6 +5103,82 @@ class TemplateInfo:
     revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class TemplateFoodInfo:
+    """A food of a template: ``name`` is empty when it no longer opens in the library."""
+
+    ref: str
+    name: str
+    amount: str
+    energy_kcal: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class TemplateMealInfo:
+    label: str
+    time: str
+    free_text: str
+    foods: tuple[TemplateFoodInfo, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TemplateDetail:
+    """A template opened: its meals, the energy of the foods that still open and how many no longer do."""
+
+    info: TemplateInfo
+    meals: tuple[TemplateMealInfo, ...]
+    energy_kcal: Decimal | None
+    missing: int
+
+
+def _template_refs(row: Any) -> list[str]:
+    meals = row.content.get("meals", []) if isinstance(row.content, dict) else []
+    return [
+        item["food_ref"]
+        for meal in meals
+        for item in meal.get("items", [])
+        if isinstance(item, dict) and isinstance(item.get("food_ref"), str)
+    ]
+
+
+def _template_details(actor: Any, rows: list[Any]) -> tuple[TemplateDetail, ...]:
+    from .calc.intake import item_grams
+    from .plans import amount_text
+
+    refs = tuple(dict.fromkeys(ref for row in rows for ref in _template_refs(row)))
+    vectors = _template_vectors(actor, refs)
+    details = []
+    for row in rows:
+        meals = []
+        energies: dict[Any, Decimal | None] = {}
+        missing = 0
+        for meal in row.content.get("meals", []) if isinstance(row.content, dict) else []:
+            foods = []
+            for item in meal.get("items", []):
+                vector = vectors.get(item.get("food_ref"))
+                try:
+                    quantity = Decimal(str(item.get("quantity", "0")))
+                    measure = _measure(vector, str(item.get("measure_key", ""))) if vector is not None else None
+                except (InvalidInput, ArithmeticError):
+                    vector = None
+                if vector is None:
+                    missing += 1
+                    foods.append(TemplateFoodInfo(str(item.get("food_ref", "")), "", "", None))
+                    continue
+                grams = item_grams(quantity, measure.grams if measure else None)
+                energy = dict(vector.nutrients).get("energy_kcal")
+                energies[len(energies)] = energy * grams / 100 if energy is not None else None
+                amount = amount_text(quantity, measure.label if measure else "", grams)
+                foods.append(TemplateFoodInfo(vector.ref, vector.name, amount, energies[len(energies) - 1]))
+            meals.append(
+                TemplateMealInfo(
+                    str(meal.get("label", "")), str(meal.get("time", "")), str(meal.get("free_text", "")), tuple(foods)
+                )
+            )
+        details.append(TemplateDetail(_template_info(row), tuple(meals), _day_energy(energies), missing))
+    return tuple(details)
+
+
 def _template_info(row: Any) -> TemplateInfo:
     meals = row.content.get("meals", []) if isinstance(row.content, dict) else []
     return TemplateInfo(
@@ -4909,6 +5224,33 @@ class TemplateService(ServiceAPI):
         if not include_inactive:
             rows = rows.filter(is_active=True)
         return tuple(_template_info(row) for row in rows.order_by("name", "sysid")[:200])
+
+    @service_method(read_only=True, since="0.3.0")
+    def details(self, *, actor: Any, include_inactive: bool = False) -> tuple[TemplateDetail, ...]:
+        """The templates of ``templates`` with their meals, foods and energy, for the list of the clinic.
+
+        The queries do not grow with the number of templates.
+        Autorização: leitura do espaço; os alimentos pela biblioteca (sem ela, nenhum abre).
+        Erros: nenhum (sem leitura, a lista vem vazia).
+        Efeitos: nenhum.
+        """
+        rows = _readable_templates(actor)
+        if not include_inactive:
+            rows = rows.filter(is_active=True)
+        return _template_details(actor, list(rows.order_by("name", "sysid")[:200]))
+
+    @service_method(read_only=True, since="0.3.0")
+    def template(self, *, actor: Any, template_id: UUID) -> TemplateDetail:
+        """One template with its meals and foods.
+
+        Autorização: leitura do espaço; o modelo pessoal, só o autor.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        row = _readable_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
+        if row is None:
+            raise NotFound()
+        return _template_details(actor, [row])[0]
 
     @service_method(read_only=False, since="0.1.0")
     def create_from_plan(
@@ -5499,6 +5841,18 @@ def _rx_item_values(actor: Any, data: object, scope: CouncilScope) -> dict[str, 
     }
 
 
+def _template_items(actor: Any, template: Any) -> list[dict[str, Any]]:
+    """The values of a template's items the actor may prescribe now; the others are left out."""
+    scope = council_scope(actor=actor)
+    found = []
+    for entry in template.items[:RX_ITEM_LIMIT]:
+        try:
+            found.append(_rx_item_values(actor, _template_input(entry), scope))
+        except (InvalidInput, Forbidden, KeyError, TypeError, ValueError, ArithmeticError):
+            continue
+    return found
+
+
 def _readable_rx_templates(actor: Any, action: str = "read") -> Any:
     from django.db.models import Q
 
@@ -5579,15 +5933,9 @@ class PrescriptionService(ServiceAPI):
         row.save()
         skipped = 0
         if template is not None:
-            scope = council_scope(actor=actor)
-            position = 0
-            for entry in template.items[:RX_ITEM_LIMIT]:
-                try:
-                    values = _rx_item_values(actor, _template_input(entry), scope)
-                except (InvalidInput, Forbidden, KeyError, TypeError, ValueError, ArithmeticError):
-                    skipped += 1
-                    continue
-                position += 1
+            found = _template_items(actor, template)
+            skipped = min(len(template.items), RX_ITEM_LIMIT) - len(found)
+            for position, values in enumerate(found, start=1):
                 PrescriptionItem(
                     organization_id=row.organization_id, prescription=row, position=position, **values
                 ).save()
@@ -5638,6 +5986,37 @@ class PrescriptionService(ServiceAPI):
         ).order_by("position", "sysid"):
             names.setdefault(item.prescription_id, []).append(item.display_name)
         return tuple(_rx_header(row, tuple(names.get(row.pk, ()))) for row in found)
+
+    @service_method(read_only=False, since="0.3.0")
+    def apply_template(
+        self, *, actor: Any, prescription_id: UUID, template_id: UUID, expected_revision: int
+    ) -> PrescriptionInfo:
+        """Put the items of a template after the ones of the actor's draft; the ones out of the actor's scope are left
+        out (``skipped`` counts them).
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; leitura do modelo (o pessoal,
+        só o autor); o escopo do conselho do ator.
+        Erros: NotFound; Forbidden; Conflict("full") quando os itens passariam de 30; Conflict("issued") ou
+        Conflict("stale_revision").
+        Efeitos: grava os itens e move a revisão da prescrição; o modelo de origem é só o de quem começou por ele.
+        """
+        from .models import PrescriptionItem
+        from .plans import next_position
+
+        row = _own_rx(actor, prescription_id, expected_revision)
+        template = _readable_rx_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
+        if template is None or not template.is_active:
+            raise NotFound()
+        found = _template_items(actor, template)
+        if PrescriptionItem.objects.filter(prescription=row).count() + len(found) > RX_ITEM_LIMIT:
+            raise Conflict("full", gettext("Com este modelo a prescrição passaria de 30 itens."))
+        first = next_position(PrescriptionItem, prescription=row)
+        for offset, values in enumerate(found):
+            PrescriptionItem(
+                organization_id=row.organization_id, prescription=row, position=first + offset, **values
+            ).save()
+        row.save(update_fields={"updated_at"})
+        return _rx_info(actor, row, skipped=min(len(template.items), RX_ITEM_LIMIT) - len(found))
 
     @service_method(read_only=False, since="0.1.0")
     def add_item(
@@ -6258,8 +6637,10 @@ def _phases_of(row: Any) -> list[Any]:
     return list(TrainingPhase.objects.filter(periodization=row).order_by("starts_on", "sysid"))
 
 
-def _periodization_info(actor: Any, row: Any, writable: bool | None = None) -> PeriodizationInfo:
-
+def _periodization_info(
+    actor: Any, row: Any, writable: bool | None = None, phases: list[Any] | None = None
+) -> PeriodizationInfo:
+    """``phases`` comes from who reads many periodizations, which must not read them one by one."""
     today = common.today(actor)
     if writable is None:
         writable = (
@@ -6291,7 +6672,7 @@ def _periodization_info(actor: Any, row: Any, writable: bool | None = None) -> P
                 phase.notes,
                 phase.starts_on <= today <= phase.ends_on,
             )
-            for phase in _phases_of(row)
+            for phase in (phases if phases is not None else _phases_of(row))
         ),
     )
 
@@ -6429,7 +6810,7 @@ class PeriodizationService(ServiceAPI):
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import TrainingPeriodization
+        from .models import TrainingPeriodization, TrainingPhase
 
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(TrainingPeriodization, actor=actor, action="read", chart_id=chart_id)
@@ -6438,9 +6819,15 @@ class PeriodizationService(ServiceAPI):
                 TrainingPeriodization, actor=actor, action="update", chart_id=chart_id
             ).values_list("pk", flat=True)
         )
+        found = list(rows.order_by("-created_at", "sysid")[:50])
+        phases: dict[UUID, list[Any]] = {}
+        if found:
+            for phase in policies.child_queryset(
+                TrainingPhase, actor=actor, action="read", field="periodization", parents=[row.pk for row in found]
+            ).order_by("starts_on", "sysid"):
+                phases.setdefault(phase.periodization_id, []).append(phase)
         return tuple(
-            _periodization_info(actor, row, writable=row.pk in writable)
-            for row in rows.order_by("-created_at", "sysid")[:50]
+            _periodization_info(actor, row, writable=row.pk in writable, phases=phases.get(row.pk, [])) for row in found
         )
 
     @service_method(read_only=True, since="0.2.0")

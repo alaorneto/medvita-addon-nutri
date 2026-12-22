@@ -135,7 +135,7 @@ def settings_overview(request: HttpRequest, organization_id: UUID) -> HttpRespon
             names = ""
     rows.append(
         _setting(
-            gettext("Acesso"),
+            gettext("Quem usa"),
             (names or gettext("Só quem configurou"))
             if ready
             else gettext("Escolha os grupos que registram a nutrição dos pacientes."),
@@ -150,7 +150,7 @@ def settings_overview(request: HttpRequest, organization_id: UUID) -> HttpRespon
         configure = service.can_configure_scope(actor=request.user)
         rows.append(
             _setting(
-                gettext("Lista do nutricionista"),
+                gettext("Lista de substituição"),
                 gettext("%(count)s itens liberados") % {"count": enabled}
                 if enabled
                 else gettext("Sem ela, o nutricionista não prescreve nem pede exames."),
@@ -182,8 +182,8 @@ def settings_overview(request: HttpRequest, organization_id: UUID) -> HttpRespon
             else gettext("Sem uma tabela, o plano e o inquérito só têm os alimentos da clínica."),
             "tables",
             "done" if tables else "todo",
-            gettext("Ver tabelas") if tables is not None else gettext("Configurar alimentos"),
-            url("med_foods:home"),
+            gettext("Ver tabelas") if tables is not None else gettext("Definir acesso"),
+            url("med_foods:settings" if tables is not None else "med_foods:settings_access"),
         )
     )
     if workspace is not None and not _has_templates(request):
@@ -308,7 +308,7 @@ def settings_scope(request: HttpRequest, organization_id: UUID) -> HttpResponse:
                 gettext("Só um nutricionista com conselho ativo e acesso de administração altera esta lista.")
             )
         else:
-            messages.success(request, gettext("Lista do nutricionista salva."))
+            messages.success(request, gettext("Lista de substituição salva."))
         return redirect("med_nutrition:settings_scope", organization_id)
     return _scope_page(request, organization_id, service, configure)
 

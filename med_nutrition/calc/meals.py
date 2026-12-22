@@ -6,7 +6,8 @@ targets and the energy share of the macronutrients are rounded only here, for ou
 
 Alerts match the folded food names against the terms of each allergen group
 (``refdata/allergen_synonyms_v1.csv``): an active allergy of the chart (by its substance) or a
-restriction of the nutrition profile (``lactose`` → milk, ``gluten`` → gluten). An allergy that is
+restriction of the nutrition profile (``lactose`` → milk, ``gluten`` → gluten) or an intolerance
+written there (free text: each term by its group, or by its own words when no group has it). An allergy that is
 severe or of unknown severity is *serious*: finalizing the plan with it needs the author's
 acknowledgement. Alerts never carry the patient's name.
 """
@@ -30,6 +31,8 @@ ONE_DECIMAL = Decimal("0.1")
 ATWATER = (("protein_g", Decimal(4)), ("carbohydrate_g", Decimal(4)), ("lipid_g", Decimal(9)))
 TARGETS = ("energy_kcal", "protein_g", "carbohydrate_g", "lipid_g")
 RESTRICTION_GROUPS = {"lactose": "milk", "gluten": "gluten"}
+# What separates two intolerances in the free text of the profile.
+SEPARATORS = re.compile(r"[,;.\n/]+|\s+e\s+", re.IGNORECASE)
 SERIOUS_SEVERITIES = frozenset({"severe", "unknown"})
 
 
@@ -154,13 +157,61 @@ def groups_of(substance: str) -> tuple[str, ...]:
 @dataclass(frozen=True, slots=True)
 class Alert:
     code: str
-    kind: str  # "allergy" or "restriction"
+    kind: str  # "allergy", "intolerance" or "restriction"
     group: str
     item_key: str
     meal_label: str
     food_name: str
-    cause: str  # the allergy substance or the restriction code
+    cause: str  # the allergy substance, the intolerance as written or the restriction code
     serious: bool
+
+
+@dataclass(frozen=True, slots=True)
+class Cause:
+    """Why a food alerts: the terms its name is searched for."""
+
+    kind: str
+    group: str
+    text: str
+    serious: bool
+    terms: tuple[str, ...]
+
+    def matches(self, food_name: str) -> bool:
+        name = fold(food_name)
+        return any(_contains(name, term) for term in self.terms)
+
+
+def causes_of(
+    *,
+    restrictions: Iterable[str] = (),
+    allergies: Iterable[tuple[str, str]] = (),
+    intolerances: str = "",
+) -> tuple[Cause, ...]:
+    """What to look for in the foods of a patient; an intolerance already known as an allergy or a restriction
+    of the same group says nothing new."""
+    terms = {group.code: group.terms for group in allergen_groups()}
+    causes = []
+    for substance, severity in allergies:
+        for group in groups_of(substance):
+            causes.append(Cause("allergy", group, substance, severity in SERIOUS_SEVERITIES, terms[group]))
+    for restriction in restrictions:
+        group = RESTRICTION_GROUPS.get(restriction)
+        if group:
+            causes.append(Cause("restriction", group, restriction, False, terms.get(group, ())))
+    known = {cause.group for cause in causes}
+    for written in SEPARATORS.split(intolerances or ""):
+        text = " ".join(written.split())
+        plain = fold(text)
+        if len(plain) < 3:
+            continue
+        groups = groups_of(text)
+        for group in groups:
+            if group not in known:
+                known.add(group)
+                causes.append(Cause("intolerance", group, text, False, terms[group]))
+        if not groups:
+            causes.append(Cause("intolerance", "", text, False, (plain,)))
+    return tuple(causes)
 
 
 def alerts(
@@ -168,26 +219,21 @@ def alerts(
     *,
     restrictions: Iterable[str] = (),
     allergies: Iterable[tuple[str, str]] = (),
+    intolerances: str = "",
 ) -> tuple[Alert, ...]:
-    """Alerts of the plan: ``allergies`` are ``(substance, severity)`` of the active allergies of the chart."""
-    causes: list[tuple[str, str, str, bool]] = []  # (kind, group, cause, serious)
-    for substance, severity in allergies:
-        for group in groups_of(substance):
-            causes.append(("allergy", group, substance, severity in SERIOUS_SEVERITIES))
-    for restriction in restrictions:
-        group = RESTRICTION_GROUPS.get(restriction)
-        if group:
-            causes.append(("restriction", group, restriction, False))
-    terms = {group.code: group.terms for group in allergen_groups()}
+    """Alerts of the plan: ``allergies`` are ``(substance, severity)`` of the active allergies of the chart and
+    ``intolerances`` the text of the profile."""
+    causes = causes_of(restrictions=restrictions, allergies=allergies, intolerances=intolerances)
     found: dict[str, Alert] = {}
     for meal in snapshot.meals:
         for item in meal.items:
-            name = fold(item.food_name)
-            for kind, group, cause, serious in causes:
-                if not any(_contains(name, term) for term in terms.get(group, ())):
+            for cause in causes:
+                if not cause.matches(item.food_name):
                     continue
-                code = f"{kind}:{group}:{item.key}"
+                code = f"{cause.kind}:{cause.group or cause.terms[0]}:{item.key}"
                 current = found.get(code)
-                if current is None or (serious and not current.serious):
-                    found[code] = Alert(code, kind, group, item.key, meal.label, item.food_name, cause, serious)
+                if current is None or (cause.serious and not current.serious):
+                    found[code] = Alert(
+                        code, cause.kind, cause.group, item.key, meal.label, item.food_name, cause.text, cause.serious
+                    )
     return tuple(sorted(found.values(), key=lambda alert: (not alert.serious, alert.meal_label, alert.code)))

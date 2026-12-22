@@ -8,6 +8,7 @@ organization answers like an unknown one.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -72,6 +73,8 @@ __all__ = [
     "FoodService",
     "FoodSourceInfo",
     "FoodVector",
+    "LibraryTab",
+    "LibraryTabInfo",
     "MeasureInfo",
     "RecipeInfo",
     "RecipeInput",
@@ -79,7 +82,54 @@ __all__ = [
     "RecipeTotals",
     "RecipeTotalsInfo",
     "recipe_totals",
+    "register_library_tab",
+    "source_label",
 ]
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryTab:
+    """A screen another app adds to the row of tabs of the library ("Alimentos", "Receitas"): ``register_library_tab``.
+
+    ``code`` is ``"<app_label>.<slug>"``; ``url_name`` takes only the organization; ``icon`` is an icon of the
+    core; ``visible(actor=...)`` only hides the tab, the screen authorizes by itself.
+    """
+
+    code: str
+    label: Any
+    url_name: str
+    order: int
+    icon: str = "rectangle-stack"
+    visible: Callable[..., bool] | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class LibraryTabInfo:
+    code: str
+    label: str
+    url_name: str
+    order: int
+    icon: str
+
+
+_library_tabs: dict[str, LibraryTab] = {}
+
+
+def register_library_tab(tab: LibraryTab) -> None:
+    """Register in ``AppConfig.ready()``; the same tab again is accepted, another one under its code is refused."""
+    from django.core.exceptions import ImproperlyConfigured
+
+    if not isinstance(tab, LibraryTab) or tab.code.count(".") != 1:
+        raise ImproperlyConfigured("Use LibraryTab with a code '<app_label>.<slug>'.")
+    if _library_tabs.setdefault(tab.code, tab) != tab:
+        raise ImproperlyConfigured(f"Library tab {tab.code!r} is already registered.")
+
+
+def source_label(source_code: str, source_version: str) -> str:
+    """Where a food came from, as a person reads it: "TACO 4ed", "POF 2008-2009" or "Da clínica"."""
+    if source_code == CUSTOM_SOURCE:
+        return gettext("Da clínica")
+    return f"{source_code.upper()} {source_version.removeprefix(source_code + '-')}".strip()
 
 
 @dataclass(frozen=True, slots=True)
@@ -343,6 +393,12 @@ def _recipe_items(actor: Any, recipe_ids: list[UUID]) -> dict[UUID, tuple[Recipe
     return {pk: tuple(items) for pk, items in found.items()}
 
 
+def _writable_items(actor: Any) -> Any:
+    from skeleton.access.policies import authorized_queryset
+
+    return authorized_queryset(RecipeItem, user=actor, action="update")
+
+
 def _refresh_recipe(actor: Any, row: Recipe, values: dict[str, Any] | None = None) -> RecipeInfo:
     """Save the changed fields and the recalculated vector and serving of the recipe (one save, one revision)."""
     from .services import nutrient_vector
@@ -384,6 +440,15 @@ def _library(actor: Any, *, write: bool = False) -> FoodLibrary:
         raise NotFound()
     if write:
         raise Forbidden()
+    return found
+
+
+def _default_library_id(*, lock: bool = False) -> UUID:
+    """The clinic's library, for who manages its access (the caller checked it); the row lock orders two saves."""
+    rows = FoodLibrary.objects.filter(is_default=True)
+    found = (rows.select_for_update() if lock else rows).values_list("pk", flat=True).first()
+    if found is None:
+        raise NotFound()
     return found
 
 
@@ -483,6 +548,79 @@ class FoodService(ServiceAPI):
         """
         return FoodLibrary.objects.filter(is_default=True).exists()
 
+    @service_method(read_only=True, since="0.3.0")
+    def access_groups(self, *, actor: Any) -> tuple[UUID, ...]:
+        """The groups that search and register foods: the ones the library is shared with (#105).
+
+        Autorização: a capacidade ``access.manage``.
+        Erros: Forbidden; NotFound sem biblioteca configurada ou ilegível para o ator.
+        Efeitos: nenhum.
+        """
+        from skeleton.service_api.access import AccessService
+
+        common.require_access_manager(actor)
+        grants = AccessService().record_grants(actor=actor, table_key=LIBRARY_TABLE, record_id=_default_library_id())
+        return tuple(sorted({grant.group_id for grant in grants if grant.group_id is not None}))
+
+    @service_method(read_only=False, since="0.3.0")
+    def set_access_groups(
+        self, *, actor: Any, group_ids: tuple[UUID, ...], expected_group_ids: tuple[UUID, ...]
+    ) -> tuple[UUID, ...]:
+        """Share the library with exactly these groups; a group left out loses the access (#105).
+
+        Autorização: a capacidade ``access.manage``.
+        Erros: Forbidden; NotFound sem biblioteca configurada ou ilegível para o ator; InvalidInput para
+        mais de 20 grupos ou grupo de outra organização; Conflict("stale_revision") quando os grupos
+        mudaram desde ``expected_group_ids``.
+        Efeitos: concede leitura e alteração aos grupos novos e revoga as dos retirados, na transação do
+        chamador e com auditoria. Repetir não muda nada.
+        """
+        from skeleton.service_api.access import AccessService
+
+        wanted = set(common.group_ids(group_ids, "group_ids"))
+        expected = set(common.group_ids(expected_group_ids, "expected_group_ids"))
+        common.require_access_manager(actor)
+        library_id = _default_library_id(lock=True)
+        current = set(self.access_groups(actor=actor))
+        if current != expected:
+            raise Conflict("stale_revision")
+        access = AccessService()
+        for groups, change in ((wanted, access.grant_record_access), (current - wanted, access.revoke_record_access)):
+            for group in sorted(groups):
+                for action in ("read", "update"):
+                    change(actor=actor, table_key=LIBRARY_TABLE, record_id=library_id, action=action, group_id=group)
+        return tuple(sorted(wanted))
+
+    @service_method(read_only=True, since="0.3.0")
+    def library_tabs(self, *, actor: Any) -> tuple[LibraryTabInfo, ...]:
+        """The one row of tabs of the nutrition area (#105): "Alimentos" and "Receitas" of the library, and the
+        screens other active apps registered (``register_library_tab``), by order.
+
+        Autorização: as abas da biblioteca só para quem a lê; as outras pelo ``visible`` de cada app.
+        Erros: nenhum além do contrato.
+        Efeitos: nenhum. Cada tela autoriza de novo.
+        """
+        from skeleton.service_api.applications import ApplicationService
+
+        try:
+            _library(actor)
+            reads = True
+        except NotFound:
+            reads = False
+        found = []
+        apps = ApplicationService()
+        for tab in _library_tabs.values():
+            owner = tab.code.split(".", 1)[0]
+            if owner == APP_LABEL:
+                shown = reads
+            elif not apps.is_enabled(actor=actor, app_id=owner):
+                shown = False
+            else:
+                shown = tab.visible is None or bool(tab.visible(actor=actor))
+            if shown:
+                found.append(LibraryTabInfo(tab.code, str(tab.label), tab.url_name, tab.order, tab.icon))
+        return tuple(sorted(found, key=lambda item: (item.order, item.code)))
+
     # ------------------------------------------------------------------ reference tables
 
     @service_method(read_only=True, since="0.1.0")
@@ -532,19 +670,20 @@ class FoodService(ServiceAPI):
         include_own: bool = True,
         limit: int = 50,
     ) -> tuple[FoodHit, ...]:
-        """Foods whose name starts with the words (first) or contains all of them, without accents.
+        """Foods whose name has all the words, by the text search of the core (without accents, tolerant to a
+        typo): first the names that start with the words, then the clinic's own ones. An empty ``query`` lists them.
 
         ``sources`` limits the global tables by code (``taco``, ``pof``; current versions only);
         ``include_own`` adds the clinic's active foods and its active recipes with ingredients.
         Autorização: leitura da biblioteca; alimentos próprios só os legíveis.
-        Erros: NotFound sem biblioteca legível; InvalidInput para busca acima de 100 caracteres,
-        tabela desconhecida, grupo inválido ou limite fora de 1 a 50.
+        Erros: NotFound sem biblioteca legível; InvalidInput para busca de um caractere ou
+        acima de 100, tabela desconhecida, grupo inválido ou limite fora de 1 a 50.
         Efeitos: nenhum.
         """
-        from .services import current_sources, global_foods, matching, search_words
+        from .services import current_sources, global_foods, matching, search_term
 
         _library(actor)
-        words = search_words(query)
+        term = search_term(query)
         if type(limit) is not int or not 1 <= limit <= 50:
             raise InvalidInput({"limit": [gettext("Use um limite de 1 a 50.")]})
         if sources is not None and (
@@ -558,7 +697,7 @@ class FoodService(ServiceAPI):
             own = _readable_custom(actor).filter(is_active=True)
             if group:
                 own = own.filter(group_code=group)
-            for row in matching(own, words, limit):
+            for row in matching(own, term, limit, ("name", "brand")):
                 vector = read_vector(row.nutrients)
                 hits.append(
                     FoodHit(
@@ -574,7 +713,7 @@ class FoodService(ServiceAPI):
             recipes = _readable_recipes(actor).filter(is_active=True).exclude(nutrients={})
             if group:
                 recipes = recipes.filter(group_code=group)
-            for row in matching(recipes, words, limit):
+            for row in matching(recipes, term, limit):
                 hits.append(
                     FoodHit(
                         str(FoodRef("r", row.pk)),
@@ -589,7 +728,7 @@ class FoodService(ServiceAPI):
         rows = global_foods(current_sources(sources))
         if group:
             rows = rows.filter(group_code=group)
-        for row in matching(rows, words, limit):
+        for row in matching(rows, term, limit):
             hits.append(
                 FoodHit(
                     str(FoodRef("g", row.pk)),
@@ -601,15 +740,22 @@ class FoodService(ServiceAPI):
                     False,
                 )
             )
-        starts = " ".join(words)
-        hits.sort(key=lambda hit: (not fold(hit.name).startswith(starts), not hit.own, fold(hit.name), hit.ref))
+        words = fold(term).split()
+
+        def rank(hit: FoodHit) -> tuple[Any, ...]:
+            name = fold(hit.name)
+            close = not all(word in name for word in words)  # a typo or an inflection comes last
+            return (close, not name.startswith(" ".join(words)), not hit.own, name, hit.ref)
+
+        hits.sort(key=rank)
         return tuple(hits[:limit])
 
     @service_method(read_only=True, since="0.1.0")
-    def food_vectors(self, *, actor: Any, refs: tuple[str, ...]) -> tuple[FoodVector, ...]:
+    def food_vectors(self, *, actor: Any, refs: tuple[str, ...], skip_missing: bool = False) -> tuple[FoodVector, ...]:
         """The vectors of the foods, in the order of ``refs`` (repeated refs once), to photograph in an item.
 
-        One query per kind of reference and one per kind of measure, whatever the number of refs.
+        One query per kind of reference and one per kind of measure, whatever the number of refs. With
+        ``skip_missing`` a reference that no longer opens is left out instead of refusing them all.
         Autorização: leitura da biblioteca; alimentos próprios e receitas só os legíveis (inativos
         também: um item antigo continua reproduzível). Uma receita (``r:``) vem com os nutrientes
         por 100 g da receita pronta e a medida "Porção da receita".
@@ -632,7 +778,10 @@ class FoodService(ServiceAPI):
         own = {row.pk: row for row in _readable_custom(actor).filter(pk__in=own_ids)} if own_ids else {}
         recipes = {row.pk: row for row in _readable_recipes(actor).filter(pk__in=recipe_ids)} if recipe_ids else {}
         if len(foods) != len(global_ids) or len(own) != len(own_ids) or len(recipes) != len(recipe_ids):
-            raise NotFound()
+            if not skip_missing:
+                raise NotFound()
+            found = foods.keys() | own.keys() | recipes.keys()
+            wanted = [ref for ref in wanted if ref.sysid in found]
         measures: dict[str, list[MeasureInfo]] = {str(ref): [] for ref in wanted}
         if global_ids:
             for row in HouseholdMeasure.objects.filter(food_id__in=global_ids).order_by("grams", "label"):
@@ -984,6 +1133,31 @@ class FoodService(ServiceAPI):
             position=max((item.position for item in current), default=0) + 1,
         ).save()
         return _refresh_recipe(actor, row)
+
+    @service_method(read_only=False, since="0.3.0")
+    def set_recipe_quantities(
+        self, *, actor: Any, recipe_id: UUID, grams: tuple[tuple[UUID, Decimal], ...], expected_revision: int
+    ) -> RecipeInfo:
+        """Change the grams of the ingredients given as ``(item_id, grams)`` and recalculate the recipe once (#105).
+        The photograph of each food stays.
+
+        Autorização: alteração na receita.
+        Erros: NotFound para receita ou ingrediente ilegível ou de outra receita; Forbidden se só lê;
+        InvalidInput com o campo ``grams.<item_id>`` para gramas inválidos; Conflict("stale_revision").
+        Efeitos: grava os gramas que mudaram e, havendo algum, uma revisão nova da receita.
+        """
+        from .services import grams as clean_grams
+
+        if not isinstance(grams, tuple) or len(grams) > MAX_RECIPE_ITEMS:
+            raise InvalidInput({"grams": [gettext("Uma receita tem até 60 ingredientes.")]})
+        wanted = {as_uuid(item, field="item_id"): clean_grams(value, f"grams.{item}") for item, value in grams}
+        row = common.row(actor, Recipe, recipe_id, field="recipe_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
+        items = {item.pk: item for item in _writable_items(actor).filter(recipe_id=row.pk, pk__in=list(wanted))}
+        if len(items) != len(wanted):
+            raise NotFound()
+        changed = [common.apply_changes(items[pk], {"grams": amount}) for pk, amount in wanted.items()]
+        return _refresh_recipe(actor, row) if any(changed) else self.recipe(actor=actor, recipe_id=row.pk)
 
     @service_method(read_only=False, since="0.2.0")
     def remove_recipe_item(self, *, actor: Any, recipe_id: UUID, item_id: UUID, expected_revision: int) -> RecipeInfo:

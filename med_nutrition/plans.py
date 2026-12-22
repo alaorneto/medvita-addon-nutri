@@ -154,6 +154,20 @@ def seal_payload(plan: MealPlan) -> dict[str, Any]:
     }
 
 
+def document_to_replace(plan: MealPlan) -> Any:
+    """The document of the nearest plan this one replaces, going back through the corrections; ``None`` without one.
+
+    Called with an authorized plan: the plans it replaces are of the same chart."""
+    seen = {plan.pk}
+    previous = plan.supersedes
+    while previous is not None and previous.pk not in seen:
+        if previous.document_id is not None:
+            return previous.document_id
+        seen.add(previous.pk)
+        previous = previous.supersedes
+    return None
+
+
 def _number(value: Decimal | None) -> str:
     """A decimal for the canonical text: no exponent, no trailing zeros, comma as separator."""
     if value is None:
@@ -165,23 +179,18 @@ def _number(value: Decimal | None) -> str:
 def meal_plan_text(plan: MealPlan) -> str:
     """The canonical text of a finalized plan for the chart's document: the same plan, byte for byte the same text.
 
-    Only what the plan holds (labels, foods, measures, substitutes, targets, guidance to the patient);
-    never the internal note, never a date of issue or anything of the moment.
+    The patient reads it, so only what is eaten and when: labels, foods, measures, what may be swapped and the
+    guidance (#105). Never the targets, the internal note, a date of issue or anything of the moment.
     """
     lines = [f"Plano alimentar {plan.code}"]
     if plan.title:
         lines.append(plan.title)
-    if plan.starts_on or plan.ends_on:
-        start = plan.starts_on.strftime("%d/%m/%Y") if plan.starts_on else "—"
-        end = plan.ends_on.strftime("%d/%m/%Y") if plan.ends_on else "—"
-        lines.append(f"Vigência: {start} a {end}")
-    if plan.target_kcal:
-        macros = ", ".join(
-            f"{label} {_number(Decimal(plan.target_macros[code]))} g"
-            for code, label in (("protein_g", "proteína"), ("carbohydrate_g", "carboidrato"), ("lipid_g", "lipídio"))
-            if code in plan.target_macros
-        )
-        lines.append(f"Meta: {plan.target_kcal} kcal/dia" + (f" ({macros})" if macros else ""))
+    start = plan.starts_on.strftime("%d/%m/%Y") if plan.starts_on else ""
+    end = plan.ends_on.strftime("%d/%m/%Y") if plan.ends_on else ""
+    if start:
+        lines.append(f"De {start} até {end}" if end else f"A partir de {start}")
+    elif end:
+        lines.append(f"Até {end}")
     items = items_of(plan)
     substitutes = substitutes_of(plan)
     for meal in meals_of(plan):
@@ -201,7 +210,12 @@ def meal_plan_text(plan: MealPlan) -> str:
 
 
 def _amount(row: Any) -> str:
-    grams = Decimal(row.grams).quantize(Decimal(1))
-    if row.measure_label:
-        return f"{_number(row.quantity)} {row.measure_label} ({grams} g)"
-    return f"{grams} g"
+    return amount_text(row.quantity, row.measure_label, row.grams)
+
+
+def amount_text(quantity: Decimal, measure_label: str, grams: Decimal) -> str:
+    """ "2 Fatia (50 g)" or "80 g": how an amount is read, in the document and in the pages."""
+    rounded = Decimal(grams).quantize(Decimal(1))
+    if measure_label:
+        return f"{_number(quantity)} {measure_label} ({rounded} g)"
+    return f"{rounded} g"

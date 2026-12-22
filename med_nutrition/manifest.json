@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0023_record_infrastructure"
+      "0025_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",
@@ -99,7 +99,7 @@
         {
           "id": "workspace",
           "kind": "custom",
-          "label": "Visão geral",
+          "label": "Nutrição",
           "order": 10,
           "organization_admin_only": true,
           "scope": "organization",
@@ -110,7 +110,7 @@
         {
           "id": "scope",
           "kind": "custom",
-          "label": "Lista do nutricionista",
+          "label": "Lista de substituição",
           "order": 20,
           "organization_admin_only": true,
           "scope": "organization",
@@ -132,7 +132,7 @@
         {
           "id": "access",
           "kind": "custom",
-          "label": "Acesso",
+          "label": "Quem usa",
           "order": 50,
           "organization_admin_only": true,
           "scope": "organization",

@@ -56,12 +56,19 @@ def test_search_without_accents_by_prefix_first(stocked, subtests):
             hit = next(hit for hit in service().search(actor=actor, query="tropeiro"))
             assert hit.own and hit.ref == mine.ref and hit.energy_kcal == Decimal(250)
             assert service().search(actor=actor, query="tropeiro", include_own=False) == ()
+        with subtests.test("a typo comes after the exact names"):
+            assert "Feijão preto cozido" in [hit.name for hit in service().search(actor=actor, query="feijoa preto")]
         with subtests.test("filters"):
             hits = service().search(actor=actor, query="", sources=("pof",), group="fruits", include_own=False)
             assert {hit.name for hit in hits} == {"Mamão papaia", "Manga", "Abacaxi"}
             assert len(service().search(actor=actor, query="", limit=5)) == 5
         with subtests.test("invalid"):
-            for kwargs in ({"query": "x" * 101}, {"query": "a", "sources": ("tbca2",)}, {"query": "a", "limit": 51}):
+            for kwargs in (
+                {"query": "x" * 101},
+                {"query": "a"},
+                {"query": "arroz", "sources": ("tbca2",)},
+                {"query": "arroz", "limit": 51},
+            ):
                 with pytest.raises(InvalidInput):
                     service().search(actor=actor, **kwargs)
     with stocked.as_user(stocked.b.nutritionist, stocked.org_b) as actor:

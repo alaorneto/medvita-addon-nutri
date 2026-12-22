@@ -220,7 +220,7 @@ def test_issue_as_a_document_with_council_and_ul_alert(rx):
         document = RecordsService().document(actor=actor, document_id=issued.document_id)
         assert document.header.issued and document.header.kind == "med_nutrition.supplement_prescription"
         assert issued.council_label.startswith("CRN-") and issued.council_label in document.body  # council and state
-        assert "Colecalciferol (D3): 50 mcg por cápsula" in document.body and "por 60 dias" in document.body
+        assert "Colecalciferol (D3): 50 mcg (2.000 UI) por cápsula" in document.body and "por 60 dias" in document.body
         assert RecordsService().verify_document(actor=actor, document_id=issued.document_id).valid
         with pytest.raises(Conflict) as sealed:
             service.remove_item(
@@ -350,8 +350,9 @@ def test_pages_prescribe_as_nutritionist_and_as_nutrologist(rx):
     )
     assert created.status_code == 302 and b"Ferro quelato" in nutritionist.get(catalog).content
     new = reverse("med_nutrition:prescription_new", args=(clinic.a.pk, chart.sysid))
-    assert nutritionist.get(new).status_code == 200
-    started = nutritionist.post(new, {"template_id": ""})
+    patient_page = reverse("med_nutrition:patient_section", args=(clinic.a.pk, chart.patient_id))
+    assert nutritionist.get(new)["Location"] == patient_page  # the address used to be a form of its own
+    started = nutritionist.post(new)
     assert started.status_code == 302
     edit = started["Location"]
     page = nutritionist.get(edit)
@@ -364,8 +365,9 @@ def test_pages_prescribe_as_nutritionist_and_as_nutrologist(rx):
     added = nutritionist.post(
         edit,
         {
-            "action": "add_formula",
+            "action": "add",
             "revision": 1,
+            "what": "formula",
             "display_name": "D manipulada",
             "category": "vitamins",
             "unit_label": "cápsula",
@@ -378,18 +380,22 @@ def test_pages_prescribe_as_nutritionist_and_as_nutrologist(rx):
         },
     )
     assert added.status_code == 302
-    # A crafted POST with an ingredient out of the scope is refused by the service.
-    nutritionist.post(
+    # A crafted POST with an ingredient out of the scope is refused.
+    refused = nutritionist.post(
         edit,
         {
-            "action": "add_formula",
+            "action": "add",
             "revision": 2,
+            "what": "formula",
+            "quantity": "1",
+            "times_per_day": "1",
             "display_name": "Ferro",
             "category": "vitamins",
             "ingredient_0": "iron",
             "amount_0": "14",
         },
     )
+    assert refused.status_code == 400 and "ingredient_0" in refused.context["form"].errors
     with clinic.as_user(clinic.a.nutritionist) as actor:
         info = PrescriptionService().prescription(actor=actor, prescription_id=prescription_id)
     assert [item.display_name for item in info.items] == ["D manipulada"]
@@ -397,16 +403,87 @@ def test_pages_prescribe_as_nutritionist_and_as_nutrologist(rx):
     assert nutritionist.post(command, {"action": "issue", "revision": info.header.revision}).status_code == 302
     view = reverse("med_nutrition:prescription", args=(clinic.a.pk, prescription_id))
     read = nutritionist.get(view)
-    assert "Documento emitido no prontuário".encode() in read.content
+    assert "Abrir documento no prontuário" in read.content.decode()
+    assert "25 mcg (1.000 UI) por cápsula" in read.content.decode()
     printed = nutritionist.get(view + "?print=1")
-    assert printed.status_code == 200 and b"CRN-" in printed.content
+    assert printed.status_code == 200 and b"CRN-" in printed.content and b"1.000 UI" in printed.content
     nutrologist = client_for(clinic.a.nutrologist)
-    other = nutrologist.post(new, {"template_id": ""})
+    other = nutrologist.post(new)
     assert other.status_code == 302
     page = nutrologist.get(other["Location"])
     assert "Injetável".encode() in page.content and b"Whey da marca X" in page.content
-    patient_page = reverse("med_nutrition:patient_section", args=(clinic.a.pk, chart.patient_id))
     assert "Prescrições de suplementos".encode() in nutritionist.get(patient_page).content
     for user in (clinic.a.reception, clinic.a.finance):
         assert client_for(user).get(view).status_code == 404
         assert client_for(user).get(new).status_code == 404
+
+
+def test_a_template_enters_the_open_draft_and_a_high_dose_is_corrected_on_its_row(rx):
+    from django.test import Client
+    from django.urls import reverse
+
+    clinic, chart, products = rx
+    _select(clinic, ("supplement_category", "vitamins"), ("product_type", "compounded"), ("ingredient", "vitamin_d3"))
+    service = PrescriptionService()
+    with clinic.as_user(clinic.a.nutrologist) as actor:  # a physician may prescribe the whey, the nutritionist not
+        info = service.draft(actor=actor, chart_id=chart.sysid, idempotency_key="t")
+        for key in ("d", "whey"):
+            info = service.add_item(
+                actor=actor,
+                prescription_id=info.header.sysid,
+                data=PrescriptionItemInput(product_id=products[key].sysid, quantity=Decimal(1)),
+                expected_revision=info.header.revision,
+            )
+        template = service.create_template(
+            actor=actor, prescription_id=info.header.sysid, name="Base", protocol="other", idempotency_key="tpl"
+        )
+        other_draft = info
+    client = Client()
+    client.force_login(clinic.a.nutritionist)
+    new = reverse("med_nutrition:prescription_new", args=(clinic.a.pk, chart.sysid))
+    edit = client.post(new)["Location"]
+    prescription_id = edit.rstrip("/").split("/")[-2]
+    assert "Base" in client.get(f"{edit}?template=1").content.decode()
+    values = {"action": "template", "template_id": str(template.sysid), "revision": 1}
+    text = client.post(edit, values, follow=True).content.decode()
+    assert "1 item ficou de fora" in text and "50 mcg (2.000 UI) por cápsula" in text
+
+    def current():
+        with clinic.as_user(clinic.a.nutritionist) as actor:
+            return service.prescription(actor=actor, prescription_id=prescription_id)
+
+    (item,) = current().items
+    correct = {"action": "save", "item_id": str(item.sysid), "times_per_day": "1", "product_id": item.product_ref}
+    high = {**correct, "quantity": "5", "revision": current().header.revision}
+    assert client.post(edit, high).status_code == 302
+    text = client.get(edit).content.decode()
+    assert "250 mcg (10.000 UI) por dia. O limite para a idade é 100 mcg (4.000 UI)." in text
+    assert "Corrigir dose" in text and "Vi a dose fora do limite" in text
+    assert client.get(f"{edit}?item={item.sysid}").context["form"]["quantity"].value() == Decimal(5)
+    assert client.post(edit, {**correct, "quantity": "0", "revision": 1}).status_code == 400
+    assert client.post(edit, {**correct, "quantity": "1", "revision": 1}).status_code == 302  # stale: nothing changes
+    assert current().alerts
+    assert client.post(edit, {**correct, "quantity": "1", "revision": current().header.revision}).status_code == 302
+    assert not current().alerts
+    revision = current().header.revision
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        with pytest.raises(Conflict):
+            service.apply_template(
+                actor=actor, prescription_id=prescription_id, template_id=template.sysid, expected_revision=1
+            )
+        with pytest.raises(Forbidden):  # the draft of another professional
+            service.apply_template(
+                actor=actor,
+                prescription_id=other_draft.header.sysid,
+                template_id=template.sysid,
+                expected_revision=other_draft.header.revision,
+            )
+        with pytest.raises(NotFound):
+            service.apply_template(
+                actor=actor, prescription_id=prescription_id, template_id=chart.sysid, expected_revision=revision
+            )
+    for user, side in ((clinic.a.reception, None), (clinic.b.nutritionist, clinic.org_b)):
+        with clinic.as_user(user, side) if side else clinic.as_user(user) as actor, pytest.raises(NotFound):
+            service.apply_template(
+                actor=actor, prescription_id=prescription_id, template_id=template.sysid, expected_revision=revision
+            )

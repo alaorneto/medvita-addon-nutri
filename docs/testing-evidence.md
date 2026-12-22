@@ -46,7 +46,7 @@ Os itens de sempre continuam: matriz de isolamento, L-01, orçamento de 300 ms.
 | Grupos de substituição dos alimentos oficiais | As tabelas vão sem grupo. Associar os alimentos aos grupos é trabalho de um nutricionista e vira uma versão nova da tabela (`--groups`) | Pendente de um nutricionista. Não bloqueia: os alimentos da clínica têm grupo |
 | Lista do que o nutricionista pode usar | A organização escolhe da lista do pacote e cadastra os próprios itens, com faixa de dose diária (#89). A conferência jurídica da lista do pacote deixa de bloquear | Implementado e testado (`med_nutrition/tests/test_scope_custom.py`) |
 | Teste de usabilidade do editor do plano (RNF-15) | Com o dono, pelo roteiro abaixo | Pendente do dono |
-| Homologação | Com o dono: instalar os pacotes assinados numa instância com o núcleo `v0.41.0` e o Core `v0.30.0`, ativar `med_foods` → `med_nutrition`, carregar as tabelas do pacote e ir do zero a um plano emitido | Pendente do dono |
+| Homologação | Com o dono: instalar os pacotes assinados numa instância com o núcleo `v0.41.0` e o Core `v0.31.0`, ativar `med_foods` → `med_nutrition`, carregar as tabelas do pacote e ir do zero a um plano emitido | Pendente do dono |
 | Pacotes assinados | `publish.yml` assina com o segredo `SKAPP_SIGNING_KEY` do publicador `katua-tech` na tag da release. A v0.1.0 saiu assim: `med_foods-0.1.0.skapp`, `med_nutrition-0.1.0.skapp`, `skeleton-index.json` e `katua-tech.pub.pem`. A próxima sai com o PR do epic #43 | Assinatura em uso. A 0.2.0 sai no merge |
 | Editor do plano no navegador | Troca ao vivo dos totais e atalhos (`/`, `Enter`, `Ctrl+↑/↓`, `Ctrl+D`) num navegador atual, com leitor de tela nas páginas novas | Entra no teste de usabilidade |
 

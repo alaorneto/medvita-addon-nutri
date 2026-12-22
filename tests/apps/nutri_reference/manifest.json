@@ -9,9 +9,9 @@
   },
   "conflicts": {},
   "dependencies": {
-    "io.medvita.patients": ">=0.30.0,<0.31.0",
-    "io.medvita.records": ">=0.30.0,<0.31.0",
-    "io.medvita.scheduling": ">=0.30.0,<0.31.0"
+    "io.medvita.patients": ">=0.31.0,<0.32.0",
+    "io.medvita.records": ">=0.31.0,<0.32.0",
+    "io.medvita.scheduling": ">=0.31.0,<0.32.0"
   },
   "description": "App de referência dos testes do Medvita Nutri: usa o Medvita Core só pelo service_api. Nunca é publicada.",
   "files": [],

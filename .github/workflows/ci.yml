@@ -22,7 +22,7 @@ env:
   # Tags da release do núcleo e do Medvita Core instaladas: são as versões mínimas de
   # compatibility.skeleton e das dependências io.medvita.* dos manifestos e as referências do
   # AGENTS.md da raiz; sobem todas na mesma mudança (docs/development.md, "Trocar o núcleo ou o Core").
-  SKELETON_REF: v0.42.0
+  SKELETON_REF: v0.43.0
   SKELETON_REPOSITORY: alaorneto/skeleton
   MEDVITA_CORE_REF: v0.32.0
   MEDVITA_CORE_REPOSITORY: alaorneto/medvita-core

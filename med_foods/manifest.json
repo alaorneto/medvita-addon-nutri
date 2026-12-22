@@ -5,11 +5,11 @@
   "compatibility": {
     "django": ">=6.1,<6.2",
     "python": ">=3.12,<3.15",
-    "skeleton": ">=0.29.0,<0.30.0"
+    "skeleton": ">=0.41.0,<0.42.0"
   },
   "conflicts": {},
   "dependencies": {
-    "io.medvita.patients": ">=0.15.0,<0.16.0"
+    "io.medvita.patients": ">=0.31.0,<0.32.0"
   },
   "description": "Alimentos: tabelas de composição (TACO e POF/IBGE), medidas caseiras, grupos de substituição e a biblioteca de alimentos da clínica.",
   "files": [],

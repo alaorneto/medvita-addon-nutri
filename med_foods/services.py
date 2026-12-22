@@ -17,7 +17,6 @@ from .models import Food, FoodGroup, FoodSource, LabelSource
 from .nutrients import NutrientError, clean_vector, to_decimal
 
 SEARCH_LIMIT = 50
-MAX_WORDS = 5
 
 _NUTRIENT_MESSAGES = {
     "unknown": "Nutriente desconhecido.",
@@ -87,28 +86,28 @@ def clean_custom_food(data: Any) -> dict[str, Any]:
     }
 
 
-def search_words(query: object) -> list[str]:
+def search_term(query: object) -> str:
+    """The typed term, trimmed; empty lists the foods, one character is too little to search."""
     if not isinstance(query, str) or len(query) > 100:
         raise InvalidInput({"query": [gettext("Use até 100 caracteres.")]})
-    return fold(query).split()[:MAX_WORDS]
+    term = " ".join(query.split())
+    if len(term) == 1:
+        raise InvalidInput({"query": [gettext("Digite ao menos 2 letras.")]})
+    return term
 
 
-def matching(rows: Any, words: list[str], limit: int) -> list[Any]:
-    """Rows whose searchable text starts with the words first, then those that contain every word.
+def matching(rows: Any, term: str, limit: int, fields: tuple[str, ...] = ("name",)) -> list[Any]:
+    """The authorized rows whose ``fields`` match ``term``, by the text search of the core (docs/adr.md, ADR-004)."""
+    from django.core.exceptions import ValidationError
 
-    The prefix uses the ``varchar_pattern_ops`` index of ``search_text``; the containment is a scan
-    bounded by ``limit`` (docs/adr.md, ADR-002).
-    """
-    if not words:
+    from skeleton.service_api import search_queryset
+
+    if not term:
         return list(rows.order_by("search_text", "sysid")[:limit])
-    phrase = " ".join(words)
-    first = list(rows.filter(search_text__startswith=phrase).order_by("search_text", "sysid")[:limit])
-    if len(first) >= limit:
-        return first
-    rest = rows.exclude(pk__in=[row.pk for row in first])
-    for word in words:
-        rest = rest.filter(search_text__contains=word)
-    return first + list(rest.order_by("search_text", "sysid")[: limit - len(first)])
+    try:
+        return list(search_queryset(rows, fields=fields, term=term)[:limit])
+    except ValidationError as error:
+        raise InvalidInput({"query": list(error.messages)}) from None
 
 
 def current_sources(codes: tuple[str, ...] | None = None) -> list[FoodSource]:

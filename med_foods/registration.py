@@ -168,10 +168,20 @@ def register_tables() -> None:
 
 
 def register_contributions() -> None:
-    """The step of the clinic setup list of the Medvita Core: the library set up and a table loaded."""
+    """The step of the clinic setup list of the Medvita Core (the library set up and a table loaded) and the
+    library's own tabs in the row of the nutrition area."""
     from applications.med_patients.service_api import SetupStep, register_setup_step
+    from skeleton.web.vocabulary import register_status
 
-    register_setup_step(SetupStep("med_foods.setup", _("Tabela de alimentos"), "med_foods:home", _setup_done, order=60))
+    from .service_api import LibraryTab, register_library_tab
+
+    register_status("med_foods.food", {"active": (_("Ativo"), "success"), "inactive": (_("Desativado"), "neutral")})
+    register_status("med_foods.recipe", {"active": (_("Ativa"), "success"), "inactive": (_("Desativada"), "neutral")})
+    register_setup_step(
+        SetupStep("med_foods.setup", _("Tabela de alimentos"), "med_foods:settings", _setup_done, order=60)
+    )
+    register_library_tab(LibraryTab("med_foods.foods", _("Alimentos"), "med_foods:food_search", 20, "search"))
+    register_library_tab(LibraryTab("med_foods.recipes", _("Receitas"), "med_foods:recipes", 30, "book-open"))
 
 
 def _setup_done(*, actor) -> bool:

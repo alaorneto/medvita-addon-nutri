@@ -1,0 +1,9 @@
+{% extends "med_foods/_settings_page.html" %}{% load i18n %}{% block title %}{% translate "Acesso à biblioteca de alimentos" %} · {{ site_name }}{% endblock %}
+{% block heading %}{% translate "Acesso à biblioteca de alimentos" %}{% endblock %}
+{% block description %}{% translate "Escolha quem busca e cadastra alimentos. A recepção não precisa." %}{% endblock %}
+{% block body %}
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}
+{% if ready %}<p class="helptext">{% translate "Um grupo desmarcado deixa de buscar alimentos na próxima página que abrir. Os alimentos que ele cadastrou continuam na clínica." %}</p>{% endif %}
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_foods:settings' organization_id %}">{% translate "Cancelar" %}</a><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="check" class="size-4" only %}{% translate "Salvar acesso" %}</button></div></form>
+{% endblock %}

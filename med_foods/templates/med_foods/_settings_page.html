@@ -1,0 +1,9 @@
+{% extends "med_patients/settings_base.html" %}{% load i18n %}{% comment %}
+A page of Configuração > Nutrição > Alimentos (#105): the settings menu on the side and, for who
+administers, the tabs of the area. A page fills ``heading``, ``description``, ``actions`` and ``body``.
+{% endcomment %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% if settings_current.eyebrow %}{{ settings_current.eyebrow }}{% else %}{% translate "Configuração" %} · {% translate "Nutrição" %}{% endif %}</p><h1>{% block heading %}{% endblock %}</h1><p class="page-description">{% block description %}{% endblock %}</p></div>{% block actions %}{% endblock %}</div>
+{% include "skeleton/web/components/settings-tabs.html" %}
+{% block body %}{% endblock %}
+{% endblock %}

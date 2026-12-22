@@ -49,21 +49,22 @@ A TACO 4ª edição e a POF 2008–2009 (composição e medidas caseiras) vão c
 
 ### Busca
 
-Sem acento (`search_text` dobrado) e por palavras: primeiro os nomes que começam com as palavras (índice de prefixo), depois os que contêm todas, até 50; os alimentos ativos da clínica antes das tabelas. Medido em 6.000 alimentos: 21 a 25 ms por busca (ADR-002).
+Pela busca textual do núcleo (`search_queryset`), depois da autorização: sem acento, por todas as palavras do nome (e da marca, nos alimentos da clínica), com tolerância a um erro de digitação; de 2 a 100 caracteres, até 50 resultados. Vêm primeiro os nomes que começam com as palavras, depois os da clínica; o que só casou por aproximação vem por último. Medido com as tabelas TACO e POF do pacote no PostgreSQL local: 88 a 133 ms por busca (ADR-004).
 
 ### Telas
 
-Em `/o/<org>/apps/med_foods/`, só com componentes do núcleo, sem script, endereços só com `sysid`.
+Em `/o/<org>/apps/med_foods/`, só com componentes do núcleo, sem script, endereços só com `sysid`. As telas da área compartilham uma só linha de abas, montada por `FoodService.library_tabs`: "Alimentos" e "Receitas" daqui, e as que outra app registra (a Nutrição clínica põe Modelos de plano e Suplementos).
 
 | Rota | Página |
 |---|---|
-| `home` | Tabelas carregadas (nome, citação, versão, data) e o número de alimentos próprios; para o administrador sem biblioteca, o convite à configuração |
-| `setup` | Configuração da biblioteca |
-| `screen_library` | Aba "Tabelas de alimentos" de Configuração > Nutrição: leva à página da biblioteca |
+| `home` | A entrada "Alimentos" do menu: leva à busca ou, sem a biblioteca, à configuração |
+| `settings` | Configuração > Nutrição > Alimentos, dentro da moldura da configuração: as tabelas carregadas (nome, citação, versão, data) e a primeira configuração da biblioteca |
+| `settings_access` | Os grupos que buscam e cadastram alimentos, com o que muda para quem sai |
+| `setup`, `screen_library` | Endereços antigos, que redirecionam |
 | `food_search` | Busca por POST (o termo nunca vai à URL; um `?q=` é ignorado), filtro por tabela e grupo |
 | `food`, `custom_food` | Nutrientes por 100 g ("não analisado" para o desconhecido) e medidas caseiras; no da clínica, editar, desativar e medidas próprias |
 | `custom_foods`, `custom_food_new`, `custom_food_edit` | Alimentos da clínica e o formulário do rótulo: os nutrientes da rotulagem brasileira por porção, convertidos para 100 g (`compute.per_100g`) |
-| `recipes`, `recipe_new`, `recipe`, `recipe_edit` | Receitas (#91): a lista com a energia por porção; a receita com os ingredientes, a busca por POST para acrescentar um, e os nutrientes da receita inteira, por porção e por 100 g ("incompleto" quando falta em algum ingrediente) |
+| `recipes`, `recipe_new`, `recipe`, `recipe_edit` | Receitas (#91): a lista com a energia por porção; a receita com os ingredientes, a busca por POST para acrescentar um, as gramas de todos salvas de uma vez (`recipe_quantities`), e os nutrientes da receita inteira, por porção e por 100 g ("incompleto" quando falta em algum ingrediente) |
 
 A entrada "Alimentos" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg` (sistema de design v6, #71). Os botões dizem o que fazem ("Salvar o alimento", "Buscar alimento"), e o aviso de alimento desativado usa o alerta do núcleo.
 

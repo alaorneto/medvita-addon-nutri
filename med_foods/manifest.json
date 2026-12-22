@@ -90,13 +90,13 @@
         {
           "id": "library",
           "kind": "custom",
-          "label": "Tabelas de alimentos",
+          "label": "Alimentos",
           "order": 40,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
           "settings_area": "med_patients.nutrition",
-          "url_name": "med_foods:screen_library"
+          "url_name": "med_foods:settings"
         }
       ],
       "sections": [

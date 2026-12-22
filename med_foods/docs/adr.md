@@ -14,7 +14,7 @@ As tabelas são globais (`SystemRecord`, `scope="global"`), escritas só pelos c
 
 O banco cresce a cada edição carregada, e nada é recalculado sozinho: trocar a base de um plano é uma ação explícita da Nutrição clínica, com aviso. As amostras dos testes são só de formato; a carga real depende da planilha oficial convertida pelo operador.
 
-## ADR-002: busca sem trigram
+## ADR-002: busca sem trigram (substituída pela ADR-004)
 
 ## Context
 
@@ -41,3 +41,17 @@ Todo método de leitura do `FoodService` exige ler a biblioteca da organização
 ## Consequences
 
 Um profissional sem grupo na biblioteca não busca alimentos: a configuração da clínica precisa pôr os perfis clínicos na biblioteca (a página do `setup` já os marca).
+
+## ADR-004: busca pela busca textual do núcleo
+
+## Context
+
+A ADR-002 escreveu uma busca própria porque o SQL de busca do núcleo não era superfície pública. Desde então o núcleo publica `search_queryset` em `skeleton.service_api` e pede que toda busca de app a use (`skeleton.W077`). A busca própria não tolerava erro de digitação.
+
+## Decision
+
+`services.matching` aplica `search_queryset` sobre as linhas já autorizadas: nome nas tabelas e nas receitas, nome e marca nos alimentos da clínica. A ordem continua da app: quem começa com as palavras primeiro, os da clínica antes das tabelas, e o que só casou por aproximação no fim. `search_text` fica para ordenar a lista sem termo.
+
+## Consequences
+
+Uma busca custa mais que a da ADR-002: 88 a 133 ms com a TACO e a POF inteiras no PostgreSQL local, dentro do orçamento da página e sem índice novo. Termo de um caractere é recusado. Uma base muito maior pede medir de novo.

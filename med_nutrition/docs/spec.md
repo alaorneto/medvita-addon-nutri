@@ -9,7 +9,7 @@
 | Tabela | Tipo | Campos | Notas |
 |---|---|---|---|
 | `NutritionWorkspace` | contêiner (`SecuredRecord`, exposto) | `name`, `is_default` | Um por organização; quem o lê usa o módulo |
-| `NutritionProfile` | derivada (`workspace`), clínica | `workspace`, `chart`, `archive`, `patient` (imutáveis, `PROTECT`), `dietary_pattern`, `restrictions` (códigos), `intolerances`, `preferences`, `goal`, `last_entry_at` | Um vivo por prontuário. Alergias ficam na lista do prontuário (Core). Conteúdo em `sensitive_fields` |
+| `NutritionProfile` | derivada (`workspace`), clínica | `workspace`, `chart`, `archive`, `patient` (imutáveis, `PROTECT`), `dietary_pattern`, `restrictions` (códigos), `intolerances`, `preferences`, `goal`, `target_weight_kg` (o peso que a pessoa quer, nunca uma meta calculada), `last_entry_at` | Um vivo por prontuário. Alergias ficam na lista do prontuário (Core). Conteúdo em `sensitive_fields` |
 | `ScopeCatalogItem` | global | `kind`, `code`, `label`, `group`, `reference`, `catalog_version`, `is_current` | A lista do pacote (`refdata/scope_catalog_v1.csv`), escrita só por `load_scope_catalog`. Não libera nada |
 | `NutritionistScopeSelection` | derivada (`workspace`) | `kind`, `item_code`, `enabled`, `decided_by`, `decided_by_council_label`, `decided_at`, `note` | O que a organização liberou ao nutricionista; um vivo por item |
 | `ScopeCustomItem` | derivada (`workspace`) | `kind` (`supplement_category`, `ingredient`, `phytotherapic`), `code` (`org.<nome>`), `label`, `group`, `reference`, `category`, `unit`, `daily_min`, `daily_max`, `author`, `author_council_label`, `is_active` | Itens que a organização acrescenta à lista (#89); um vivo por código; desativar marca, nunca apaga |
@@ -34,7 +34,9 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 
 **Serviço** `AssessmentService`: `start` (fotografa sexo e idade do paciente), `assessment` (grava a leitura na trilha), `assessments`, `protocols` (aplicáveis e o motivo dos outros), `set_measures` (faixas válidas; limpa os resultados), `compute` (IMC, indicadores da OMS para a idade e os protocolos escolhidos, cada um com código e versão), `finalize` (sela, publica `med_nutrition.assessment_finalized` com código, prontuário, paciente e situação, e grava a seção `assessment_summary` no atendimento em rascunho do mesmo autor; a recusa do Core não desfaz a finalização) e `supersede`. Só o autor altera o rascunho.
 
-**Telas**: aba Nutrição com as avaliações e "Nova avaliação"; `assessment_edit` (medidas em grade, protocolos aplicáveis, resultados), `assessment_finalize` (página de confirmação), `assessment` e a impressão, `evolution_chart` (peso e IMC das avaliações finalizadas) e `growth_chart` (curvas da OMS de z −3 a +3 com os pontos), em SVG desenhado no servidor (`charts.py`, sem `style=` nem script) com tabela alternativa. As entradas pela consulta e pelo rascunho do atendimento são POST: a da consulta abre o prontuário e o atendimento pelo serviço do Core, como "Atender".
+**Telas**: aba Nutrição com as avaliações e "Nova avaliação"; `assessment_edit` (cada medida com o valor anterior embaixo, a estatura do adulto preenchida com a última, os protocolos com o que falta e, ao lado, o que as medidas já dão), `assessment_finalize` (confirmação com a mudança desde a anterior; o botão "Finalizar avaliação" do editor salva, calcula e abre esta página, nunca sela), `assessment` e a impressão (cada medida com a anterior e a diferença), `evolution_chart` (peso, IMC, cintura e gordura das avaliações finalizadas, com uma tabela só) e `growth_chart` (curvas da OMS de z −3 a +3 com os pontos, a idade em anos e meses e a classificação), em SVG desenhado no servidor (`charts.py`, sem `style=` nem script) com tabela alternativa. As entradas pela consulta e pelo rascunho do atendimento são POST: a da consulta abre o prontuário e o atendimento pelo serviço do Core, como "Atender".
+
+**Comparação (#104).** A anterior é a última avaliação finalizada antes desta no prontuário; a corrigida por outra fica de fora. A diferença de gordura só aparece entre avaliações do mesmo protocolo. O que se vê enquanto digita vem do servidor (`preview`, `energy_preview`), pelo mesmo código que grava: `static/med_nutrition/live_form.js` só troca as regiões da página e não calcula nada. Medida mudada depois do gasto calculado marca o gasto como desatualizado (`EnergyInfo.outdated`), e as páginas pedem para calcular de novo.
 
 **Encaixes**: `med_nutrition.status` no cabeçalho do paciente (último peso e IMC com a classe) e `med_nutrition.latest_panel` no Resumo (últimas cinco avaliações), a partir da primeira avaliação finalizada; a leitura vai para a trilha. Os dois leem o estado por `NutritionService.patient_status`, uma consulta por tipo para todos os prontuários do paciente (#69): o custo não cresce com os prontuários nem com o histórico.
 
@@ -46,7 +48,7 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 | `PregnancyFollowUp` | derivada (`workspace`), clínica | `lmp_date`, `ultrasound_date`, `ultrasound_weeks`, `pre_pregnancy_weight_kg`, `height_cm`, `pre_pregnancy_bmi` (calculado), `twins`, `status`, `ended_on`, `started_by` | Uma ativa por prontuário; a avaliação feita com ela ativa guarda `pregnancy` |
 
 - **TMB** (`calc/energy.py`): Harris-Benedict 1919 e revisada (1984), Mifflin-St Jeor, Cunningham e Katch-McArdle (só com massa magra calculada), FAO/OMS/UNU 2001 por faixa etária e EER do IOM 2005 (que já inclui a atividade: o fator vira 1). Nenhuma fórmula vem escondida (RN-02). Atividades em METs pelo catálogo `refdata/mets_v1.csv`; o GET soma TMB × fator, atividades e ajustes clínicos, e a tela e o documento mostram as quatro parcelas (RN-03).
-- **Gestação** (`calc/pregnancy.py`): idade gestacional pela DUM ou pelo ultrassom; faixas de ganho do IOM 2009 pelo IMC pré-gestacional (obrigatório, RN-04), inclusive gemelar; acréscimo energético do 2º e do 3º trimestre, que entra no GET como ajuste clínico identificado. Página `pregnancy` com o ganho de cada avaliação contra a faixa esperada; o cabeçalho do paciente mostra "Gestante · N semanas".
+- **Gestação** (`calc/pregnancy.py`): idade gestacional pela DUM ou pelo ultrassom; faixas de ganho do IOM 2009 pelo IMC pré-gestacional (obrigatório, RN-04), inclusive gemelar; acréscimo energético do 2º e do 3º trimestre, que entra no GET como ajuste clínico identificado. Página `pregnancy` com o ganho de cada pesagem contra a faixa esperada, em palavras, e `pregnancy_end`, que pede a data do fim e diz o que muda; o cabeçalho do paciente mostra "Gestante · N semanas".
 - Os exames do Core fotografam o trimestre pelo provedor `med_nutrition.pregnancy` (`register_pregnancy_status_provider`).
 - Como as de composição corporal, as fórmulas de TMB, as faixas do IOM, o acréscimo por trimestre e os METs vêm da literatura secundária (`checked=False`), com a conferência no gate G1.
 
@@ -57,7 +59,7 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 | `EvolutionPhoto` | derivada (`workspace`), clínica | `attachment_id` (o anexo do prontuário no Core), `pose` (`front`, `side`, `back`), `taken_on`, `assessment` (opcional, do mesmo prontuário), `note`, `author`, `is_active` | Um anexo por linha; retirar só marca a linha |
 
 - **Arquivo (RF-13).** A foto é anexo do prontuário (`RecordsService.attach_to_chart`). O Nutri guarda só a referência e confere os primeiros bytes (JPEG ou PNG); o Core confere de novo o tipo e o tamanho (até 20 MB). O nome do arquivo é feito aqui (`evolucao-<pose>.<ext>`).
-- **Comparação.** A página `photos` do prontuário mostra lado a lado duas datas da mesma pose, por padrão a mais antiga e a mais nova. Pede o endereço do arquivo (`PhotoService.photo_url`) só das duas fotos mostradas, e cada uma grava a leitura na trilha. A lista de fotos não carrega imagem.
+- **Comparação.** A página `photos` do prontuário mostra lado a lado duas datas da mesma pose, por padrão a mais antiga e a mais nova, com as medidas da avaliação mais próxima de cada uma. O envio aceita as três poses de uma vez: ou todas entram, ou nenhuma. Pede o endereço do arquivo (`PhotoService.photo_url`) só das duas fotos mostradas, e cada uma grava a leitura na trilha. A lista de fotos não carrega imagem.
 - **Limite.** O `attachment_url` do Core procura o anexo entre os 100 primeiros do prontuário; uma foto fora deles aparece como "Arquivo indisponível".
 
 ### Periodização do treino (#95)
@@ -83,7 +85,7 @@ As referências `chart` (`med_records.PatientChart`), `archive` (`med_records.Ar
 - **Frequência alimentar.** No questionário de frequência, cada item tem `times` por dia, semana ou mês; a média diária é `gramas × vezes ÷ dias do período` (semana 7, mês 30; `calc/intake.py`). No recordatório e no dia habitual a frequência é sempre 1 por dia.
 - **DRI (RF-08, `calc/dri.py`, `refdata/dri_v1.csv`).** Referência pelo sexo, pela idade e pela fase fotografados no início (gestação ativa no prontuário, ou "lactante" marcado pelo profissional). Abaixo da EAR: "provável inadequação"; entre a EAR e a RDA: "atenção"; acima do UL: "acima do limite"; sódio acima da CDRR: "acima do recomendado para reduzir risco"; só com AI, a comparação diz se atingiu, sem diagnóstico. Nutriente desconhecido ou incompleto nunca aparece como déficit (só um total incompleto que já passa do UL aparece acima dele). Faixa sem referência (grávida abaixo de 14 anos, adulto sem sexo registrado) diz "sem referência". Os valores vêm da literatura secundária (`CHECKED = False`), com a conferência no gate G1.
 
-**Telas**: aba Nutrição com os inquéritos e "Novo inquérito"; `survey_new` (tipo, dia relatado, lactante), `survey_edit` (busca de alimento por POST, escolha, medida caseira e quantidade, refeição e frequência; retirar item; totais), `survey_finalize` (confirmação com observação) e `survey` (alimentos, totais e a comparação com a DRI). Tudo funciona sem JavaScript; o termo de busca nunca vai para a URL; as páginas respondem `no-store` e a leitura vai para a trilha do prontuário.
+**Telas**: aba Nutrição com os inquéritos e "Novo recordatório", que abre o rascunho no dia de ontem (`survey_new`); `survey_edit` (tipo, dia e lactante no rascunho; busca de alimento por POST, escolha, a medida caseira primeiro, a refeição que fica para o próximo alimento; retirar item; alimentos por refeição e totais; o que a busca não acha é cadastrado e incluído ali mesmo, `quick_food.py`), `survey_finalize` (confirmação com observação) e `survey` (alimentos, totais e a comparação com a DRI). Tudo funciona sem JavaScript; o termo de busca nunca vai para a URL; as páginas respondem `no-store` e a leitura vai para a trilha do prontuário.
 
 ### Plano alimentar (epic #32)
 
@@ -150,9 +152,9 @@ A recepção não recebe concessão no espaço; num consultório com arquivo por
 - Alertas de dose (RF-27): acima do UL da idade (`kind="ul"`), e acima ou abaixo da faixa diária da organização (`above_range`, `below_range`). Todos pedem ciência na emissão e nenhum bloqueia.
 - A tela é declarada em `administration.screens` (Configurações → Apps). O núcleo guarda a rota com `apps.manage` (403 para quem não tem); um administrador sem CRN vê a lista só para leitura, com o motivo. Sem seleção, a tela inicial avisa quem pode configurar.
 
-### Validação pela organização (#88)
+### Validação pela clínica (#88)
 
-Decisão de 2026-12-15 (gate G1): as fórmulas e os dados de referência são confirmados por um profissional cadastrado na organização; até lá, telas e documentos mostram **"Não validado pela organização"**.
+Decisão de 2026-12-15 (gate G1): as fórmulas e os dados de referência são confirmados por um profissional cadastrado na organização; até lá, telas e documentos mostram **"Não validado pela clínica"**.
 
 - O catálogo do que se valida sai do código (`validation.py`): cada versão registrada de fórmula, com a impressão digital de `registry.fingerprint`; os arquivos de `refdata/` (DRI, METs, UL dos ingredientes, sinônimos de alérgenos e curvas da OMS, pelo SHA-256 do arquivo); as tabelas de alimentos correntes e os grupos de substituição, pelo `FoodService`. A lista do pacote do que o nutricionista pode prescrever não entra: a seleção da organização já é a decisão sobre ela.
 - Valida quem tem `apps.manage` **e** ficha ativa na agenda com CRN ou CRM **e** alteração no espaço, conferidos no serviço e na página (`settings_validation`, declarada em `administration.screens`). A linha guarda nome e conselho da ficha, data e observação.
@@ -174,11 +176,14 @@ Registradas no Core por `register_section_type` (validadas, gravadas e seladas p
 
 | Onde | Contribuição | Mostra |
 |---|---|---|
-| `med_patients.tabs` | `med_nutrition.nutrition_tab` | Aba "Nutrição" (perfil nutricional, edição) |
+| `med_patients.tabs` | `med_nutrition.nutrition_tab` | Aba "Nutrição" |
 | `med_records.clinical_highlights` | `med_nutrition.clinical` | Padrão alimentar e restrições na faixa clínica |
 | `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba; painel adiado, fora da primeira resposta (#69) |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento (leva à aba até a avaliação existir) |
 | `med_records.encounter_draft_actions` | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" no editor do rascunho |
+| `med_scheduling.turn_highlights` | `med_nutrition.turn` | Início de quem atende, paciente da vez: o peso anterior e o plano vigente que vence em até 14 dias |
+| `med_scheduling.appointment_actions` | `med_nutrition.evolution` | "Ver evolução" (16), ao lado de "Atender" no paciente da vez, quando o paciente tem avaliação finalizada; `appointment_evolution` leva à evolução do prontuário da mais nova |
+| `med_patients.home_to_finish` | `med_nutrition.home_to_finish` | Início, "Para resolver" (40): os planos e avaliações em rascunho da própria pessoa e os planos dela que vencem em até 7 dias, até cinco de cada |
 
 Cada contribuição reautoriza pelo serviço da app; a que mostra conteúdo clínico grava a trilha do prontuário (`record_read`, `via` com o nome do encaixe). Os destaques do cabeçalho, os avisos e o painel do Resumo chegam com a avaliação e o plano.
 
@@ -186,25 +191,29 @@ Registries: linha do tempo (`med_nutrition.timeline`, só títulos), relatório 
 
 ### Perfis de acesso
 
-O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutrólogo** (`med_nutrition.nutrologist`), com leitura e alteração do espaço, e contribui com o mesmo para Profissional de saúde e Médico do Core; `med_foods` contribui com a biblioteca de alimentos para os dois perfis. Perfil nunca dá capacidade: o que a pessoa prescreve vem do conselho na ficha. A página do `setup` vem com os grupos desses perfis marcados.
+O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutrólogo** (`med_nutrition.nutrologist`), com leitura e alteração do espaço, e contribui com o mesmo para Profissional de saúde e Médico do Core; `med_foods` contribui com a biblioteca de alimentos para os dois perfis. Perfil nunca dá capacidade: o que a pessoa prescreve vem do conselho na ficha. A página de acesso (`settings_access`) vem com os grupos desses perfis marcados na primeira vez; depois, mostra e muda os grupos que têm o acesso.
 
 ### Telas
 
 | Rota | Página |
 |---|---|
-| `home` | Conselho do ator e o que ele prescreve; aviso da lista pendente; criação dos modelos de atendimento |
-| `setup`, `screen_setup` | Configuração do espaço |
-| `settings_scope` | O que o nutricionista pode prescrever |
-| `settings_validation` | Validação das fórmulas e dos dados de referência pela organização |
-| `patient_section` | Aba Nutrição do paciente: perfil nutricional por arquivo clínico, com edição (CAS); `no-store`, sem o nome do paciente no título |
-| `appointment_assess`, `draft_assess` | Entradas pela consulta e pelo rascunho do atendimento |
+| `home` | A entrada "Nutrição" do menu: leva aos modelos de plano ou, sem o espaço, à configuração |
+| `settings` | Configuração > Nutrição, "Visão geral": o que falta definir e o que está pronto; cria os modelos de atendimento |
+| `settings_scope` | "Lista do nutricionista": o que ele pode prescrever, com busca que não desmarca nada, e os itens próprios |
+| `settings_validation` | "Validação": abre no que falta validar; `?show=all` mostra tudo |
+| `settings_access` | "Acesso": os grupos que registram nutrição; a primeira vez cria o espaço |
+| `setup`, `screen_setup` | Endereços antigos, que redirecionam |
+| `patient_section` | Aba Nutrição do paciente: a situação atual com o próximo passo, planos, avaliações, inquéritos e prescrições; na primeira consulta, só o perfil; `no-store`, sem o nome do paciente no título |
+| `profile` | Perfil nutricional (CAS), ao lado das alergias do prontuário |
+| `appointment_assess`, `draft_assess`, `appointment_evolution` | Entradas pela consulta e pelo rascunho do atendimento; a última leva à evolução (404 sem avaliação finalizada) |
 | `assessment_new`, `assessment_edit`, `assessment_finalize`, `assessment`, `assessment_supersede`, `assessment_energy`, `evolution_chart`, `growth_chart` | Avaliação, gasto energético e gráficos (epics #19 e #25) |
-| `pregnancy` | Acompanhamento da gestação (epic #25) |
-| `survey_new`, `survey_edit`, `survey_finalize`, `survey` | Inquérito alimentar com a DRI (epic #28) |
+| `pregnancy`, `pregnancy_end` | Acompanhamento da gestação e o encerramento (epic #25) |
+| `photos`, `photo_withdraw` | Fotos de evolução (#93) |
+| `survey_new` (só `POST`: abre o recordatório de ontem; o `GET` antigo volta à aba), `survey_edit`, `survey_finalize`, `survey` | Inquérito alimentar com a DRI (epic #28) |
 | `products`, `product_toggle`, `prescription_new`, `prescription_edit`, `prescription`, `prescription_command` | Catálogo de suplementos e prescrição (epic #39) |
 | `plan_new`, `plan_edit`, `plan_substitutes`, `plan_source`, `plan_finalize`, `plan`, `plan_command`, `templates`, `template_edit` | Plano alimentar, modelos e emissão (epic #32) |
 
-As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg`. A situação de avaliação, plano, prescrição, inquérito e adequação à DRI sai de `status_badge` sobre os domínios de `vocabulary.py` (`med_nutrition.assessment`, `.plan`, `.prescription`, `.survey`, `.dri`, `.validation`), e os alertas de item e o "fora do que você pode prescrever", de `marker` (`med_nutrition.alert`, `.scope`); rascunho é neutro e finalizado é sucesso. Cada tela tem um botão principal, que diz o resultado ("Editar o plano", "Finalizar o inquérito"); nos formulários ele fica na barra de ações, e os de item ficam secundários. A lista vazia diz o próximo passo a quem pode dá-lo. No gráfico de crescimento, a série do paciente é da cor de ação e as curvas de referência são ardósia, diferentes só pelo traço. `tests/test_ui_conventions.py` confere essas regras.
+As telas seguem o sistema de design v6 (#71): a entrada "Nutrição" fica no grupo **Atendimento** do menu, com o ícone de traço de `icons/menu.svg`. A situação de avaliação, plano, prescrição, inquérito e adequação à DRI sai de `status_badge` sobre os domínios de `vocabulary.py` (`med_nutrition.assessment`, `.plan`, `.prescription`, `.survey`, `.dri`, `.gain`, `.plan_use`, `.setting`, `.validation`), e os alertas de item e o "fora do que você pode prescrever", de `marker` (`med_nutrition.alert`, `.scope`); rascunho é neutro e finalizado é sucesso. Cada tela tem um botão principal, que diz o resultado ("Editar o plano", "Finalizar o inquérito"); nos formulários ele fica na barra de ações, e os de item ficam secundários. A lista vazia diz o próximo passo a quem pode dá-lo. No gráfico de crescimento, a série do paciente é da cor de ação e as curvas de referência são ardósia, diferentes só pelo traço. `tests/test_ui_conventions.py` confere essas regras.
 
 ## Acceptance
 

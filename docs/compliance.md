@@ -41,7 +41,7 @@ Responsabilidade do deployment, fora do código: RNF-05, RNF-09, RNF-10 e RNF-11
 
 ## Validação das fórmulas e dos dados de referência
 
-Desde 2026-12-15 (gate G1), a conferência das fórmulas, das tabelas e dos arquivos de referência é da organização que usa o Nutri, não do desenvolvimento. Um nutricionista (CRN) ou médico (CRM) com ficha ativa na agenda e acesso de administração das apps valida cada versão em Configurações → Apps → Nutrição clínica; a validação guarda quem, com o conselho, e quando, e vale só para aquele conteúdo (impressão digital). Até lá, telas e documentos mostram "Não validado pela organização". Revogar não apaga, e a auditoria do núcleo guarda o histórico.
+Desde 2026-12-15 (gate G1), a conferência das fórmulas, das tabelas e dos arquivos de referência é da organização que usa o Nutri, não do desenvolvimento. Um nutricionista (CRN) ou médico (CRM) com ficha ativa na agenda e acesso de administração das apps valida cada versão em Configuração > Nutrição > Validação; a validação guarda quem, com o conselho, e quando, e vale só para aquele conteúdo (impressão digital). Até lá, telas e documentos mostram "Não validado pela clínica". Revogar não apaga, e a auditoria do núcleo guarda o histórico.
 
 ## Dados pessoais e de saúde
 

@@ -1,0 +1,3 @@
+{% load i18n nutrition_validation %}<fieldset class="form-section mt-8" id="assessment-protocols"><legend>{% translate "Cálculo da gordura corporal" %}</legend>
+<p class="helptext mb-3">{% translate "Só dá para marcar o protocolo que tem todas as dobras." %}</p>
+<div class="grid gap-3 sm:grid-cols-2">{% for row in protocols %}<label class="checkbox"><input type="checkbox" name="protocols" value="{{ row.item.code }}"{% if row.checked %} checked{% endif %}{% if not row.item.available %} disabled{% endif %}> <span>{{ row.item.label }}{% if row.note %}<span class="block text-sm text-body">{{ row.note }}</span>{% endif %} {% validation_badge "formula" row.item.code %}</span></label>{% endfor %}</div></fieldset>

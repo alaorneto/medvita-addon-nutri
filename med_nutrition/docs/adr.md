@@ -54,7 +54,7 @@ A lista é um catálogo global do pacote (`ScopeCatalogItem`, carregado por coma
 
 ## Consequences
 
-Sem seleção, o nutricionista não prescreve nem pede exames (falha fechada) e a tela inicial avisa quem pode configurar. A tabela `CouncilScopeRule` e o comando `load_council_rules` do plano original saíram (D-07 resolvido). A prescrição e o pedido fotografam o `token` da seleção vigente.
+Sem seleção, o nutricionista não prescreve nem pede exames (falha fechada) e Configuração > Nutrição avisa quem pode configurar. A tabela `CouncilScopeRule` e o comando `load_council_rules` do plano original saíram (D-07 resolvido). A prescrição e o pedido fotografam o `token` da seleção vigente.
 
 ## ADR-005: contribuições nas telas do Core só por encaixe
 

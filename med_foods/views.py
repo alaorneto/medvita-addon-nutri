@@ -122,8 +122,8 @@ def setup_view(request: HttpRequest, organization_id: UUID) -> HttpResponse:
 
 @require_GET
 def library_screen(request: HttpRequest, organization_id: UUID) -> HttpResponse:
-    """The entry of the card in Configurações → Apps: the setup keeps its own authorization."""
-    return redirect("med_foods:setup", organization_id)
+    """The tab in Configuração > Nutrição: the loaded tables, or the setup while there is no library."""
+    return redirect("med_foods:home", organization_id)
 
 
 @tenant_page()

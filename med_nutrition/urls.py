@@ -5,6 +5,7 @@ from django.urls import path
 from . import (
     assessment_views,
     energy_views,
+    patient_views,
     periodization_views,
     photo_views,
     plan_views,
@@ -16,15 +17,23 @@ from . import (
 app_name = "med_nutrition"
 urlpatterns = [
     path("", views.home, name="home"),
-    path("setup/", views.setup_view, name="setup"),
-    # The cards of Configurações → Apps: the core guards them with apps.manage; the pages keep their own checks.
+    # The old addresses of the setup keep answering.
+    path("setup/", views.setup_moved, name="setup"),
     path("screens/setup/", views.setup_screen, name="screen_setup"),
+    # Configuração > Nutrição: the core guards the screens with apps.manage; the pages keep their own checks.
+    path("settings/", views.settings_overview, name="settings"),
+    path("settings/access/", views.settings_access, name="settings_access"),
     path("settings/scope/", views.settings_scope, name="settings_scope"),
     path("settings/validation/", views.settings_validation, name="settings_validation"),
     path("templates/create/", views.templates_create, name="templates_create"),
-    path("patients/<uuid:patient_id>/", views.patient_section, name="patient_section"),
-    path("patients/<uuid:patient_id>/charts/<uuid:chart_id>/profile/", views.profile_save, name="profile_save"),
+    path("patients/<uuid:patient_id>/", patient_views.patient_section, name="patient_section"),
+    path("patients/<uuid:patient_id>/charts/<uuid:chart_id>/profile/", patient_views.profile, name="profile"),
     path("appointments/<uuid:appointment_id>/assess/", assessment_views.appointment_assess, name="appointment_assess"),
+    path(
+        "appointments/<uuid:appointment_id>/evolution/",
+        assessment_views.appointment_evolution,
+        name="appointment_evolution",
+    ),
     path(
         "patients/<uuid:patient_id>/charts/<uuid:chart_id>/encounters/<uuid:encounter_id>/assess/",
         assessment_views.draft_assess,
@@ -33,6 +42,7 @@ urlpatterns = [
     path("charts/<uuid:chart_id>/assessments/new/", assessment_views.assessment_new, name="assessment_new"),
     path("charts/<uuid:chart_id>/evolution/", assessment_views.evolution_chart, name="evolution_chart"),
     path("charts/<uuid:chart_id>/pregnancy/", energy_views.pregnancy, name="pregnancy"),
+    path("charts/<uuid:chart_id>/pregnancy/end/", energy_views.pregnancy_end, name="pregnancy_end"),
     path("charts/<uuid:chart_id>/photos/", photo_views.photos, name="photos"),
     path("charts/<uuid:chart_id>/periodization/", periodization_views.periodizations, name="periodizations"),
     path("periodization/<uuid:periodization_id>/", periodization_views.periodization, name="periodization"),

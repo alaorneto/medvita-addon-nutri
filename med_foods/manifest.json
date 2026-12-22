@@ -90,11 +90,12 @@
         {
           "id": "library",
           "kind": "custom",
-          "label": "Biblioteca de alimentos",
-          "order": 10,
+          "label": "Tabelas de alimentos",
+          "order": 40,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
           "url_name": "med_foods:screen_library"
         }
       ],
@@ -116,6 +117,7 @@
         "action": "read",
         "icon_svg": "icons/menu.svg",
         "label": "Alimentos",
+        "order": 155,
         "subject": "Atendimento",
         "table_key": "med_foods.foodlibrary",
         "url_name": "med_foods:home"

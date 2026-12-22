@@ -1,7 +1,7 @@
 """What a professional of the organization validates: formula versions, reference files, loaded tables (G1).
 
 Decision of 2026-12-15: the formulas and the reference data are confirmed by a professional registered
-in the organization; until then the screens and documents say "Não validado pela organização". Each
+in the organization; until then the screens and documents say "Não validado pela clínica". Each
 item has a fingerprint, so a validation is of that exact content: a new formula version, a file with
 another SHA-256 or another loaded table version is a new item, not validated.
 

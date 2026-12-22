@@ -10,13 +10,12 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound
 
 from ..calc.bioimpedance import BioimpedanceFileError, pick, read
 from ..service_api import AssessmentService
-from .helpers import patient_with_chart, setup_workspace
+from .helpers import clinic_day, patient_with_chart, setup_workspace
 
 TODAY = date(2026, 12, 15)
 
@@ -103,7 +102,7 @@ def draft(clinic):
 
 
 def _csv(*lines):
-    today = timezone.localdate()
+    today = clinic_day()
     body = [
         line.replace("{d0}", today.isoformat()).replace("{d3}", (today - timedelta(days=3)).isoformat())
         for line in lines
@@ -131,7 +130,7 @@ def test_rf12_import_into_the_draft_and_keep_it_on_recompute(draft):
             Decimal("23.5"),
             "Aparelho A",
         )
-        assert bia.measured_on == timezone.localdate() and bia.fat_mass_kg == Decimal("18.7")
+        assert bia.measured_on == clinic_day() and bia.fat_mass_kg == Decimal("18.7")
         assert dict(result.info.measures)["weight_kg"] == Decimal("80")  # the measures of the assessment stay
         # Computing a skinfold protocol keeps the imported bioimpedance.
         computed = service().compute(
@@ -215,7 +214,7 @@ def test_rf12_the_page_imports_and_reports_by_line(draft):
     )
     assert page.status_code == 200 and page.context["report"].used_line == 2
     body = page.content.decode()
-    assert page.context["refusals"] == [{"line": 3, "column": "gordura_pct", "reason": "não é número"}]
+    assert page.context["refusals"] == [{"line": 3, "column": "gordura_pct", "reason": "Não é um número"}]
     assert "gordura_pct" in body and "Bioimpedância importada da linha 2." in body
     refused = client.post(
         address,

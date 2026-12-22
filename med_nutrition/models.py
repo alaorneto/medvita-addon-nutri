@@ -76,6 +76,7 @@ class NutritionProfile(ClinicalRecord):
     intolerances = models.TextField(blank=True)
     preferences = models.TextField(blank=True)
     goal = models.TextField(blank=True)
+    target_weight_kg = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
     last_entry_at = models.DateTimeField()
 
     class Meta(ClinicalRecord.Meta):
@@ -475,7 +476,8 @@ class DietarySurvey(SealableMixin, ClinicalRecord):
         "incomplete",
         "note",
     )
-    immutable_fields = (*ClinicalRecord.immutable_fields, "code", "kind", "author_id", "encounter_id")
+    # The kind changes in the draft (it opens as a 24-hour recall) and is frozen by the seal.
+    immutable_fields = (*ClinicalRecord.immutable_fields, "code", "author_id", "encounter_id")
 
     class Meta(ClinicalRecord.Meta):
         constraints = ClinicalRecord.Meta.constraints + [

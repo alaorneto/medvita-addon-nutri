@@ -30,8 +30,8 @@ class PeriodizationForm(forms.Form):
 class PhaseForm(forms.Form):
     label = forms.CharField(label=_("Fase"), max_length=80)
     kind = forms.ChoiceField(label=_("Tipo"), choices=TrainingPhase.Kind.choices)
-    starts_on = forms.DateField(label=_("Início"), widget=forms.DateInput(attrs={"type": "date"}))
-    ends_on = forms.DateField(label=_("Fim"), widget=forms.DateInput(attrs={"type": "date"}))
+    starts_on = forms.DateField(label=_("Início"), widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
+    ends_on = forms.DateField(label=_("Fim"), widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"}))
     target_kcal = forms.IntegerField(
         label=_("Meta energética (kcal/dia)"), required=False, min_value=300, max_value=10000
     )

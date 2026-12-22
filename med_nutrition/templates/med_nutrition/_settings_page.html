@@ -1,0 +1,11 @@
+{% extends "med_patients/settings_base.html" %}{% load i18n skeleton_format %}{% comment %}
+A page of Configuração > Nutrição (#104): the settings menu on the side, "Clínica · Nutrição" over the
+title and the tabs of the area. With a Medvita Core that declares the area "med_patients.nutrition" the
+core draws the tabs (settings_current); before it, ``_settings_tabs.html`` links the same screens. A page
+fills ``heading``, ``description``, ``actions`` and ``body``; ``settings_section`` marks its tab.
+{% endcomment %}
+{% block content %}
+<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% if settings_current.eyebrow %}{{ settings_current.eyebrow }}{% else %}{% translate "Configuração" %} · {% translate "Nutrição" %}{% endif %}</p><h1>{% block heading %}{% endblock %}</h1><p class="page-description">{% block description %}{% endblock %}</p></div>{% block actions %}{% endblock %}</div>
+{% if settings_current.tabs %}{% include "skeleton/web/components/settings-tabs.html" %}{% else %}{% include "med_nutrition/_settings_tabs.html" %}{% endif %}
+{% block body %}{% endblock %}
+{% endblock %}

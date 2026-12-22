@@ -46,6 +46,12 @@ def save_profile(clinic: Any, side: Any, user: Any, chart_id: Any, **values: Any
         return NutritionService().update_profile(actor=actor, chart_id=chart_id, data=ProfileInput(**values))
 
 
+def clinic_day() -> date:
+    """Today on the clock of the test clinics (São Paulo, the default): the day the services take, which is not
+    ``timezone.localdate()`` of the instance (UTC) after 21h there."""
+    return datetime.now(SP).date()
+
+
 def next_monday_at(hour: int) -> datetime:
     day = date.today() + timedelta(days=7)
     day += timedelta(days=(7 - day.weekday()) % 7)

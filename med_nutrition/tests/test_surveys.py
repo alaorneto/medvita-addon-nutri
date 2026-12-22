@@ -6,14 +6,13 @@ from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
-from django.utils import timezone
 
 from applications.med_foods.service_api import CustomFoodInput, FoodService
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound
 from skeleton.testing.service_api import assert_service_contract
 
 from ..service_api import PregnancyInput, PregnancyService, SurveyItemInput, SurveyService
-from .helpers import patient_with_chart, setup_workspace
+from .helpers import clinic_day, patient_with_chart, setup_workspace
 
 RICE = (("energy_kcal", Decimal("128")), ("protein_g", Decimal("2.5")), ("iron_mg", Decimal("0.1")))
 JUICE = (("energy_kcal", Decimal("40")),)  # no protein: the protein total becomes incomplete
@@ -216,7 +215,7 @@ def test_adequacy_follows_the_photographed_life_stage(survey_setup):
         PregnancyService().start(
             actor=actor,
             chart_id=chart.sysid,
-            data=PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=timezone.localdate() - timedelta(weeks=20)),
+            data=PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=clinic_day() - timedelta(weeks=20)),
             idempotency_key="g1",
         )
         pregnant = service().start(actor=actor, chart_id=chart.sysid, kind="recall_24h", idempotency_key="p1")
@@ -247,8 +246,9 @@ def test_pages_register_a_recall_without_script(survey_setup):
     client = Client()
     client.force_login(clinic.a.nutritionist)
     new = reverse("med_nutrition:survey_new", args=(clinic.a.pk, chart.sysid))
-    assert client.get(new).status_code == 200
-    started = client.post(new, {"kind": "recall_24h", "reference_date": ""})
+    # The old form's address goes back to the tab; the button opens the draft at once, on yesterday.
+    assert client.get(new)["Location"].endswith(f"/patients/{chart.patient_id}/")
+    started = client.post(new)
     assert started.status_code == 302
     edit = started["Location"]
     page = client.get(edit)
@@ -290,4 +290,4 @@ def test_pages_register_a_recall_without_script(survey_setup):
         other = Client()
         other.force_login(user)
         assert other.get(done["Location"]).status_code == 404
-        assert other.get(new).status_code == 404
+        assert other.get(new).status_code == 404 and other.post(new).status_code == 404

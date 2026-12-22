@@ -214,7 +214,7 @@ def test_the_validation_page(ready):
     assert client_for(clinic.a.reception).get(address).status_code == 403
     page = client_for(clinic.a.admin).get(address)
     assert page.status_code == 200 and not page.context["configure"]
-    assert "Não validado pela organização".encode() in page.content
+    assert "Não validado pela clínica".encode() in page.content
     item = next(row for group in page.context["groups"] for row in group["items"] if row.code == "dri")
     data = {
         "action": "validate",
@@ -226,9 +226,12 @@ def test_the_validation_page(ready):
     assert client_for(clinic.a.admin).post(address, data).status_code == 403
     _professional_admin(clinic, "crn")
     assert client_for(clinic.a.admin).post(address, data).status_code == 302
+    # It opens on what is missing, without the item just validated; "Todos" shows who validated it.
     page = client_for(clinic.a.admin).get(address)
+    assert not [row for group in page.context["groups"] for row in group["items"] if row.validation]
+    page = client_for(clinic.a.admin).get(address + "?show=all")
     assert page.context["validated"] == 1
-    assert "Validado pela organização".encode() in page.content and b"Dra. Admin" in page.content
+    assert "Validado pela clínica".encode() in page.content and b"Dra. Admin" in page.content
     validated = next(row for group in page.context["groups"] for row in group["items"] if row.code == "dri")
     revoke = {
         "action": "revoke",

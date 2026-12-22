@@ -1,0 +1,5 @@
+{% load i18n skeleton_format med_icons %}{# #104: who the patient is, the active allergies and the patient's tabs, at the top of every page about one patient. The context comes from ``clinical_page.frame``. #}<section class="card mb-6 flex flex-wrap items-center gap-x-4 gap-y-2 py-3" aria-label="{% translate "Paciente e alergias" %}">
+<p class="min-w-0">{% if patient_header %}{% include "med_patients/_patient_identity.html" %}{% else %}{% translate "Paciente não disponível" %}{% endif %}</p>
+{% if patient_allergies %}<ul class="flex flex-wrap gap-2">{% for item in patient_allergies %}<li>{{ item.code|status_badge:item.text }}</li>{% endfor %}</ul>{% else %}<p class="text-sm text-body">{% translate "Sem alergias registradas" %}</p>{% endif %}
+</section>
+{% if tabs %}<nav class="link-tabs mb-6" aria-label="{% translate "Seções do paciente" %}">{% for tab in tabs %}<a href="{{ tab.url }}"{% if tab.current %} aria-current="page"{% endif %}>{% if tab.icon %}{% med_icon tab.icon "size-4" %}{% endif %}{{ tab.label }}</a>{% endfor %}</nav>{% endif %}

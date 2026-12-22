@@ -15,7 +15,10 @@
 | Método | O que faz |
 |---|---|
 | `setup(*, actor, member_group_ids=(), idempotency_key)` | Cria o espaço único e o compartilha com os grupos (capacidade `access.manage`); `Conflict("already_set_up")` com outra chave |
+| `access_groups(*, actor)` | Desde 0.3.0. Os grupos com que o espaço está compartilhado (capacidade `access.manage`) |
+| `set_access_groups(*, actor, group_ids, expected_group_ids)` | Desde 0.3.0. Compartilha o espaço com exatamente estes grupos: concede aos novos e revoga dos retirados; `Conflict("stale_revision")` quando os grupos mudaram desde `expected_group_ids` |
 | `workspace(*, actor)`, `is_set_up(*, actor)` | O espaço, com `writable`; sim ou não para a lista de configuração |
+| `pending_work(*, actor)` | Desde 0.3.0. O que espera a própria pessoa: os planos e avaliações que ela deixou em rascunho e os planos finalizados dela que vencem de hoje a sete dias, no dia da clínica, sem outro mais novo no prontuário; até cinco de cada, em três consultas. Só código, paciente e datas; `NotFound` sem espaço legível |
 | `patient_status(*, actor, patient_id)` | Desde 0.2.0. O que as páginas do paciente mostram: as cinco avaliações finalizadas mais novas, a gestação ativa e o plano vigente, em todos os prontuários legíveis, com um número de consultas que não cresce com os prontuários nem com o histórico. Paciente sem prontuário legível recebe o estado vazio; não grava leitura na trilha. Lido uma vez por requisição (`request_memo` do núcleo, guardado só para a mesma pessoa, organização e tipo de contexto); um registro gravado na requisição faz a próxima chamada ler de novo |
 | `profile(*, actor, chart_id)` | O perfil nutricional do prontuário, ou `None` |
 | `update_profile(*, actor, chart_id, data, expected_revision=None)` | Cria (`None`) ou altera com CAS; `Forbidden("chart_read_only")` para prontuário só legível |
@@ -29,7 +32,7 @@
 | `validation_items(*, actor)` | Desde 0.2.0. Cada versão de fórmula, arquivo de referência do pacote e tabela de alimentos carregada, com a validação viva da organização ou `None` |
 | `validation_status(*, actor)` | Desde 0.2.0. As validações vivas cuja impressão digital confere com o conteúdo atual, por `(kind, code, version)`; lido uma vez por requisição. Sem espaço legível, vazio |
 | `validate(*, actor, kind, code, version, fingerprint, note="")` | Desde 0.2.0. Registra a validação daquela versão exata, com nome e conselho da ficha; `InvalidInput` se o conteúdo mudou, `Conflict("already_validated")` se já há uma viva |
-| `revoke_validation(*, actor, validation_id, expected_revision)` | Desde 0.2.0. Marca `revoked_at` (nada é apagado); o item volta a "Não validado pela organização" |
+| `revoke_validation(*, actor, validation_id, expected_revision)` | Desde 0.2.0. Marca `revoked_at` (nada é apagado); o item volta a "Não validado pela clínica" |
 | `create_templates(*, actor, archive_id=None, idempotency_key)` | Modelos de atendimento de nutrologia e nutrição no arquivo clínico, pelo serviço do prontuário |
 
 As docstrings trazem autorização, erros e efeitos de cada método.
@@ -41,6 +44,9 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `import_bioimpedance(*, actor, assessment_id, content, expected_revision)` | Desde 0.2.0. Importa o CSV canônico de bioimpedância no rascunho do autor (ADR-006); devolve `BioimpedanceImport` com a linha usada e as recusadas (#94) |
 | `start(*, actor, chart_id, encounter_id=None, idempotency_key)` | Rascunho de avaliação, com sexo e idade fotografados |
 | `assessment(*, actor, assessment_id)`, `assessments(*, actor, chart_id)` | Uma avaliação (leitura na trilha) e a lista do prontuário |
+| `previous(*, actor, assessment_id)` | Desde 0.3.0. A avaliação finalizada anterior no prontuário, com o último valor de cada medida, a composição e a meta, ou `None`; corrigida fica de fora; grava a leitura dela na trilha |
+| `growth(*, actor, assessment_id, indicator)` | Desde 0.3.0. Os pontos de um indicador da OMS nas avaliações finalizadas e nesta, por idade, com escore-z e percentil |
+| `preview(*, actor, assessment_id, measures, protocols=())` | Desde 0.3.0. O que as medidas digitadas dão, sem gravar, pelo mesmo código de `set_measures` e `compute`; valor inválido fica de fora |
 | `protocols(*, actor, assessment_id)` | Protocolos de composição, aplicáveis ou com o motivo |
 | `set_measures(*, actor, assessment_id, measures, expected_revision)` | Troca as medidas do rascunho (faixas válidas); limpa os resultados |
 | `compute(*, actor, assessment_id, protocols=(), expected_revision)` | IMC, indicadores da OMS e os protocolos escolhidos |
@@ -48,12 +54,14 @@ As docstrings trazem autorização, erros e efeitos de cada método.
 | `supersede(*, actor, assessment_id, idempotency_key)` | Rascunho novo que corrige uma avaliação finalizada |
 | `energy_formulas(*, actor, assessment_id, pa_level="")` | Fórmulas de TMB aplicáveis, com o motivo das outras |
 | `set_energy(*, actor, assessment_id, bmr_formula, activity_factor, activities=(), clinical_adjustments=(), target_kcal=None, target_macros=(), pa_level="", expected_revision)` | Gasto energético do rascunho, com a fórmula, a versão e as quatro parcelas |
+| `energy_preview(*, actor, assessment_id, …)` | Desde 0.3.0. O gasto energético com os mesmos argumentos de `set_energy`, sem gravar e sem `expected_revision` |
 
 ### `PregnancyService`
 
 | Método | O que faz |
 |---|---|
 | `start(*, actor, chart_id, data, idempotency_key)` | Inicia o acompanhamento; calcula o IMC pré-gestacional; uma ativa por prontuário |
+| `weighings(*, actor, pregnancy_id)` | Desde 0.3.0. As pesagens da gestação (finalizadas e rascunho), com o ganho e a situação contra a faixa do IOM: `below`, `within`, `above` |
 | `active(*, actor, chart_id)` | A gestação ativa, com idade gestacional, trimestre e faixa do IOM |
 | `update(*, actor, pregnancy_id, data, expected_revision)`, `end(*, actor, pregnancy_id, ended_on, expected_revision)` | Corrige ou encerra, com CAS |
 
@@ -89,6 +97,7 @@ Desde 0.2.0 (#95). A revisão da periodização é o CAS de toda mudança, inclu
 | `add_item(*, actor, survey_id, data, expected_revision)` | Inclui um alimento, fotografado da biblioteca, e recalcula os totais |
 | `update_item(*, actor, survey_id, item_id, data, expected_revision)` | Muda quantidade, medida, refeição ou frequência; o alimento fica |
 | `remove_item(*, actor, survey_id, item_id, expected_revision)` | Retira o item (exclusão lógica) e recalcula |
+| `update_details(*, actor, survey_id, kind, reference_date, lactating=False, expected_revision)` | Desde 0.3.0. Muda o tipo, o dia e a lactação do rascunho; com alimentos, o tipo não passa a frequência alimentar nem sai dela |
 | `finalize(*, actor, survey_id, note="", expected_revision)` | Sela o inquérito com os itens; `Conflict("empty")` sem itens |
 | `adequacy(*, actor, survey_id)` | A comparação dos totais com a DRI do perfil fotografado |
 
@@ -148,8 +157,8 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | DTO | Campos |
 |---|---|
 | `WorkspaceInfo` | `sysid`, `name`, `is_default`, `revision`, `writable` |
-| `ProfileInput` | `dietary_pattern`, `restrictions` (códigos), `intolerances`, `preferences`, `goal` |
-| `ProfileInfo` | `sysid`, `chart_id`, `patient_id`, `dietary_pattern`, `restrictions`, `intolerances`, `preferences`, `goal`, `last_entry_at`, `revision` |
+| `ProfileInput` | `dietary_pattern`, `restrictions` (códigos), `intolerances`, `preferences`, `goal`, `target_weight_kg` |
+| `ProfileInfo` | `sysid`, `chart_id`, `patient_id`, `dietary_pattern`, `restrictions`, `intolerances`, `preferences`, `goal`, `target_weight_kg`, `last_entry_at`, `revision` |
 | `CouncilScope` | `council`, `council_label`, `active`, `allowed` (pares tipo, códigos; `None` = todos), `injectables`; `codes(kind)`, `allows(kind, code)`, `empty` |
 | `ScopeItemInfo` | `kind`, `code`, `label`, `group`, `reference`, `enabled`; nos itens próprios (`custom`), também `sysid`, `category`, `unit`, `daily_min`, `daily_max`, `is_active`, `revision` |
 | `ScopeItemInput` | `kind` (`supplement_category`, `ingredient`, `phytotherapic`), `label`, `group`, `reference`, `category`, `unit`, `daily_min`, `daily_max` |
@@ -157,8 +166,13 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `ValidationInfo` | `sysid`, `kind`, `code`, `version`, `validated_by_name`, `validated_by_council_label`, `validated_at`, `note`, `revision` |
 | `ValidationItemInfo` | `kind` (`formula`, `refdata`, `food_source`), `code`, `version`, `fingerprint`, `label`, `group`, `citation`, `validation` (`ValidationInfo` ou `None`) |
 | `ValidationStatus` | `validations`; `get(kind, code, version)` devolve a `ValidationInfo` ou `None` |
+| `PendingWork` | `drafts` (`DraftWork`: `kind` `plan` ou `assessment`, `sysid`, `code`, `chart_id`, `patient_id`, `created_at`), `ending_plans` (`PlanHeader`) |
 | `PatientNutritionStatus` | `assessments` (`AssessmentHeader`, até cinco), `pregnancy` (`PregnancyInfo` ou `None`), `plan` (`PlanHeader` ou `None`) |
-| `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision` |
+| `AssessmentHeader` | `sysid`, `code`, `chart_id`, `patient_id`, `assessed_at`, `status`, `author_id`, `weight_kg`, `bmi`, `bmi_class`, `revision`, `waist_cm`, `fat_percent`, `fat_protocol`, `target_kcal`, `bmi_zscore`, `age_days`, `age_months`, `supersedes_id` |
+| `PreviousAssessment` | `header`, `measures` (`PreviousMeasure`: `code`, `value`, `assessed_at`), `compositions`, `target_kcal`, `target_at` |
+| `AssessmentPreview` | `bmi`, `bmi_class`, `bmi_zscore`, `compositions`, `protocols`, `refused` (medida e motivo) |
+| `GrowthPoint` | `assessment_id`, `assessed_at`, `age_days`, `age_months`, `value`, `zscore`, `percentile` |
+| `PregnancyWeighing` | `assessment_id`, `status`, `weighed_on`, `gestational_days`, `weight_kg`, `gain_kg`, `expected_low_kg`, `expected_high_kg`, `situation` |
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
 | `ProductInput`, `ProductInfo`, `IngredientInfo`, `PrescriptionItemInput`, `PrescriptionItemInfo`, `PrescriptionHeader`, `PrescriptionInfo`, `DoseAlertInfo`, `PrescriptionTemplateInfo` | O catálogo, a prescrição com os itens (`allowed`), os alertas de dose (`DoseAlertInfo.kind`: `ul`, `above_range`, `below_range`) e os modelos |
 | `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
@@ -181,3 +195,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 |---|---|
 | 0.1.0 | Primeira versão |
 | 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92). Fotos de evolução: `PhotoService` e o DTO `PhotoInfo` (#93). Bioimpedância: `AssessmentService.import_bioimpedance`, os DTOs `BioimpedanceImport` e `BioimpedanceRefusal` e os campos novos `source`, `device` e `measured_on` de `CompositionInfo` (#94). Periodização: `PeriodizationService`, os DTOs `PhaseInput`, `PhaseInfo`, `PeriodizationInfo` e `PhaseTargets`, o argumento `training_phase_id` de `PlanService.draft` e `PrescriptionService.draft` e o campo `training_phase_id` de `PlanInfo` e `PrescriptionInfo` (#95) |
+| 0.3.0 | Evolução e comparação (#104): `AssessmentService.previous`, `growth`, `preview` e `energy_preview`, `PregnancyService.weighings`, `SurveyService.update_details` e os DTOs `PreviousAssessment`, `PreviousMeasure`, `AssessmentPreview`, `GrowthPoint` e `PregnancyWeighing`; os campos novos de `AssessmentHeader`, `PlanHeader` (`target_kcal`, `supersedes_id`, `document_id`), `PrescriptionHeader.item_names`, `ProtocolOption.missing_skinfolds`, `EnergyOption.kcal`, `EnergyInfo.outdated` e `target_weight_kg` do perfil. Acesso depois da configuração: `NutritionService.access_groups` e `set_access_groups`. O Início: `NutritionService.pending_work` e os DTOs `PendingWork` e `DraftWork`. As datas seguem o dia da clínica |

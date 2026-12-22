@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -84,9 +84,11 @@ __all__ = [
     "SurveyService",
     "EnergyInfo",
     "EnergyOption",
+    "EnergyPreview",
     "PregnancyInfo",
     "PregnancyInput",
     "PregnancyService",
+    "PregnancyWeighing",
     "AssessmentHeader",
     "AssessmentInfo",
     "AssessmentService",
@@ -96,6 +98,10 @@ __all__ = [
     "CouncilScope",
     "FinalizeResult",
     "GrowthInfo",
+    "GrowthPoint",
+    "PreviousAssessment",
+    "PreviousMeasure",
+    "AssessmentPreview",
     "ProtocolOption",
     "NutritionService",
     "ProfileInfo",
@@ -135,6 +141,7 @@ class ProfileInput:
     intolerances: str = ""
     preferences: str = ""
     goal: str = ""
+    target_weight_kg: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +156,7 @@ class ProfileInfo:
     goal: str
     last_entry_at: datetime
     revision: int
+    target_weight_kg: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +225,7 @@ class ValidationInfo:
 
 @dataclass(frozen=True, slots=True)
 class ValidationItemInfo:
-    """An item that can be validated, with its live validation (``None``: "Não validado pela organização")."""
+    """An item that can be validated, with its live validation (``None``: "Não validado pela clínica")."""
 
     kind: str
     code: str
@@ -269,6 +277,7 @@ def _profile_info(row: NutritionProfile) -> ProfileInfo:
         row.goal,
         row.last_entry_at,
         row.revision,
+        row.target_weight_kg,
     )
 
 
@@ -288,7 +297,25 @@ def _clean_profile(data: object) -> dict[str, Any]:
         if not isinstance(text, str) or len(text) > TEXT_LIMIT:
             raise InvalidInput({name: [gettext("Use até 2000 caracteres.")]})
         values[name] = text.strip()
+    values["target_weight_kg"] = _clean_target_weight(data.target_weight_kg)
     return values
+
+
+def _clean_target_weight(value: object) -> Decimal | None:
+    """The weight the person wants to reach, in the range of a measured weight, with one decimal."""
+    from .calc.anthropometry import MEASURES, MeasureError, check_measure
+
+    if value in (None, ""):
+        return None
+    try:
+        return check_measure("weight_kg", value).quantize(Decimal("0.1"))
+    except MeasureError as error:
+        if error.reason == "not_a_number":
+            message = gettext("Use um número.")
+        else:
+            _label, _unit, low, high = MEASURES["weight_kg"]
+            message = gettext("Use de %(low)s a %(high)s kg.") % {"low": low, "high": high}
+        raise InvalidInput({"target_weight_kg": [message]}) from None
 
 
 def _selection_rows(actor: Any) -> Any:
@@ -391,6 +418,15 @@ def _clean_custom_item(data: object, *, actor: Any) -> dict[str, Any]:
     }
 
 
+def _default_workspace_id(*, lock: bool = False) -> UUID:
+    """The clinic's workspace, for who manages its access (the caller checked it); the row lock orders two saves."""
+    rows = NutritionWorkspace.objects.filter(is_default=True)
+    found = (rows.select_for_update() if lock else rows).values_list("pk", flat=True).first()
+    if found is None:
+        raise NotFound()
+    return found
+
+
 class NutritionService(ServiceAPI):
     """The workspace, the patient's nutrition profile and what the nutritionist may use."""
 
@@ -441,6 +477,57 @@ class NutritionService(ServiceAPI):
                 )
         return _workspace_info(row, writable=True)
 
+    @service_method(read_only=True, since="0.3.0")
+    def access_groups(self, *, actor: Any) -> tuple[UUID, ...]:
+        """The groups that record nutrition: the ones the workspace is shared with (#104).
+
+        Autorização: a capacidade ``access.manage``.
+        Erros: Forbidden; NotFound sem espaço configurado ou ilegível para o ator.
+        Efeitos: nenhum.
+        """
+        from skeleton.service_api.access import AccessService
+
+        common.require_access_manager(actor)
+        grants = AccessService().record_grants(
+            actor=actor, table_key=WORKSPACE_TABLE, record_id=_default_workspace_id()
+        )
+        return tuple(sorted({grant.group_id for grant in grants if grant.group_id is not None}))
+
+    @service_method(read_only=False, since="0.3.0")
+    def set_access_groups(
+        self, *, actor: Any, group_ids: tuple[UUID, ...], expected_group_ids: tuple[UUID, ...]
+    ) -> tuple[UUID, ...]:
+        """Share the workspace with exactly these groups; a group left out loses the access (#104).
+
+        Autorização: a capacidade ``access.manage``.
+        Erros: Forbidden; NotFound sem espaço configurado ou ilegível para o ator; InvalidInput para
+        mais de 20 grupos ou grupo de outra organização; Conflict("stale_revision") quando os grupos
+        mudaram desde ``expected_group_ids``.
+        Efeitos: concede leitura e alteração aos grupos novos e revoga as dos retirados, na transação do
+        chamador e com auditoria; o que eles já registraram não muda. Repetir não muda nada.
+        """
+        from skeleton.service_api.access import AccessService
+
+        wanted = set(common.group_ids(group_ids, "group_ids"))
+        expected = set(common.group_ids(expected_group_ids, "expected_group_ids"))
+        common.require_access_manager(actor)
+        workspace_id = _default_workspace_id(lock=True)
+        current = set(self.access_groups(actor=actor))
+        if current != expected:
+            raise Conflict("stale_revision")
+        access = AccessService()
+        for groups, change in ((wanted, access.grant_record_access), (current - wanted, access.revoke_record_access)):
+            for group in sorted(groups):
+                for action in ("read", "update"):
+                    change(
+                        actor=actor,
+                        table_key=WORKSPACE_TABLE,
+                        record_id=workspace_id,
+                        action=action,
+                        group_id=group,
+                    )
+        return tuple(sorted(wanted))
+
     @service_method(read_only=True, since="0.1.0")
     def workspace(self, *, actor: Any) -> WorkspaceInfo:
         """The clinic's clinical nutrition workspace.
@@ -474,6 +561,40 @@ class NutritionService(ServiceAPI):
         """
         patient = as_uuid(patient_id, field="patient_id")
         return request_memo("med_nutrition.patient_status", patient, lambda: _patient_status(actor, patient))
+
+    @service_method(read_only=True, since="0.3.0")
+    def pending_work(self, *, actor: Any) -> PendingWork:
+        """What waits for the actor: their newest draft plans and assessments, and the finalized plans they wrote
+        that end from today to seven days from now, on the clinic's clock, without a newer one in the chart.
+
+        At most five of each kind. Three queries, whatever the charts.
+
+        Autorização: alteração do espaço **e** leitura do prontuário nos rascunhos; leitura dos dois nos planos.
+        Erros: NotFound sem espaço legível.
+        Efeitos: nenhum. Não traz conteúdo clínico, só o código, o paciente e as datas.
+        """
+        from django.db.models import Exists, OuterRef
+
+        from .models import Assessment, MealPlan
+
+        policies.require_workspace(actor)
+        drafts: list[DraftWork] = []
+        for kind, model in (("plan", MealPlan), ("assessment", Assessment)):
+            rows = policies.clinical_queryset(model, actor=actor, action="update").filter(
+                author_id=actor.pk, status="draft"
+            )
+            drafts += [
+                DraftWork(kind, row.pk, row.code, row.chart_id, row.patient_id, row.created_at)
+                for row in rows.order_by("-created_at", "sysid")[:PENDING_LIMIT]
+            ]
+        today = common.today(actor)
+        finals = policies.clinical_queryset(MealPlan, actor=actor, action="read").filter(status="final")
+        ending = (
+            finals.filter(author_id=actor.pk, ends_on__gte=today, ends_on__lte=today + timedelta(days=PLAN_ENDING_DAYS))
+            .exclude(Exists(finals.filter(chart_id=OuterRef("chart_id"), created_at__gt=OuterRef("created_at"))))
+            .order_by("ends_on", "sysid")[:PENDING_LIMIT]
+        )
+        return PendingWork(tuple(drafts), tuple(_plan_header(row) for row in ending))
 
     @service_method(read_only=True, since="0.1.0")
     def is_set_up(self, *, actor: Any) -> bool:
@@ -912,7 +1033,7 @@ class NutritionService(ServiceAPI):
         Autorização: ``can_validate``.
         Erros: Forbidden para quem não pode validar; NotFound para validação ilegível ou já revogada;
         Conflict("stale_revision") quando a linha mudou desde ``expected_revision``.
-        Efeitos: marca ``revoked_at`` (nada é apagado); o item volta a "Não validado pela organização".
+        Efeitos: marca ``revoked_at`` (nada é apagado); o item volta a "Não validado pela clínica".
         """
         from django.utils import timezone
 
@@ -980,6 +1101,14 @@ class AssessmentHeader:
     bmi: Decimal | None
     bmi_class: str
     revision: int
+    waist_cm: Decimal | None = None
+    fat_percent: Decimal | None = None
+    fat_protocol: str = ""
+    target_kcal: int | None = None
+    bmi_zscore: Decimal | None = None
+    age_days: int = 0
+    age_months: int = 0
+    supersedes_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1029,6 +1158,19 @@ class GrowthInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class GrowthPoint:
+    """A point of a WHO curve: one indicator of an assessment, with the person's age on that day."""
+
+    assessment_id: UUID
+    assessed_at: datetime
+    age_days: int
+    age_months: int
+    value: Decimal
+    zscore: Decimal
+    percentile: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class EnergyInfo:
     """RN-02 and RN-03: the BMR formula with its version and the four parts, never only the total."""
 
@@ -1045,6 +1187,8 @@ class EnergyInfo:
     target_macros: tuple[tuple[str, int], ...]
     checked: bool
     sysid: UUID | None = None
+    outdated: bool = False
+    """A measure changed after the energy was computed: compute again before finalizing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1074,6 +1218,43 @@ class ProtocolOption:
     available: bool
     reason: str
     checked: bool
+    missing_skinfolds: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousMeasure:
+    """The last value of a measure before an assessment, and when it was taken (not always in the last one)."""
+
+    code: str
+    value: Decimal
+    assessed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousAssessment:
+    """``AssessmentService.previous``: the finalized assessment before one, to show side by side.
+
+    ``measures`` has the last value of each measure ever taken before it, with its date;
+    ``compositions`` are of ``header`` only. ``target_kcal`` and ``target_at`` are of the last energy target.
+    """
+
+    header: AssessmentHeader
+    measures: tuple[PreviousMeasure, ...]
+    compositions: tuple[CompositionInfo, ...]
+    target_kcal: int | None = None
+    target_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentPreview:
+    """``AssessmentService.preview``: what the measures being typed give, computed by the code that saves them."""
+
+    bmi: Decimal | None
+    bmi_class: str
+    bmi_zscore: Decimal | None
+    compositions: tuple[CompositionInfo, ...]
+    protocols: tuple[ProtocolOption, ...]
+    refused: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1085,7 +1266,50 @@ class FinalizeResult:
     summary_reason: str
 
 
-def _assessment_header(row: Any, weight: Decimal | None) -> AssessmentHeader:
+def _with_headline(rows: Any, actor: Any) -> Any:
+    """The headline values of each assessment (weight, waist, body fat, energy target) in the same query."""
+    from .models import AnthropometricMeasure, BodyCompositionResult, EnergyAssessment
+
+    def measure(code: str) -> Any:
+        return policies.child_value(
+            AnthropometricMeasure, actor=actor, field="assessment", column="value", measure=code
+        )
+
+    def fat(column: str) -> Any:
+        # The first protocol by code, the same one the chart's summary carries (``assessments.summary_data``).
+        return policies.child_value(
+            BodyCompositionResult, actor=actor, field="assessment", column=column, order="protocol_code"
+        )
+
+    return rows.annotate(
+        headline_weight=measure("weight_kg"),
+        headline_waist=measure("waist_cm"),
+        headline_fat=fat("fat_percent"),
+        headline_fat_protocol=fat("protocol_code"),
+        headline_target=policies.child_value(EnergyAssessment, actor=actor, field="assessment", column="target_kcal"),
+    )
+
+
+def _headline_header(row: Any) -> AssessmentHeader:
+    return _assessment_header(
+        row,
+        row.headline_weight,
+        waist=row.headline_waist,
+        fat=row.headline_fat,
+        fat_protocol=row.headline_fat_protocol or "",
+        target=row.headline_target,
+    )
+
+
+def _assessment_header(
+    row: Any,
+    weight: Decimal | None,
+    *,
+    waist: Decimal | None = None,
+    fat: Decimal | None = None,
+    fat_protocol: str = "",
+    target: int | None = None,
+) -> AssessmentHeader:
     return AssessmentHeader(
         row.pk,
         row.code,
@@ -1098,18 +1322,19 @@ def _assessment_header(row: Any, weight: Decimal | None) -> AssessmentHeader:
         row.bmi,
         row.bmi_class,
         row.revision,
+        waist,
+        fat,
+        fat_protocol,
+        target,
+        row.bmi_zscore,
+        row.age_days,
+        row.age_months,
+        row.supersedes_id,
     )
 
 
-def _children(model: type, actor: Any, row: Any) -> Any:
-    return policies.child_queryset(model, actor=actor, action="read", field="assessment", parents=[row.pk])
-
-
-def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
-    from .models import AnthropometricMeasure, BodyCompositionResult, GrowthAssessment
-
-    measures = {item.measure: item.value for item in _children(AnthropometricMeasure, actor, row)}
-    compositions = tuple(
+def _composition_infos(rows: Any) -> tuple[CompositionInfo, ...]:
+    return tuple(
         CompositionInfo(
             item.protocol_code,
             item.protocol_version,
@@ -1124,8 +1349,20 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
             str(item.inputs.get("aparelho", "")) if item.source == "bioimpedance" else "",
             _iso_date(item.inputs.get("data")) if item.source == "bioimpedance" else None,
         )
-        for item in _children(BodyCompositionResult, actor, row).order_by("protocol_code")
+        for item in rows.order_by("protocol_code")
     )
+
+
+def _children(model: type, actor: Any, row: Any) -> Any:
+    return policies.child_queryset(model, actor=actor, action="read", field="assessment", parents=[row.pk])
+
+
+def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
+    from .models import AnthropometricMeasure, BodyCompositionResult, GrowthAssessment
+
+    measure_rows = list(_children(AnthropometricMeasure, actor, row))
+    measures = {item.measure: item.value for item in measure_rows}
+    compositions = _composition_infos(_children(BodyCompositionResult, actor, row))
     growth_rows = tuple(
         GrowthInfo(item.indicator, item.reference, item.value, item.zscore, item.percentile, item.classification)
         for item in _children(GrowthAssessment, actor, row).order_by("indicator")
@@ -1149,9 +1386,17 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
             tuple(sorted((key, int(value)) for key, value in energy_row.target_macros.items())),
             energy_row.checked,
             energy_row.pk,
+            any(item.updated_at > energy_row.created_at for item in measure_rows),
         )
     return AssessmentInfo(
-        _assessment_header(row, measures.get("weight_kg")),
+        _assessment_header(
+            row,
+            measures.get("weight_kg"),
+            waist=measures.get("waist_cm"),
+            fat=compositions[0].fat_percent if compositions else None,
+            fat_protocol=compositions[0].protocol_code if compositions else "",
+            target=energy.target_kcal if energy is not None else None,
+        ),
         row.encounter_id,
         row.supersedes_id,
         row.sex,
@@ -1190,6 +1435,25 @@ def _iso_date(value: object) -> date | None:
         return None
 
 
+def _protocol_options(row: Any, measures: dict[str, Decimal]) -> tuple[ProtocolOption, ...]:
+    from .assessments import formula_values
+    from .calc.registry import available
+
+    values = formula_values(row, measures)
+    options = [*available("density", values), *available("fat_percent", values)]
+    return tuple(
+        ProtocolOption(
+            item.spec.code,
+            str(item.spec.label),
+            item.available,
+            item.reason or "",
+            item.spec.checked,
+            sum(1 for name in item.spec.inputs if name.startswith("skinfold_") and name not in measures),
+        )
+        for item in sorted(options, key=lambda item: item.spec.code)
+    )
+
+
 def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> Any:
     """The actor's own draft, locked, with CAS: ``Conflict("final")`` once finalized, ``Forbidden`` for another author."""
     from .models import Assessment
@@ -1202,6 +1466,18 @@ def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> 
     if row.author_id != actor.pk:
         raise Forbidden(gettext("Só quem iniciou a avaliação a altera."))
     common.check_revision(row, expected_revision)
+    return row
+
+
+def _previewed_draft(actor: Any, assessment_id: object) -> Any:
+    """The actor's own draft, only read: a preview is for who may save it, and takes no lock nor revision."""
+    from .models import Assessment
+
+    row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id", write=True)
+    if row.sealed_at is not None:
+        raise Conflict("final", gettext("A avaliação já foi finalizada: corrija com uma nova avaliação."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem iniciou a avaliação a altera."))
     return row
 
 
@@ -1272,7 +1548,7 @@ def _create_assessment(
             raise NotFound()
     patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
     now = timezone.now()
-    days, months = age_of(patient.birth_date, now.date()) if patient.birth_date else (0, 0)
+    days, months = age_of(patient.birth_date, common.day_of(actor, now)) if patient.birth_date else (0, 0)
     row = Assessment(
         sysid=sysid,
         organization_id=container.organization_id,
@@ -1344,21 +1620,102 @@ class AssessmentService(ServiceAPI):
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import AnthropometricMeasure, Assessment
+        from .models import Assessment
 
         policies.require_workspace(actor)
-        rows = list(
-            policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).order_by(
-                "-assessed_at", "sysid"
-            )[:200]
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id)
+        return tuple(
+            _headline_header(row) for row in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
         )
-        weights = {
-            item.assessment_id: item.value
+
+    @service_method(read_only=True, since="0.3.0")
+    def previous(self, *, actor: Any, assessment_id: UUID) -> PreviousAssessment | None:
+        """The finalized assessment before this one in the chart, to compare with; ``None`` when it is the first.
+
+        An assessment that a finalized one corrected, or that this one corrects, is left out. Each measure
+        comes with its last value before this assessment, even when an older assessment has it.
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: grava a leitura da avaliação anterior na trilha do prontuário.
+        """
+        from .models import AnthropometricMeasure, Assessment, BodyCompositionResult
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        chart = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
+        corrected = set(
+            chart.filter(status=Assessment.Status.FINAL, supersedes_id__isnull=False).values_list(
+                "supersedes_id", flat=True
+            )
+        )
+        if row.supersedes_id is not None:
+            corrected.add(row.supersedes_id)
+        earlier = [
+            item
+            for item in _with_headline(
+                chart.filter(status=Assessment.Status.FINAL, assessed_at__lt=row.assessed_at).exclude(pk=row.pk), actor
+            ).order_by("-assessed_at", "sysid")[:200]
+            if item.pk not in corrected
+        ]
+        if not earlier:
+            return None
+        order = {item.pk: index for index, item in enumerate(earlier)}
+        found: dict[str, tuple[int, Decimal]] = {}
+        for measure in policies.child_queryset(
+            AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=list(order)
+        ):
+            index = order[measure.assessment_id]
+            if measure.measure not in found or index < found[measure.measure][0]:
+                found[measure.measure] = (index, measure.value)
+        last = earlier[0]
+        _record_assessment_read(actor, last, "page_med_nutrition_assessment")
+        with_target = next((item for item in earlier if item.headline_target is not None), None)
+        return PreviousAssessment(
+            _headline_header(last),
+            tuple(
+                PreviousMeasure(code, value, earlier[index].assessed_at)
+                for code, (index, value) in sorted(found.items())
+            ),
+            _composition_infos(_children(BodyCompositionResult, actor, last)),
+            with_target.headline_target if with_target is not None else None,
+            with_target.assessed_at if with_target is not None else None,
+        )
+
+    @service_method(read_only=True, since="0.3.0")
+    def growth(self, *, actor: Any, assessment_id: UUID, indicator: str) -> tuple[GrowthPoint, ...]:
+        """The points of a WHO indicator in the finalized assessments of the chart and in this one, oldest first.
+
+        An assessment that a finalized one corrected is left out, unless it is this one.
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum; quem mostra a curva já registrou a leitura da avaliação na trilha.
+        """
+        from django.db.models import Q
+
+        from .models import Assessment, GrowthAssessment
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        found = list(
+            policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
+            .filter(Q(status=Assessment.Status.FINAL) | Q(pk=row.pk))
+            .order_by("-assessed_at", "sysid")[:200]
+        )
+        corrected = {item.supersedes_id for item in found if item.status == Assessment.Status.FINAL} - {None, row.pk}
+        shown = {item.pk: item for item in found if item.pk not in corrected}
+        points = [
+            GrowthPoint(
+                item.assessment_id,
+                shown[item.assessment_id].assessed_at,
+                shown[item.assessment_id].age_days,
+                shown[item.assessment_id].age_months,
+                item.value,
+                item.zscore,
+                item.percentile,
+            )
             for item in policies.child_queryset(
-                AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
-            ).filter(measure="weight_kg")
-        }
-        return tuple(_assessment_header(row, weights.get(row.pk)) for row in rows)
+                GrowthAssessment, actor=actor, action="read", field="assessment", parents=list(shown)
+            ).filter(indicator=indicator)
+        ]
+        return tuple(sorted(points, key=lambda point: point.assessed_at))
 
     @service_method(read_only=True, since="0.1.0")
     def protocols(self, *, actor: Any, assessment_id: UUID) -> tuple[ProtocolOption, ...]:
@@ -1368,16 +1725,65 @@ class AssessmentService(ServiceAPI):
         Erros: NotFound.
         Efeitos: nenhum.
         """
-        from .assessments import formula_values, measures_of
-        from .calc.registry import available
+        from .assessments import measures_of
         from .models import Assessment
 
         row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
-        values = formula_values(row, measures_of(row))
-        options = [*available("density", values), *available("fat_percent", values)]
-        return tuple(
-            ProtocolOption(item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked)
-            for item in sorted(options, key=lambda item: item.spec.code)
+        return _protocol_options(row, measures_of(row))
+
+    @service_method(read_only=True, since="0.3.0")
+    def preview(
+        self,
+        *,
+        actor: Any,
+        assessment_id: UUID,
+        measures: tuple[tuple[str, Decimal], ...],
+        protocols: tuple[str, ...] = (),
+    ) -> AssessmentPreview:
+        """What the measures being typed give, without writing: the BMI and its class, the composition of the
+        chosen protocols and which protocols already have every skinfold.
+
+        The code is the one ``set_measures`` and ``compute`` run, so the number shown is the number saved. A
+        value that is not a number or is out of range is left out here: only saving refuses it.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput para pares malformados; Conflict("final").
+        Efeitos: nenhum.
+        """
+        from .assessments import evaluate
+        from .calc.anthropometry import MeasureError, check_measure
+
+        if not isinstance(measures, tuple) or not all(isinstance(item, tuple) and len(item) == 2 for item in measures):
+            raise InvalidInput({"measures": [gettext("Use pares (medida, valor).")]})
+        if not isinstance(protocols, tuple) or len(protocols) > 10:
+            raise InvalidInput({"protocols": [gettext("Escolha até 10 protocolos.")]})
+        row = _previewed_draft(actor, assessment_id)
+        clean: dict[str, Decimal] = {}
+        for code, value in measures:
+            try:
+                clean[code] = check_measure(code, value)
+            except MeasureError:
+                continue
+        results = evaluate(row, clean, tuple(dict.fromkeys(protocols)))
+        return AssessmentPreview(
+            results.bmi,
+            results.bmi_class,
+            results.bmi_zscore,
+            tuple(
+                CompositionInfo(
+                    item.protocol_code,
+                    item.protocol_version,
+                    item.fat_formula,
+                    item.fat_formula_version,
+                    item.body_density,
+                    item.fat_percent,
+                    item.fat_mass_kg,
+                    item.lean_mass_kg,
+                    item.checked,
+                )
+                for item in sorted(results.compositions, key=lambda item: item.protocol_code)
+            ),
+            _protocol_options(row, clean),
+            results.refused,
         )
 
     @service_method(read_only=False, since="0.1.0")
@@ -1440,7 +1846,6 @@ class AssessmentService(ServiceAPI):
         Efeitos: grava o resultado (exclusão lógica do anterior); devolve as linhas recusadas, por número e
         coluna, sem valor.
         """
-        from django.utils import timezone
 
         from .calc.bioimpedance import BioimpedanceFileError, pick, read
         from .models import BodyCompositionResult
@@ -1449,11 +1854,11 @@ class AssessmentService(ServiceAPI):
         if not isinstance(content, bytes):
             raise InvalidInput({"file": [gettext("Envie o arquivo CSV.")]})
         try:
-            parsed = read(content, today=timezone.localdate())
+            parsed = read(content, today=common.today(actor))
         except BioimpedanceFileError as error:
             raise InvalidInput({"file": [_bioimpedance_file_message(error)]}) from None
         refused = tuple(BioimpedanceRefusal(item.line, item.column, item.reason) for item in parsed.refused)
-        chosen = pick(parsed.measurements, assessed_on=timezone.localdate(row.assessed_at))
+        chosen = pick(parsed.measurements, assessed_on=common.day_of(actor, row.assessed_at))
         if chosen is None:
             return BioimpedanceImport(_assessment_info(actor, row), None, len(parsed.measurements), refused)
         for item in BodyCompositionResult.objects.filter(
@@ -1602,6 +2007,25 @@ class EnergyOption:
     available: bool
     reason: str
     checked: bool
+    kcal: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyPreview:
+    """``AssessmentService.energy_preview``: the parts of the expenditure being filled in, computed by the code
+    that saves them."""
+
+    bmr_formula: str
+    bmr_formula_version: int
+    bmr_kcal: int
+    activity_factor: Decimal
+    with_activity_kcal: int
+    activities_kcal: int
+    clinical_adjustments: tuple[tuple[str, int, str], ...]
+    adjustments_kcal: int
+    tee_kcal: int
+    target_kcal: int | None
+    checked: bool
 
 
 def _energy_values(row: Any, pa_level: str = "") -> dict[str, Any]:
@@ -1622,9 +2046,8 @@ def _energy_values(row: Any, pa_level: str = "") -> dict[str, Any]:
     return values
 
 
-def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
+def _pregnancy_adjustment(actor: Any, row: Any) -> tuple[str, int, str] | None:
     """The energy added by the trimester of the assessment's pregnancy, as an identified clinical adjustment."""
-    from django.utils import timezone
 
     from .calc.pregnancy import ENERGY, gestational_age
     from .models import PregnancyFollowUp
@@ -1635,7 +2058,7 @@ def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
     if pregnancy is None:
         return None
     age = gestational_age(
-        on=timezone.localdate(row.assessed_at),
+        on=common.day_of(actor, row.assessed_at),
         lmp=pregnancy.lmp_date,
         ultrasound_date=pregnancy.ultrasound_date,
         ultrasound_weeks=pregnancy.ultrasound_weeks,
@@ -1650,18 +2073,67 @@ def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
 
 
 def _energy_options(row: Any, pa_level: str) -> tuple[EnergyOption, ...]:
-    from .calc.registry import available
+    from .calc.registry import FormulaError, available
+
+    values = _energy_values(row, pa_level)
+
+    def kcal(item: Any) -> int | None:
+        if not item.available:
+            return None
+        try:
+            return int(item.spec.evaluate(values).quantize(Decimal(1)))
+        except FormulaError:
+            return None
 
     return tuple(
-        EnergyOption(item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked)
-        for item in available("bmr", _energy_values(row, pa_level))
+        EnergyOption(
+            item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked, kcal(item)
+        )
+        for item in available("bmr", values)
     )
 
 
-def _set_energy(row: Any, **values: Any) -> None:
+def _clean_energy(
+    *,
+    bmr_formula: str,
+    activity_factor: object,
+    activities: object,
+    clinical_adjustments: object,
+    target_kcal: object,
+    target_macros: tuple[tuple[str, int], ...],
+    pa_level: str,
+) -> dict[str, Any]:
+    """The parameters of the expenditure, validated once for ``set_energy`` and ``energy_preview``."""
+    try:
+        factor = Decimal(str(activity_factor))
+    except Exception:  # noqa: BLE001 - any parse failure is the same refusal
+        raise InvalidInput({"activity_factor": [gettext("Use um número.")]}) from None
+    if not Decimal(1) <= factor <= Decimal("2.5"):
+        raise InvalidInput({"activity_factor": [gettext("Use um fator de 1,0 a 2,5.")]})
+    if target_kcal is not None and (type(target_kcal) is not int or not 300 <= target_kcal <= 10000):
+        raise InvalidInput({"target_kcal": [gettext("Use de 300 a 10.000 kcal.")]})
+    macros = dict(target_macros)
+    if set(macros) - {"protein_g", "carbohydrate_g", "lipid_g"} or any(
+        type(value) is not int or not 0 <= value <= 2000 for value in macros.values()
+    ):
+        raise InvalidInput({"target_macros": [gettext("Use proteína, carboidrato e lipídio em gramas.")]})
+    if not isinstance(activities, tuple) or not isinstance(clinical_adjustments, tuple) or len(activities) > 20:
+        raise InvalidInput({"activities": [gettext("Informe até 20 atividades.")]})
+    return {
+        "bmr_formula": bmr_formula,
+        "activity_factor": factor,
+        "activities": activities,
+        "clinical_adjustments": clinical_adjustments,
+        "target_kcal": target_kcal,
+        "target_macros": macros,
+        "pa_level": pa_level,
+    }
+
+
+def _energy_parts(actor: Any, row: Any, values: dict[str, Any]) -> tuple[Any, Decimal, list, list, Any]:
+    """The formula, the factor used, the activities, the adjustments and the four parts of the expenditure."""
     from .calc.energy import INCLUDES_ACTIVITY, breakdown, mets_catalog
     from .calc.registry import FormulaError, get
-    from .models import EnergyAssessment
 
     try:
         spec = get(values["bmr_formula"])
@@ -1682,7 +2154,7 @@ def _set_energy(row: Any, **values: Any) -> None:
             raise InvalidInput({"activities": [gettext("Use de 1 a 600 minutos e de 1 a 7 dias por semana.")]})
         activities.append((code, str(catalog[code].label), str(catalog[code].met), int(minutes), int(days)))
     adjustments = [(code, int(kcal), str(reason)[:120]) for code, kcal, reason in values["clinical_adjustments"]]
-    automatic = _pregnancy_adjustment(row)
+    automatic = _pregnancy_adjustment(actor, row)
     if automatic is not None and all(code != automatic[0] for code, _kcal, _reason in adjustments):
         adjustments.append(automatic)
     weight = formula_values.get("weight_kg")
@@ -1696,6 +2168,13 @@ def _set_energy(row: Any, **values: Any) -> None:
         )
     except FormulaError as error:
         raise InvalidInput({"activities": [str(error)]}) from None
+    return spec, factor, activities, adjustments, parts
+
+
+def _set_energy(actor: Any, row: Any, values: dict[str, Any]) -> None:
+    from .models import EnergyAssessment
+
+    spec, factor, activities, adjustments, parts = _energy_parts(actor, row, values)
     for old in EnergyAssessment.objects.filter(assessment=row):
         old.delete()
     EnergyAssessment(
@@ -1757,39 +2236,69 @@ def _energy_methods():
         Conflict("stale_revision").
         Efeitos: substitui o gasto energético do rascunho, com a fórmula e a versão.
         """
-        try:
-            factor = Decimal(str(activity_factor))
-        except Exception:  # noqa: BLE001 - any parse failure is the same refusal
-            raise InvalidInput({"activity_factor": [gettext("Use um número.")]}) from None
-        if not Decimal(1) <= factor <= Decimal("2.5"):
-            raise InvalidInput({"activity_factor": [gettext("Use um fator de 1,0 a 2,5.")]})
-        if target_kcal is not None and (type(target_kcal) is not int or not 300 <= target_kcal <= 10000):
-            raise InvalidInput({"target_kcal": [gettext("Use de 300 a 10.000 kcal.")]})
-        macros = dict(target_macros)
-        if set(macros) - {"protein_g", "carbohydrate_g", "lipid_g"} or any(
-            type(value) is not int or not 0 <= value <= 2000 for value in macros.values()
-        ):
-            raise InvalidInput({"target_macros": [gettext("Use proteína, carboidrato e lipídio em gramas.")]})
-        if not isinstance(activities, tuple) or not isinstance(clinical_adjustments, tuple) or len(activities) > 20:
-            raise InvalidInput({"activities": [gettext("Informe até 20 atividades.")]})
-        row = _own_draft(actor, assessment_id, expected_revision)
-        _set_energy(
-            row,
+        values = _clean_energy(
             bmr_formula=bmr_formula,
-            activity_factor=factor,
+            activity_factor=activity_factor,
             activities=activities,
             clinical_adjustments=clinical_adjustments,
             target_kcal=target_kcal,
-            target_macros=macros,
+            target_macros=target_macros,
             pa_level=pa_level,
         )
+        row = _own_draft(actor, assessment_id, expected_revision)
+        _set_energy(actor, row, values)
         row.save(update_fields={"note"})
         return _assessment_info(actor, row)
 
-    return energy_formulas, set_energy
+    @service_method(read_only=True, since="0.3.0")
+    def energy_preview(
+        self,
+        *,
+        actor: Any,
+        assessment_id: UUID,
+        bmr_formula: str,
+        activity_factor: Decimal,
+        activities: tuple[tuple[str, int, int], ...] = (),
+        clinical_adjustments: tuple[tuple[str, int, str], ...] = (),
+        target_kcal: int | None = None,
+        pa_level: str = "",
+    ) -> EnergyPreview:
+        """The parts of the expenditure being filled in, without writing: the validation and the calculation are the
+        ones of ``set_energy``, so the total shown is the total saved.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput nos campos de ``set_energy``; Conflict("final").
+        Efeitos: nenhum.
+        """
+        values = _clean_energy(
+            bmr_formula=bmr_formula,
+            activity_factor=activity_factor,
+            activities=activities,
+            clinical_adjustments=clinical_adjustments,
+            target_kcal=target_kcal,
+            target_macros=(),
+            pa_level=pa_level,
+        )
+        row = _previewed_draft(actor, assessment_id)
+        spec, factor, _activities, adjustments, parts = _energy_parts(actor, row, values)
+        return EnergyPreview(
+            spec.code,
+            spec.version,
+            int(parts.bmr_kcal),
+            factor,
+            int(parts.bmr_with_activity_kcal),
+            int(parts.activities_kcal),
+            tuple(adjustments),
+            int(parts.adjustments_kcal),
+            int(parts.tee_kcal),
+            target_kcal,
+            spec.checked,
+        )
+
+    return energy_formulas, set_energy, energy_preview
 
 
-AssessmentService.energy_formulas, AssessmentService.set_energy = _energy_methods()
+AssessmentService.energy_formulas, AssessmentService.set_energy, AssessmentService.energy_preview = _energy_methods()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1824,8 +2333,25 @@ class PregnancyInfo:
     revision: int
 
 
-def _pregnancy_info(row: Any) -> PregnancyInfo:
-    from django.utils import timezone
+@dataclass(frozen=True, slots=True)
+class PregnancyWeighing:
+    """An assessment with weight during the pregnancy, against the IOM range of the gestational age of its day.
+
+    ``situation`` is ``below``, ``within`` or ``above`` the expected range, or empty without a range.
+    """
+
+    assessment_id: UUID
+    status: str
+    weighed_on: date
+    gestational_days: int
+    weight_kg: Decimal
+    gain_kg: Decimal
+    expected_low_kg: Decimal | None
+    expected_high_kg: Decimal | None
+    situation: str
+
+
+def _pregnancy_info(actor: Any, row: Any) -> PregnancyInfo:
 
     from .calc.pregnancy import gain_target, gestational_age
     from .calc.registry import FormulaError
@@ -1834,7 +2360,7 @@ def _pregnancy_info(row: Any) -> PregnancyInfo:
     if row.status == "active":
         try:
             age = gestational_age(
-                on=timezone.localdate(),
+                on=common.today(actor),
                 lmp=row.lmp_date,
                 ultrasound_date=row.ultrasound_date,
                 ultrasound_weeks=row.ultrasound_weeks,
@@ -1865,8 +2391,7 @@ def _pregnancy_info(row: Any) -> PregnancyInfo:
     )
 
 
-def _clean_pregnancy(data: object) -> dict[str, Any]:
-    from django.utils import timezone
+def _clean_pregnancy(actor: Any, data: object) -> dict[str, Any]:
 
     from .calc.anthropometry import MeasureError, check_measure
     from .calc.pregnancy import gestational_age
@@ -1881,7 +2406,7 @@ def _clean_pregnancy(data: object) -> dict[str, Any]:
         raise InvalidInput({error.code: [gettext("Fora da faixa válida.")]}) from None
     try:
         gestational_age(
-            on=timezone.localdate(),
+            on=common.today(actor),
             lmp=data.lmp_date,
             ultrasound_date=data.ultrasound_date,
             ultrasound_weeks=data.ultrasound_weeks,
@@ -1919,13 +2444,13 @@ class PregnancyService(ServiceAPI):
 
         from .models import PregnancyFollowUp
 
-        values = _clean_pregnancy(data)
+        values = _clean_pregnancy(actor, data)
         key = common.key(idempotency_key)
         container, chart = policies.require_clinical_create(PregnancyFollowUp, actor=actor, chart_id=chart_id)
         sysid = common.deterministic_id("pregnancy", actor, key)
         existing = PregnancyFollowUp.objects.filter(pk=sysid).first()
         if existing is not None:
-            return _pregnancy_info(existing)
+            return _pregnancy_info(actor, existing)
         row = PregnancyFollowUp(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -1942,7 +2467,7 @@ class PregnancyService(ServiceAPI):
         except IntegrityError:
             raise Conflict("integrity_conflict", gettext("Já há uma gestação ativa neste prontuário.")) from None
         _touch_profile(actor, chart.sysid, timezone.now())
-        return _pregnancy_info(row)
+        return _pregnancy_info(actor, row)
 
     @service_method(read_only=True, since="0.1.0")
     def active(self, *, actor: Any, chart_id: UUID) -> PregnancyInfo | None:
@@ -1960,7 +2485,55 @@ class PregnancyService(ServiceAPI):
             .filter(status=PregnancyFollowUp.Status.ACTIVE)
             .first()
         )
-        return _pregnancy_info(row) if row is not None else None
+        return _pregnancy_info(actor, row) if row is not None else None
+
+    @service_method(read_only=True, since="0.3.0")
+    def weighings(self, *, actor: Any, pregnancy_id: UUID) -> tuple[PregnancyWeighing, ...]:
+        """The assessments with weight during the pregnancy (drafts too), oldest first, each with the gain since
+        the weight before the pregnancy and the range the IOM expects at that gestational age.
+
+        An assessment that a finalized one corrected is left out. Empty while the dating is unknown.
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum; quem mostra as pesagens registra a leitura na trilha do prontuário.
+        """
+        from .calc.pregnancy import expected_gain, gain_target, gestational_age
+        from .calc.registry import FormulaError
+        from .models import Assessment, PregnancyFollowUp
+
+        row = policies.clinical_row(PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id")
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
+        headers = [
+            _headline_header(item) for item in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
+        ]
+        corrected = {item.supersedes_id for item in headers if item.status == "final" and item.supersedes_id}
+        target = gain_target(row.pre_pregnancy_bmi, twins=row.twins)
+        found = []
+        for header in reversed(headers):
+            day = common.day_of(actor, header.assessed_at)
+            if header.weight_kg is None or header.sysid in corrected or (row.ended_on and day > row.ended_on):
+                continue
+            try:
+                age = gestational_age(
+                    on=day,
+                    lmp=row.lmp_date,
+                    ultrasound_date=row.ultrasound_date,
+                    ultrasound_weeks=row.ultrasound_weeks,
+                )
+            except FormulaError:
+                # Before the pregnancy, or after its possible end: not a weighing of it.
+                continue
+            gain = header.weight_kg - row.pre_pregnancy_weight_kg
+            low, high = expected_gain(target, age.days // 7) if target else (None, None)
+            situation = ""
+            if low is not None and high is not None:
+                situation = "below" if gain < low else "above" if gain > high else "within"
+            found.append(
+                PregnancyWeighing(
+                    header.sysid, header.status, day, age.days, header.weight_kg, gain, low, high, situation
+                )
+            )
+        return tuple(found)
 
     @service_method(read_only=False, since="0.1.0")
     def update(self, *, actor: Any, pregnancy_id: UUID, data: PregnancyInput, expected_revision: int) -> PregnancyInfo:
@@ -1972,7 +2545,7 @@ class PregnancyService(ServiceAPI):
         """
         from .models import PregnancyFollowUp
 
-        values = _clean_pregnancy(data)
+        values = _clean_pregnancy(actor, data)
         row = policies.clinical_row(
             PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id", write=True, lock=True
         )
@@ -1980,7 +2553,7 @@ class PregnancyService(ServiceAPI):
             raise Conflict("ended")
         common.check_revision(row, expected_revision)
         common.apply_changes(row, values)
-        return _pregnancy_info(row)
+        return _pregnancy_info(actor, row)
 
     @service_method(read_only=False, since="0.1.0")
     def end(self, *, actor: Any, pregnancy_id: UUID, ended_on: date, expected_revision: int) -> PregnancyInfo:
@@ -1990,11 +2563,10 @@ class PregnancyService(ServiceAPI):
         Erros: NotFound; Forbidden; InvalidInput para data futura; Conflict("ended") ou Conflict("stale_revision").
         Efeitos: grava a situação encerrada e a data.
         """
-        from django.utils import timezone
 
         from .models import PregnancyFollowUp
 
-        if not isinstance(ended_on, date) or ended_on > timezone.localdate():
+        if not isinstance(ended_on, date) or ended_on > common.today(actor):
             raise InvalidInput({"ended_on": [gettext("Informe uma data até hoje.")]})
         row = policies.clinical_row(
             PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id", write=True, lock=True
@@ -2003,7 +2575,7 @@ class PregnancyService(ServiceAPI):
             raise Conflict("ended")
         common.check_revision(row, expected_revision)
         common.apply_changes(row, {"status": PregnancyFollowUp.Status.ENDED, "ended_on": ended_on})
-        return _pregnancy_info(row)
+        return _pregnancy_info(actor, row)
 
 
 # ============================================================================ the patient's status (#69)
@@ -2020,39 +2592,57 @@ class PatientNutritionStatus:
     plan: PlanHeader | None
 
 
+@dataclass(frozen=True, slots=True)
+class DraftWork:
+    """A draft of the actor: ``kind`` is ``plan`` or ``assessment``."""
+
+    kind: str
+    sysid: UUID
+    code: str
+    chart_id: UUID
+    patient_id: UUID
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PendingWork:
+    """``NutritionService.pending_work``: what the actor started, and the plans of theirs about to end."""
+
+    drafts: tuple[DraftWork, ...]
+    ending_plans: tuple[PlanHeader, ...]
+
+
+PENDING_LIMIT = 5  # Of each kind: a box of the home, not a list.
+PLAN_ENDING_DAYS = 7
+
+
 def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
     """The read behind ``NutritionService.patient_status``: authorized here, kept for the request there."""
     from django.db.models import Q
-    from django.utils import timezone
 
-    from .models import AnthropometricMeasure, Assessment, MealPlan, PregnancyFollowUp
+    from .models import Assessment, MealPlan, PregnancyFollowUp
 
     policies.require_workspace(actor)
     charts = policies.patient_charts(actor=actor, patient_id=patient_id)
     if not charts:
         return PatientNutritionStatus((), None, None)
     order = {chart.sysid: index for index, chart in enumerate(charts)}
-    # The weight of each assessment comes in the same query (a subquery over the readable measures).
+    # The headline values of each assessment come in the same query (subqueries over the readable children).
     rows = list(
-        policies.charts_queryset(Assessment, actor=actor, charts=charts)
-        .filter(status="final")
-        .annotate(
-            status_weight=policies.child_value(
-                AnthropometricMeasure, actor=actor, field="assessment", column="value", measure="weight_kg"
-            )
-        )
-        .order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
+        _with_headline(
+            policies.charts_queryset(Assessment, actor=actor, charts=charts).filter(status="final"), actor
+        ).order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
     )
     # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
     pregnancies = [
-        _pregnancy_info(row)
+        _pregnancy_info(actor, row)
         for row in policies.charts_queryset(PregnancyFollowUp, actor=actor, charts=charts).filter(
             status=PregnancyFollowUp.Status.ACTIVE
         )
     ]
     pregnancy = min(pregnancies, key=lambda item: (item.gestational_days is None, order[item.chart_id]), default=None)
     # The plan in force: in the first chart that has one, its newest finalized plan whose validity has not ended.
-    today = timezone.localdate()
+    today = common.today(actor)
     newest: dict[UUID, Any] = {}
     for row in (
         policies.charts_queryset(MealPlan, actor=actor, charts=charts)
@@ -2062,7 +2652,7 @@ def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
         newest.setdefault(row.chart_id, row)
     plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
     return PatientNutritionStatus(
-        tuple(_assessment_header(row, row.status_weight) for row in rows),
+        tuple(_headline_header(row) for row in rows),
         pregnancy,
         _plan_header(plan) if plan is not None else None,
     )
@@ -2248,6 +2838,28 @@ def _survey_info(actor: Any, row: Any) -> SurveyInfo:
     )
 
 
+def _check_survey_details(actor: Any, *, kind: object, reference_date: object, lactating: object) -> None:
+    if kind not in SURVEY_KINDS:
+        raise InvalidInput({"kind": [gettext("Escolha o tipo de inquérito.")]})
+    if reference_date is not None and (
+        not isinstance(reference_date, date)
+        or isinstance(reference_date, datetime)
+        or reference_date > common.today(actor)
+    ):
+        raise InvalidInput({"reference_date": [gettext("Use uma data que já passou.")]})
+    if type(lactating) is not bool:
+        raise InvalidInput({"lactating": [gettext("Informe sim ou não.")]})
+
+
+def _life_stage(*, sex: str, pregnant: bool, lactating: bool) -> str:
+    """The life stage photographed for the DRI: pregnancy, lactation or none."""
+    if not lactating:
+        return "pregnancy" if pregnant else ""
+    if sex != "female" or pregnant:
+        raise InvalidInput({"lactating": [gettext("Só para paciente do sexo feminino, sem gestação ativa.")]})
+    return "lactation"
+
+
 def _own_survey(actor: Any, survey_id: object, expected_revision: object) -> Any:
     """The actor's own draft survey, locked, with CAS: ``Conflict("final")`` once finalized."""
     from .models import DietarySurvey
@@ -2347,14 +2959,7 @@ class SurveyService(ServiceAPI):
         from .models import DietarySurvey
         from .registration import SURVEY_SEQUENCE
 
-        if kind not in SURVEY_KINDS:
-            raise InvalidInput({"kind": [gettext("Escolha o tipo de inquérito.")]})
-        if reference_date is not None and (
-            not isinstance(reference_date, date) or reference_date > timezone.localdate()
-        ):
-            raise InvalidInput({"reference_date": [gettext("Use uma data que já passou.")]})
-        if type(lactating) is not bool:
-            raise InvalidInput({"lactating": [gettext("Informe sim ou não.")]})
+        _check_survey_details(actor, kind=kind, reference_date=reference_date, lactating=lactating)
         key = common.key(idempotency_key)
         container, chart = policies.require_clinical_create(DietarySurvey, actor=actor, chart_id=chart_id)
         sysid = common.deterministic_id("survey", actor, key)
@@ -2368,13 +2973,9 @@ class SurveyService(ServiceAPI):
                 raise NotFound()
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
         now = timezone.now()
-        _days, months = age_of(patient.birth_date, now.date()) if patient.birth_date else (0, 0)
+        _days, months = age_of(patient.birth_date, common.day_of(actor, now)) if patient.birth_date else (0, 0)
         sex = patient.sex if patient.sex in ("male", "female") else "unknown"
-        stage = "pregnancy" if _active_pregnancy_id(actor, chart.sysid) is not None else ""
-        if lactating:
-            if sex != "female" or stage:
-                raise InvalidInput({"lactating": [gettext("Só para paciente do sexo feminino, sem gestação ativa.")]})
-            stage = "lactation"
+        stage = _life_stage(sex=sex, pregnant=_active_pregnancy_id(actor, chart.sysid) is not None, lactating=lactating)
         row = DietarySurvey(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -2432,6 +3033,42 @@ class SurveyService(ServiceAPI):
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(DietarySurvey, actor=actor, action="read", chart_id=chart_id)
         return tuple(_survey_header(row) for row in rows.order_by("-surveyed_at", "sysid")[:200])
+
+    @service_method(read_only=False, since="0.3.0")
+    def update_details(
+        self,
+        *,
+        actor: Any,
+        survey_id: UUID,
+        kind: str,
+        reference_date: date | None,
+        lactating: bool = False,
+        expected_revision: int,
+    ) -> SurveyInfo:
+        """Change what the actor's draft reports: the kind, the day and whether the person is breastfeeding.
+
+        The items stay. A frequency questionnaire counts its items by period, so a draft with items keeps
+        its side: it does not become one, nor stops being one.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``kind``, ``reference_date`` ou ``lactating`` como em
+        ``start``; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: grava o que mudou.
+        """
+        from .models import DietarySurveyItem
+
+        _check_survey_details(actor, kind=kind, reference_date=reference_date, lactating=lactating)
+        row = _own_survey(actor, survey_id, expected_revision)
+        if (kind == "ffq") != (row.kind == "ffq") and DietarySurveyItem.objects.filter(survey=row).exists():
+            raise InvalidInput(
+                {
+                    "kind": [
+                        gettext("O questionário de frequência conta por período: retire os alimentos antes de trocar.")
+                    ]
+                }
+            )
+        stage = _life_stage(sex=row.sex, pregnant=row.life_stage == "pregnancy", lactating=lactating)
+        common.apply_changes(row, {"kind": kind, "reference_date": reference_date, "life_stage": stage})
+        return _survey_info(actor, row)
 
     @service_method(read_only=False, since="0.1.0")
     def add_item(self, *, actor: Any, survey_id: UUID, data: SurveyItemInput, expected_revision: int) -> SurveyInfo:
@@ -2689,6 +3326,9 @@ class PlanHeader:
     starts_on: date | None
     ends_on: date | None
     revision: int
+    target_kcal: int | None = None
+    supersedes_id: UUID | None = None
+    document_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2834,6 +3474,9 @@ def _plan_header(row: Any) -> PlanHeader:
         row.starts_on,
         row.ends_on,
         row.revision,
+        row.target_kcal,
+        row.supersedes_id,
+        row.document_id,
     )
 
 
@@ -3144,7 +3787,7 @@ class PlanService(ServiceAPI):
                 raise NotFound()
         phase = _phase_of_chart(actor, training_phase_id, chart.sysid)
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
-        _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
+        _days, months = age_of(patient.birth_date, common.today(actor)) if patient.birth_date else (0, 0)
         row = MealPlan(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -4658,6 +5301,7 @@ class PrescriptionHeader:
     created_at: datetime
     issued_at: datetime | None
     revision: int
+    item_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -4692,7 +5336,7 @@ class PrescriptionTemplateInfo:
     revision: int
 
 
-def _rx_header(row: Any) -> PrescriptionHeader:
+def _rx_header(row: Any, item_names: tuple[str, ...] = ()) -> PrescriptionHeader:
     return PrescriptionHeader(
         row.pk,
         row.code,
@@ -4703,6 +5347,7 @@ def _rx_header(row: Any) -> PrescriptionHeader:
         row.created_at,
         row.issued_at,
         row.revision,
+        item_names,
     )
 
 
@@ -4916,7 +5561,7 @@ class PrescriptionService(ServiceAPI):
                 raise NotFound()
         phase = _phase_of_chart(actor, training_phase_id, chart.sysid)
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
-        _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
+        _days, months = age_of(patient.birth_date, common.today(actor)) if patient.birth_date else (0, 0)
         row = SupplementPrescription(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -4976,17 +5621,23 @@ class PrescriptionService(ServiceAPI):
 
     @service_method(read_only=True, since="0.1.0")
     def prescriptions(self, *, actor: Any, chart_id: UUID) -> tuple[PrescriptionHeader, ...]:
-        """The prescriptions of the chart, newest first (the last 200).
+        """The prescriptions of the chart, newest first (the last 200), each with the names of its items.
 
         Autorização: leitura do espaço **e** do prontuário.
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import SupplementPrescription
+        from .models import PrescriptionItem, SupplementPrescription
 
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(SupplementPrescription, actor=actor, action="read", chart_id=chart_id)
-        return tuple(_rx_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
+        found = list(rows.order_by("-created_at", "sysid")[:200])
+        names: dict[UUID, list[str]] = {}
+        for item in policies.child_queryset(
+            PrescriptionItem, actor=actor, action="read", field="prescription", parents=[row.pk for row in found]
+        ).order_by("position", "sysid"):
+            names.setdefault(item.prescription_id, []).append(item.display_name)
+        return tuple(_rx_header(row, tuple(names.get(row.pk, ()))) for row in found)
 
     @service_method(read_only=False, since="0.1.0")
     def add_item(
@@ -5430,7 +6081,7 @@ class PhotoService(ServiceAPI):
         errors: dict[str, list[str]] = {}
         if pose not in PHOTO_POSES:
             errors["pose"] = [gettext("Escolha frente, perfil ou costas.")]
-        if not isinstance(taken_on, date) or isinstance(taken_on, datetime) or taken_on > timezone.localdate():
+        if not isinstance(taken_on, date) or isinstance(taken_on, datetime) or taken_on > common.today(actor):
             errors["taken_on"] = [gettext("Informe uma data até hoje.")]
         if not isinstance(note, str) or len(note) > 200:
             errors["note"] = [gettext("Use até 200 caracteres.")]
@@ -5608,9 +6259,8 @@ def _phases_of(row: Any) -> list[Any]:
 
 
 def _periodization_info(actor: Any, row: Any, writable: bool | None = None) -> PeriodizationInfo:
-    from django.utils import timezone
 
-    today = timezone.localdate()
+    today = common.today(actor)
     if writable is None:
         writable = (
             policies.clinical_queryset(type(row), actor=actor, action="update", chart_id=row.chart_id)

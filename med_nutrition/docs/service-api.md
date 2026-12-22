@@ -109,19 +109,23 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 
 | Método | O que faz |
 |---|---|
-| `draft(*, actor, chart_id, kind="calculated", title="", food_source="", energy_assessment_id=None, target_kcal=None, target_macros=(), starts_on=None, ends_on=None, template_id=None, idempotency_key)` | Rascunho; metas do gasto energético de uma avaliação do prontuário ou digitadas; de um modelo, refeições e alimentos fotografados de novo |
+| `draft(*, actor, chart_id, kind="calculated", title="", food_source="", energy_assessment_id=None, target_kcal=None, target_macros=(), starts_on=None, ends_on=None, template_id=None, training_phase_id=None, from_plan_id=None, idempotency_key)` | Rascunho; metas do gasto energético de uma avaliação do prontuário ou digitadas; de um modelo ou de um plano finalizado do mesmo prontuário (`from_plan_id`, desde 0.3.0), refeições e alimentos fotografados de novo. `from_plan_id` não substitui o plano de origem |
 | `plan(*, actor, plan_id)`, `plans(*, actor, chart_id)` | Leitura (com trilha) e lista do prontuário |
+| `use(*, actor, plan_id)` | Desde 0.3.0. Como o plano está entre os do prontuário (`PlanUseInfo`): vigente, a começar, vencido, substituído e por qual; no rascunho, o que acontece ao finalizar |
 | `shopping_list(*, actor, plan_id, days=7)` | Desde 0.2.0. Lista de compras do plano finalizado para 1 a 31 dias, com as receitas abertas nos ingredientes e agrupada por grupo (com trilha); `Conflict("draft")` para rascunho, `InvalidInput` em `days` (#92) |
 | `set_details(...)`, `set_targets(...)` | Título, vigência, nota interna e orientações; metas |
 | `add_meal`, `update_meal`, `remove_meal`, `copy_meal` | Refeições (`time` em `"HH:MM"`) |
 | `add_item`, `update_item`, `remove_item`, `move_item(direction="up"/"down" ou meal_id=...)` | Itens fotografados; o alimento é da tabela do plano ou da clínica |
+| `replace_item(*, actor, plan_id, item_id, data, expected_revision)` | Desde 0.3.0. Outro alimento no lugar de um item, na mesma posição; as opções do que sai são retiradas |
 | `totals(*, actor, plan_id)` | Totais por refeição e no dia, % das metas, energia por macronutriente e DRI |
-| `alerts(*, actor, plan_id)` | Alergias do prontuário e restrições do perfil contra os alimentos |
+| `alerts(*, actor, plan_id)` | Alergias do prontuário, intolerâncias e restrições do perfil contra os alimentos; `kind` diz qual delas |
 | `finalize(*, actor, plan_id, acknowledge_alerts=False, expected_revision)` | Sela; `Conflict("alerts")` com alerta grave sem ciência; publica `plan_finalized` |
 | `supersede(*, actor, plan_id, idempotency_key)`, `archive(*, actor, plan_id, expected_revision)` | Plano novo a partir de um final; arquivar |
 | `change_food_source(*, actor, plan_id, food_source, confirm=False, expected_revision)` | Relatório da troca de tabela; grava só com `confirm` |
 | `suggest_substitutes(*, actor, plan_id, item_id, basis="group", query="")`, `add_substitute`, `remove_substitute` | Substituições por grupo ou por calorias |
-| `issue_document(*, actor, plan_id)` | Emite o plano final como documento do prontuário (idempotente) |
+| `substitute_search(*, actor, plan_id, item_id, basis="group", query="")` | Desde 0.3.0. As mesmas sugestões com o aviso do que o paciente evita: por grupo ficam de fora e contadas em `hidden`; na busca por nome vêm com `alert` |
+| `issue_document(*, actor, plan_id, confirm_allergies=False)` | Emite o plano final como documento do prontuário (idempotente); alergia registrada depois da finalização pede `confirm_allergies` (desde 0.3.0) |
+| `deliver(*, actor, plan_id, channel, confirm_allergies=False, expected_revision)` | Desde 0.3.0. Entrega ao paciente: `portal` emite o documento e pede o PDF; `print` só registra; a última vez fica em `PlanHeader.delivered_at` e `delivered_via` |
 
 `plan_of_document(*, actor, document_id)` (função do módulo) diz de que plano veio um documento, para quem lê o plano.
 
@@ -132,6 +136,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `templates(*, actor, include_inactive=False)` | Os da clínica e os pessoais do ator |
 | `create_from_plan(*, actor, plan_id, name, tags=(), personal=False, idempotency_key)` | Modelo a partir de um plano, sem dado do paciente |
 | `update(*, actor, template_id, name, tags=(), is_active=True, expected_revision)` | Renomear, etiquetar, desativar |
+| `details(*, actor, include_inactive=False)`, `template(*, actor, template_id)` | Desde 0.3.0. Os modelos com refeições, alimentos e energia (`TemplateDetail`), com custo constante de consultas |
 
 ### `ProductService`
 
@@ -149,6 +154,7 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `prescription(*, actor, prescription_id)`, `prescriptions(*, actor, chart_id)` | Leitura (com trilha), cada item com `allowed`; lista do prontuário |
 | `add_item`, `update_item`, `remove_item`, `set_guidance` | Itens (produto ou fórmula) e orientações; `Forbidden("council_scope")` fora do escopo |
 | `issue(*, actor, prescription_id, acknowledge_alerts=False, expected_revision)` | Emite como documento do prontuário e sela; `Conflict("dose_alerts")` sem ciência |
+| `apply_template(*, actor, prescription_id, template_id, expected_revision)` | Desde 0.3.0. Põe os itens de um modelo no rascunho, depois dos que já tem; os fora do escopo ficam de fora (`skipped`); `Conflict("full")` acima de 30 |
 | `supersede(*, actor, prescription_id, idempotency_key)` | Nova a partir de uma emitida |
 | `templates(*, actor, include_inactive=False)`, `create_template(*, actor, prescription_id, name, protocol="other", personal=False, idempotency_key)` | Modelos por protocolo |
 
@@ -176,6 +182,9 @@ Toda mudança usa a revisão do **plano** como CAS, inclusive a de uma refeiçã
 | `AssessmentInfo` | `header`, `encounter_id`, `supersedes_id`, `sex`, `age_days`, `age_months`, `bmi_zscore`, `note`, `measures`, `compositions`, `growth`, `sealed`, `seal_digest`, `writable` |
 | `ProductInput`, `ProductInfo`, `IngredientInfo`, `PrescriptionItemInput`, `PrescriptionItemInfo`, `PrescriptionHeader`, `PrescriptionInfo`, `DoseAlertInfo`, `PrescriptionTemplateInfo` | O catálogo, a prescrição com os itens (`allowed`), os alertas de dose (`DoseAlertInfo.kind`: `ul`, `above_range`, `below_range`) e os modelos |
 | `PlanItemInput`, `PlanHeader`, `PlanInfo`, `MealInfo`, `PlanItemInfo`, `SubstituteInfo`, `PlanTotalsInfo`, `MealTotalsInfo`, `PlanAlertInfo`, `SourceChangeReport`, `SourceChangeItem`, `SubstituteOption`, `TemplateInfo` | O plano com refeições, itens fotografados e substitutos; os totais (sem arredondar, com % já arredondados); os alertas; o relatório da troca de tabela; as sugestões de substituto; o modelo |
+| `PlanUseInfo` | `state` (código de `med_nutrition.plan_use`), `current`, `replaced_by`; no rascunho, `becomes` e `leaving` (`PlanHeader`) |
+| `SubstituteSearch` | `options` (`SubstituteOption`, com `alert`), `hidden` |
+| `TemplateDetail` | `info` (`TemplateInfo`), `meals` (`TemplateMealInfo`: `label`, `time`, `free_text`, `foods` de `TemplateFoodInfo`: `ref`, `name`, `amount`, `energy_kcal`), `energy_kcal`, `missing` (alimentos que não abrem mais) |
 | `ShoppingListInfo` | `header` (`PlanHeader`), `days`, `groups` (`ShoppingGroupInfo`: `code`, `name`, `lines`), `missing_recipes`, `changed_recipes`; `ShoppingLineInfo`: `ref`, `name`, `grams` (arredondado para cima), `measure_label`, `measure_count` (meias medidas, ou `None`), `from_recipe` |
 | `PhotoInfo` | `sysid`, `chart_id`, `attachment_id`, `pose`, `taken_on`, `assessment_id`, `note`, `author_id`, `is_active`, `revision` |
 | `BioimpedanceImport` | `info` (`AssessmentInfo`), `used_line` (`None` quando nada foi gravado), `valid_lines`, `refused` (`BioimpedanceRefusal`: `line`, `column`, `reason`) |
@@ -195,4 +204,4 @@ Tipos de documento do prontuário: `med_nutrition.meal_plan` (o plano emitido) e
 |---|---|
 | 0.1.0 | Primeira versão |
 | 0.2.0 | `NutritionService.patient_status` e o DTO `PatientNutritionStatus` (#69). Validação pela organização: `can_validate`, `validation_items`, `validation_status`, `validate`, `revoke_validation` e os DTOs `ValidationInfo`, `ValidationItemInfo`, `ValidationStatus` (#88). Itens próprios da lista: `add_scope_item`, `set_scope_item_active`, o DTO `ScopeItemInput`, os campos novos de `ScopeItemInfo` e `DoseAlertInfo.kind` (#89). Lista de compras: `PlanService.shopping_list` e os DTOs `ShoppingListInfo`, `ShoppingGroupInfo`, `ShoppingLineInfo` (#92). Fotos de evolução: `PhotoService` e o DTO `PhotoInfo` (#93). Bioimpedância: `AssessmentService.import_bioimpedance`, os DTOs `BioimpedanceImport` e `BioimpedanceRefusal` e os campos novos `source`, `device` e `measured_on` de `CompositionInfo` (#94). Periodização: `PeriodizationService`, os DTOs `PhaseInput`, `PhaseInfo`, `PeriodizationInfo` e `PhaseTargets`, o argumento `training_phase_id` de `PlanService.draft` e `PrescriptionService.draft` e o campo `training_phase_id` de `PlanInfo` e `PrescriptionInfo` (#95) |
-| 0.3.0 | Evolução e comparação (#104): `AssessmentService.previous`, `growth`, `preview` e `energy_preview`, `PregnancyService.weighings`, `SurveyService.update_details` e os DTOs `PreviousAssessment`, `PreviousMeasure`, `AssessmentPreview`, `GrowthPoint` e `PregnancyWeighing`; os campos novos de `AssessmentHeader`, `PlanHeader` (`target_kcal`, `supersedes_id`, `document_id`), `PrescriptionHeader.item_names`, `ProtocolOption.missing_skinfolds`, `EnergyOption.kcal`, `EnergyInfo.outdated` e `target_weight_kg` do perfil. Acesso depois da configuração: `NutritionService.access_groups` e `set_access_groups`. O Início: `NutritionService.pending_work` e os DTOs `PendingWork` e `DraftWork`. As datas seguem o dia da clínica |
+| 0.3.0 | Evolução e comparação (#104): `AssessmentService.previous`, `growth`, `preview` e `energy_preview`, `PregnancyService.weighings`, `SurveyService.update_details` e os DTOs `PreviousAssessment`, `PreviousMeasure`, `AssessmentPreview`, `GrowthPoint` e `PregnancyWeighing`; os campos novos de `AssessmentHeader`, `PlanHeader` (`target_kcal`, `supersedes_id`, `document_id`), `PrescriptionHeader.item_names`, `ProtocolOption.missing_skinfolds`, `EnergyOption.kcal`, `EnergyInfo.outdated` e `target_weight_kg` do perfil. Acesso depois da configuração: `NutritionService.access_groups` e `set_access_groups`. O Início: `NutritionService.pending_work` e os DTOs `PendingWork` e `DraftWork`. As datas seguem o dia da clínica. Plano e prescrição (#105): `PlanService.use`, `replace_item`, `substitute_search`, `deliver`, `from_plan_id` em `draft` e `confirm_allergies` em `issue_document`, `TemplateService.details` e `template`, `PrescriptionService.apply_template`, os DTOs `PlanUseInfo`, `SubstituteSearch`, `TemplateDetail`, `TemplateMealInfo` e `TemplateFoodInfo`, `delivered_at` e `delivered_via` de `PlanHeader`, `kcal_before` e `kcal_after` de `SourceChangeReport` e os alertas de intolerância; o documento do plano sai sem termo técnico |

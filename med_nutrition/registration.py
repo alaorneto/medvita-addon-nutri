@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.utils.translation import gettext_lazy as _
 
 APP_LABEL = "med_nutrition"
@@ -540,6 +542,8 @@ def register_plans() -> None:
                 "life_stage",
                 "acknowledged_alerts",
                 "document",
+                "delivered_at",
+                "delivered_via",
                 "seal_digest",
             ),
             write_fields=(),
@@ -839,5 +843,38 @@ def register_periodization() -> None:
             ),
             expose_api=False,
             access_parent="periodization",
+        )
+    )
+
+
+def _reads_workspace(*, actor: Any) -> bool:
+    from skeleton.service_api import ServiceError
+
+    from . import policies
+
+    try:
+        policies.require_workspace(actor)
+    except ServiceError:
+        return False
+    return True
+
+
+def register_library_tabs() -> None:
+    """Plan templates and products, in the same row of tabs of the foods and the recipes (#105)."""
+    from applications.med_foods.service_api import LibraryTab, register_library_tab
+
+    register_library_tab(
+        LibraryTab(
+            "med_nutrition.templates",
+            _("Modelos de plano"),
+            "med_nutrition:templates",
+            10,
+            "copy",
+            _reads_workspace,
+        )
+    )
+    register_library_tab(
+        LibraryTab(
+            "med_nutrition.products", _("Produtos e fórmulas"), "med_nutrition:products", 40, "cube", _reads_workspace
         )
     )

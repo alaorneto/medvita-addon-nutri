@@ -545,8 +545,8 @@ class MealPlan(SealableMixin, ClinicalRecord):
 
     The plan keeps the chosen food table (RN-05) and every item the photograph of its nutrients
     (RN-06). Every change uses the plan revision as CAS; finalizing seals it with its meals, items
-    and substitutes. ``status`` and ``document`` stay outside the seal: a final plan may be archived
-    and issued as a document of the chart.
+    and substitutes. ``status``, ``document`` and the delivery stay outside the seal: a final plan may be
+    archived, issued as a document of the chart and handed to the patient.
     """
 
     class Kind(models.TextChoices):
@@ -563,6 +563,10 @@ class MealPlan(SealableMixin, ClinicalRecord):
         MANUAL = "manual", gettext_lazy("Manual")
         TEMPLATE = "template", gettext_lazy("Modelo")
         ASSISTANT = "assistant", gettext_lazy("Assistente")
+
+    class Delivery(models.TextChoices):
+        PORTAL = "portal", gettext_lazy("Pelo portal")
+        PRINT = "print", gettext_lazy("Impresso")
 
     code = models.CharField(max_length=20)
     title = models.CharField(max_length=120, blank=True)
@@ -599,6 +603,9 @@ class MealPlan(SealableMixin, ClinicalRecord):
     training_phase = models.ForeignKey(
         "TrainingPhase", on_delete=models.PROTECT, null=True, blank=True, related_name="+"
     )
+    # When and how the author last handed the plan to the patient (#105); out of the seal.
+    delivered_at = models.DateTimeField(null=True, blank=True)
+    delivered_via = models.CharField(max_length=6, choices=Delivery.choices, blank=True)
     seal_fields = (
         "code",
         "title",

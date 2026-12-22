@@ -51,6 +51,13 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `med_portal.patient_home` (Business) | `med_nutrition.published_plan` | O plano publicado ao paciente (RN-15) | pendente até o portal do Business existir (epic #48) |
 | `med_portal.patient_menu` (Business) | `med_nutrition.plan_tab` | "Meu plano alimentar" | pendente até o portal do Business existir (epic #48) |
 
+## Pontos que o Nutri oferece às telas dele
+
+| Ponto (app dona) | Tipo | Para quê |
+|---|---|---|
+| `med_nutrition.plan_delivery` | encaixe `notice`, sujeito `patient_id`, até 1 | Na entrega do plano: o que a app do portal sabe do acesso do paciente (tem acesso, ainda não tem). Sem contribuição, a tela não afirma nada sobre o portal (#105) |
+| `register_library_tab` (`med_foods`) | registry (`LibraryTab`) | Uma aba na linha da área de alimentos, ao lado de Alimentos e Receitas. `med_nutrition` registra `med_nutrition.templates` e `med_nutrition.products` (#105) |
+
 ## Registries de regra do Core
 
 | Registry (app dona) | Código | Para quê | Situação |

@@ -1,7 +1,7 @@
 """States and markers of the nutrition screens in the core's visual vocabulary (#71).
 
 Registered in ``AppConfig.ready()`` and read by the core filters, never written as a badge by hand:
-``{{ item.status|status_badge:"med_nutrition.plan" }}`` and ``{{ "serious"|marker:"med_nutrition.alert" }}``.
+``{{ item.status|status_badge:"med_nutrition.plan" }}`` and ``{{ "allergy"|marker:"med_nutrition.alert" }}``.
 The tones are the five fixed ones of the base (``success`` done, ``brand`` in progress, ``warning``
 needs attention, ``danger`` failed or out of bounds, ``neutral`` draft or closed); a code missing from
 a domain renders neutral.
@@ -32,6 +32,8 @@ STATES = {
         "superseded": (_("Substituído"), "neutral"),
         "archived": (_("Arquivado"), "neutral"),
     },
+    # A meal plan template or a product of the clinic: offered in the forms or kept only for what already uses it.
+    "med_nutrition.template": {"active": (_("Em uso"), "success"), "inactive": (_("Fora de uso"), "neutral")},
     "med_nutrition.prescription": {"draft": DRAFT, "issued": (_("Emitida"), "success")},
     "med_nutrition.survey": {"draft": DRAFT, "final": (_("Finalizado"), "success")},
     # A formula or reference data confirmed by a professional of the organization (G1, 2026-12-15).
@@ -42,6 +44,8 @@ STATES = {
         "active": (_("Em andamento"), "success"),
         "ended": (_("Encerrada"), "neutral"),
         "current": (_("Vigente"), "brand"),
+        "next": (_("A seguir"), "neutral"),
+        "past": (_("Concluída"), "neutral"),
     },
     # A weighing against the IOM range of its gestational age (#104).
     "med_nutrition.gain": {
@@ -76,10 +80,20 @@ STATES = {
 }
 
 MARKERS = {
-    # An alert of a plan item (allergy, intolerance, restriction): serious ones stop the finalization.
+    # An alert of a plan item: only the serious allergy asks for a confirmation before the finalization.
     "med_nutrition.alert": {
-        "serious": (_("Grave"), "danger"),
-        "alert": (_("Alerta"), "warning"),
+        "allergy_serious": (_("Alergia grave"), "danger"),
+        "allergy": (_("Alergia"), "warning"),
+        "intolerance": (_("Intolerância"), "warning"),
+        "restriction": (_("Restrição"), "warning"),
+        # A food found by a search that has something the patient avoids.
+        "avoided": (_("O paciente evita"), "warning"),
+    },
+    # A daily dose out of the bounds of the prescription (``DoseAlertInfo.kind``).
+    "med_nutrition.dose": {
+        "ul": (_("Acima do limite"), "danger"),
+        "above_range": (_("Acima da faixa"), "warning"),
+        "below_range": (_("Abaixo da faixa"), "warning"),
     },
     # An item of a prescription that the organization's selection does not allow this professional.
     "med_nutrition.scope": {

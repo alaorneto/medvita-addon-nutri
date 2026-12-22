@@ -848,13 +848,15 @@ def register_periodization() -> None:
 
 
 def _reads_workspace(*, actor: Any) -> bool:
+    from django.core.exceptions import PermissionDenied
+
     from skeleton.service_api import ServiceError
 
     from . import policies
 
     try:
         policies.require_workspace(actor)
-    except ServiceError:
+    except (ServiceError, PermissionDenied):
         return False
     return True
 

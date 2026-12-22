@@ -16,10 +16,17 @@ from django.utils.translation import gettext
 from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_safe
 
+from applications.med_scheduling.service_api import SchedulingService
 from skeleton.web.views import portal_page
 
 from . import portal
 from .service_api import PlanService
+
+
+def _render(request: HttpRequest, template: str, context: dict[str, Any]) -> HttpResponse:
+    """A page of the plan with how to reach the clinic at the foot, as every page the patient opens (medvita-core#462)."""
+    clinics = SchedulingService().clinic_contacts(actor=request.user)
+    return render(request, template, {**context, "clinics": clinics})
 
 
 def _choose(
@@ -33,7 +40,7 @@ def _choose(
     if len(plans) == 1:
         return plans[0].sysid, None
     context = {"organization_id": organization_id, "title": title, "plans": plans, "route": route, "foods": foods}
-    return None, render(request, "med_nutrition/portal_plans.html", context)
+    return None, _render(request, "med_nutrition/portal_plans.html", context)
 
 
 def _page(organization_id: UUID, header: Any, current: str) -> dict[str, Any]:
@@ -65,7 +72,7 @@ def plan(request: HttpRequest, organization_id: UUID, plan_id: UUID | None = Non
     if answer is not None:
         return answer
     info = PlanService().portal_plan(actor=request.user, plan_id=chosen)
-    return render(
+    return _render(
         request, "med_nutrition/portal_plan.html", {**_page(organization_id, info.header, "plan"), "info": info}
     )
 
@@ -106,4 +113,4 @@ def shopping(request: HttpRequest, organization_id: UUID, plan_id: UUID | None =
         {"label": gettext("%(days)s dias") % {"days": item}, "url": f"{address}?days={item}", "current": item == days}
         for item in portal.DAYS
     ]
-    return render(request, "med_nutrition/portal_shopping.html", {**page, "info": info, "day_options": options})
+    return _render(request, "med_nutrition/portal_shopping.html", {**page, "info": info, "day_options": options})

@@ -180,6 +180,21 @@ def test_the_patient_reads_the_meals_the_swaps_and_the_guidance_and_nothing_else
     assert not [word for word in hidden[:-1] if word.lower() in repr(answer).lower()]
 
 
+def test_every_page_ends_with_how_to_reach_the_clinic(portal):
+    from applications.med_scheduling.service_api import SchedulingService
+
+    with portal.clinic.as_user(portal.clinic.a.admin) as actor:
+        practice = SchedulingService().practice(actor=actor)
+        SchedulingService().update_practice(
+            actor=actor, changes=(("phone", "(61) 3333-0000"),), expected_revision=practice.revision
+        )
+    addresses = [portal.url("plan"), portal.url("shopping")]
+    empty = [portal.client.get(url).content.decode() for url in addresses]
+    deliver(portal.clinic, portal.build())
+    for text in empty + [portal.client.get(url).content.decode() for url in addresses]:
+        assert "Falar com a clínica" in text and 'href="tel:6133330000"' in text
+
+
 def test_only_the_plan_in_force_delivered_by_the_portal_opens(portal):
     clinic, chart = portal.clinic, portal.chart
     draft = portal.build(key="draft", finalize=False)

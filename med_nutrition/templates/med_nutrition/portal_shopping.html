@@ -12,5 +12,6 @@
 </section>
 {% endfor %}
 </div>
+{% include "med_scheduling/_clinic_contact.html" with clinics=clinics %}
 <script src="{% static 'med_nutrition/portal_shopping.js' %}" defer></script>
 {% endblock %}

@@ -9,4 +9,5 @@
 </section>
 {% endfor %}
 {% if info.guidance %}<section class="card" aria-labelledby="guidance"><h2 class="section-heading" id="guidance">{% translate "Orientações" %}</h2><p class="whitespace-pre-line">{{ info.guidance }}</p></section>{% endif %}
+{% include "med_scheduling/_clinic_contact.html" with clinics=clinics %}
 {% endblock %}

@@ -9,7 +9,6 @@ from decimal import Decimal
 import pytest
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound
 from skeleton.testing.service_api import assert_service_contract
@@ -22,7 +21,7 @@ from ..service_api import (
     PlanService,
     PrescriptionService,
 )
-from .helpers import admin_trail, patient_with_chart, setup_workspace
+from .helpers import admin_trail, clinic_day, patient_with_chart, setup_workspace
 
 
 def service():
@@ -50,7 +49,7 @@ def test_rf34_grams_and_kcal_from_g_per_kg():
 
 
 def _phase(days_from: int, days_to: int, **values):
-    today = timezone.localdate()
+    today = clinic_day()
     values.setdefault("label", "Base")
     values.setdefault("kind", "preparation")
     return PhaseInput(starts_on=today + timedelta(days=days_from), ends_on=today + timedelta(days=days_to), **values)
@@ -126,7 +125,7 @@ def test_rf34_phases_with_targets_and_cas(athlete):
             service().add_phase(
                 actor=actor,
                 periodization_id=info.sysid,
-                data=PhaseInput("X", "other", timezone.localdate(), timezone.localdate() - timedelta(days=1)),
+                data=PhaseInput("X", "other", clinic_day(), clinic_day() - timedelta(days=1)),
                 expected_revision=info.revision,
             )
         changed = service().update_phase(
@@ -234,7 +233,7 @@ def test_rf34_the_pages(athlete):
     address = reverse("med_nutrition:periodization", args=(clinic.a.pk, info.sysid))
     page = client.get(address)
     assert page.status_code == 200 and "Novo plano com estas metas" in page.content.decode()
-    today = timezone.localdate()
+    today = clinic_day()
     added = client.post(
         address,
         {

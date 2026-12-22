@@ -10,6 +10,8 @@ from collections.abc import Sequence
 from datetime import datetime
 from decimal import Decimal
 
+from django.template.defaultfilters import floatformat
+from django.utils import timezone
 from django.utils.html import escape
 from django.utils.safestring import SafeString, mark_safe
 
@@ -25,6 +27,11 @@ def _scale(value: float, low: float, high: float, start: float, end: float) -> f
     return start + (value - low) * (end - start) / (high - low)
 
 
+def _day(moment: datetime) -> str:
+    """The day of an instant on the clock of the page (the clinic's), as in the table beside the chart."""
+    return timezone.localtime(moment).strftime("%d/%m/%Y")
+
+
 def _frame(label: str, body: list[str], y_low: float, y_high: float, x_labels: list[tuple[float, str]]) -> SafeString:
     lines = [
         f'<svg class="mn-chart" viewBox="0 0 {WIDTH} {HEIGHT}" role="img" aria-label="{escape(label)}" '
@@ -35,7 +42,9 @@ def _frame(label: str, body: list[str], y_low: float, y_high: float, x_labels: l
     for fraction in (0, 0.5, 1):
         value = y_low + (y_high - y_low) * fraction
         y = _scale(value, y_low, y_high, HEIGHT - BOTTOM, TOP)
-        lines.append(f'<text class="mn-tick" x="{LEFT - 6}" y="{y + 4:.1f}" text-anchor="end">{value:.1f}</text>')
+        lines.append(
+            f'<text class="mn-tick" x="{LEFT - 6}" y="{y + 4:.1f}" text-anchor="end">{floatformat(value, 1)}</text>'
+        )
     for x, text in x_labels:
         lines.append(f'<text class="mn-tick" x="{x:.1f}" y="{HEIGHT - 12}" text-anchor="middle">{escape(text)}</text>')
     lines += body
@@ -63,11 +72,11 @@ def line_chart(points: Sequence[tuple[datetime, Decimal]], *, unit: str) -> Safe
     for (x, y), (moment, value) in zip(coords, points, strict=True):
         body.append(
             f'<circle class="mn-point" cx="{x:.1f}" cy="{y:.1f}" r="4"><title>'
-            f"{escape(moment.strftime('%d/%m/%Y'))}: {escape(str(value))} {escape(unit)}</title></circle>"
+            f"{escape(_day(moment))}: {floatformat(value, -2)} {escape(unit)}</title></circle>"
         )
-    labels = [(coords[0][0], points[0][0].strftime("%d/%m/%Y"))]
+    labels = [(coords[0][0], _day(points[0][0]))]
     if len(points) > 1:
-        labels.append((coords[-1][0], points[-1][0].strftime("%d/%m/%Y")))
+        labels.append((coords[-1][0], _day(points[-1][0])))
     return _frame(unit, body, y_low, y_high, labels)
 
 
@@ -107,5 +116,5 @@ def growth_curves(indicator: str, *, sex: str, points: Sequence[tuple[Decimal, D
             f'<circle class="mn-point" cx="{x:.1f}" cy="{y:.1f}" r="4"><title>'
             f"{escape(str(value))} (z {escape(str(z))})</title></circle>"
         )
-    years = [(xy(day, y_low)[0], f"{day / 365.25:.1f} a") for day in (start, end)]
+    years = [(xy(day, y_low)[0], f"{floatformat(day / 365.25, 1)} a") for day in (start, end)]
     return _frame(str(growth.INDICATORS[indicator][0]), body, y_low, y_high, years)

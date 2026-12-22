@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date, datetime
 from typing import Any
 from uuid import UUID
 
@@ -12,6 +13,23 @@ from skeleton.service_api import Conflict, Forbidden, InvalidInput, as_uuid
 from skeleton.tenancy.context import current_context
 
 APP_LABEL = "med_nutrition"
+
+
+def today(actor: Any) -> date:
+    """Today on the clinic's clock (ADR-004 of ``med_patients``): the only "today" of a rule of this app,
+    inside or outside a page (the REST API, a job), whatever zone is active."""
+    from applications.med_patients.service_api import clinic_today
+
+    return clinic_today(actor=actor)
+
+
+def day_of(actor: Any, instant: datetime) -> date:
+    """The clinic's day of an instant: the date of an assessment, a survey or a weighing."""
+    from zoneinfo import ZoneInfo
+
+    from applications.med_patients.service_api import clinic_timezone
+
+    return instant.astimezone(ZoneInfo(clinic_timezone(actor=actor).name)).date()
 
 
 def key(value: object, field: str = "idempotency_key") -> str:

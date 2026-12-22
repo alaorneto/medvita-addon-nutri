@@ -134,6 +134,7 @@ def test_pregnancy_follow_up_and_the_energy_addition(draft):
 
 
 def test_the_core_lab_results_photograph_the_trimester(draft):
+    from applications.med_patients.service_api import clinic_today
     from applications.med_records.service_api import RecordsService
 
     from ..service_api import pregnancy_status
@@ -148,8 +149,9 @@ def test_the_core_lab_results_photograph_the_trimester(draft):
             idempotency_key="g1",
         )
         assert pregnancy_status(actor=actor, patient_id=chart.patient_id, on=timezone.localdate()) == "t3"
+        # The chart counts by the clinic's day, which near midnight is not the day of the server.
         results = RecordsService().draft_lab_results(
-            actor=actor, chart_id=chart.sysid, collected_on=timezone.localdate(), idempotency_key="r1"
+            actor=actor, chart_id=chart.sysid, collected_on=clinic_today(actor=actor), idempotency_key="r1"
         )
     assert results.pregnancy == "t3"
     with clinic.as_user(clinic.a.reception) as actor:

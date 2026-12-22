@@ -10,6 +10,7 @@ from decimal import Decimal
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils import timezone
 
 from skeleton.service_api import Forbidden, NotFound, Unavailable
 
@@ -34,7 +35,7 @@ def _pregnant(actor, chart_id):
     PregnancyService().start(
         actor=actor,
         chart_id=chart_id,
-        data=PregnancyInput(Decimal(60), Decimal(165), lmp_date=date.today() - timedelta(days=70)),
+        data=PregnancyInput(Decimal(60), Decimal(165), lmp_date=timezone.localdate() - timedelta(days=70)),
         idempotency_key=f"pregnancy-{chart_id}",
     )
 

@@ -202,7 +202,7 @@ def test_the_selection_page(scoped):
         assert service().scope_version(actor=actor).enabled_count == 2
     admin = client_for(clinic.a.admin)
     overview = admin.get(reverse("med_nutrition:settings", args=(clinic.a.pk,)))
-    assert "Lista de substituição" in [row["title"] for row in overview.context["done"]]
+    assert "Lista do nutricionista" in [row["title"] for row in overview.context["done"]]
     # Searching hides what does not match and keeps every mark, saved or not; nothing is written.
     found = admin.post(
         address, {"q": "ferritina", "enabled": ["ingredient:zinc", "lab_marker:ferritin"], "action": "search"}
@@ -222,7 +222,7 @@ def test_the_overview_says_what_is_missing(scoped):
     address = reverse("med_nutrition:settings", args=(clinic.a.pk,))
     page = client.get(address)
     missing = {str(row["title"]): row for row in page.context["pending"]}
-    assert missing["Lista de substituição"]["action"]["label"] == "Definir lista"
+    assert missing["Lista do nutricionista"]["action"]["label"] == "Definir lista"
     assert missing["Modelos de atendimento"]["badge"] == "optional"
     assert "Quem usa" in [row["title"] for row in page.context["done"]]
     client.force_login(clinic.a.nutritionist)

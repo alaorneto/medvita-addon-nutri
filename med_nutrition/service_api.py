@@ -8,6 +8,7 @@ reads answers ``Forbidden("chart_read_only")`` on writes.
 from __future__ import annotations
 
 import hashlib
+from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from decimal import Decimal
@@ -70,6 +71,11 @@ __all__ = [
     "ShoppingLineInfo",
     "ShoppingListInfo",
     "PlanTotalsInfo",
+    "PortalMealInfo",
+    "PortalPlanInfo",
+    "PortalPlanItemInfo",
+    "PortalPlanSummary",
+    "PortalShoppingInfo",
     "SourceChangeItem",
     "SourceChangeReport",
     "SubstituteInfo",
@@ -1627,6 +1633,23 @@ class AssessmentService(ServiceAPI):
         return tuple(
             _headline_header(row) for row in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
         )
+
+    @service_method(read_only=True, since="0.3.0")
+    def of_encounter(self, *, actor: Any, chart_id: UUID, encounter_id: UUID) -> AssessmentHeader | None:
+        """The newest assessment started from an attendance of the chart, draft or finalized; ``None`` without one.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import Assessment
+
+        policies.require_workspace(actor)
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).filter(
+            encounter_id=as_uuid(encounter_id, field="encounter_id")
+        )
+        row = _with_headline(rows, actor).order_by("-created_at", "sysid").first()
+        return _headline_header(row) if row is not None else None
 
     @service_method(read_only=True, since="0.3.0")
     def previous(self, *, actor: Any, assessment_id: UUID) -> PreviousAssessment | None:
@@ -3380,6 +3403,52 @@ class ShoppingListInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class PortalPlanSummary:
+    """A plan the person of the portal reads. ``patient_name`` comes only when the person reads the plans of
+    more than one patient; ``has_foods`` says whether there is a shopping list."""
+
+    sysid: UUID
+    patient_name: str
+    author: str
+    ends_on: date | None
+    has_foods: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PortalPlanItemInfo:
+    """A food as the patient reads it: "2 Fatia (50 g)", and what may take its place."""
+
+    food_name: str
+    amount: str
+    note: str
+    swaps: tuple[tuple[str, str], ...]  # (food, amount)
+
+
+@dataclass(frozen=True, slots=True)
+class PortalMealInfo:
+    label: str
+    time: str  # "07:30", or "" without one
+    free_text: str
+    items: tuple[PortalPlanItemInfo, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PortalPlanInfo:
+    """What the patient reads of a plan: no target, total, alert, seal, title, code or internal note."""
+
+    header: PortalPlanSummary
+    meals: tuple[PortalMealInfo, ...]
+    guidance: str
+
+
+@dataclass(frozen=True, slots=True)
+class PortalShoppingInfo:
+    header: PortalPlanSummary
+    days: int
+    groups: tuple[ShoppingGroupInfo, ...]
+
+
+@dataclass(frozen=True, slots=True)
 class PlanInfo:
     header: PlanHeader
     food_source_code: str
@@ -3739,6 +3808,104 @@ def _plan_alerts(actor: Any, row: Any) -> tuple[PlanAlertInfo, ...]:
     )
 
 
+def _shopping_days(days: object) -> None:
+    from .calc.shopping import MAX_DAYS
+
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
+        raise InvalidInput(
+            {"days": [gettext("Informe de 1 a %(max)s dias.") % {"max": MAX_DAYS}]},
+            gettext("Verifique os campos informados."),
+        )
+
+
+def _shopping_sources(actor: Any, rows: Iterable[Any]) -> tuple[dict[str, Any], dict[str, str], tuple[str, ...]]:
+    """What the food library says of the plan's items: the recipes opened as they are now, the names of the
+    groups and the names of the recipes that changed since they entered the plan."""
+    from applications.med_foods.service_api import FoodService
+
+    from .calc.shopping import ShoppingItem, ShoppingRecipe
+
+    foods = FoodService()
+    recipes: dict[str, ShoppingRecipe] = {}
+    changed: list[str] = []
+    recipe_infos: dict[str, Any] = {}
+    for item in rows:
+        if not item.food_ref.startswith("r:") or item.food_ref in recipe_infos:
+            continue
+        try:
+            recipe_infos[item.food_ref] = foods.recipe(actor=actor, recipe_id=UUID(item.food_ref[2:]))
+        except (NotFound, ValueError):
+            recipe_infos[item.food_ref] = None
+    ingredient_refs = tuple(
+        dict.fromkeys(part.ref for info in recipe_infos.values() if info is not None for part in info.items)
+    )
+    ingredient_groups: dict[str, str] = {}
+    if ingredient_refs:
+        try:
+            vectors = foods.food_vectors(actor=actor, refs=ingredient_refs)
+        except NotFound:
+            vectors = ()
+        ingredient_groups = {vector.ref: vector.group_code for vector in vectors}
+    for item in rows:
+        info = recipe_infos.get(item.food_ref)
+        if info is None or not info.items:
+            continue
+        if item.source_version != f"recipe-r{info.revision}" and item.food_name not in changed:
+            changed.append(item.food_name)
+        yield_grams = info.totals.yield_grams if info.totals is not None else sum(p.grams for p in info.items)
+        recipes[item.food_ref] = ShoppingRecipe(
+            yield_grams,
+            tuple(
+                ShoppingItem(part.ref, part.name, ingredient_groups.get(part.ref, ""), part.grams)
+                for part in info.items
+            ),
+        )
+    return recipes, {group.code: group.name for group in foods.groups(actor=actor)}, tuple(changed)
+
+
+def _shopping_groups(
+    rows: Iterable[Any], *, days: int, recipes: dict[str, Any], groups: dict[str, str]
+) -> tuple[tuple[ShoppingGroupInfo, ...], tuple[str, ...]]:
+    """The lines to buy by food group, and the recipes that did not open."""
+    from .calc.shopping import ShoppingError, ShoppingItem, shopping_list
+
+    try:
+        result = shopping_list(
+            (
+                ShoppingItem(
+                    item.food_ref,
+                    item.food_name,
+                    item.group_code,
+                    item.grams,
+                    item.measure_label if item.measure_grams else "",
+                    item.measure_grams,
+                )
+                for item in rows
+            ),
+            days=days,
+            recipes=recipes,
+            group_order=tuple(groups),
+        )
+    except ShoppingError as error:  # pragma: no cover - the plan's grams are checked when the item is saved
+        raise InvalidInput({str(error): [gettext("Valor inválido.")]}, gettext("Valor inválido.")) from error
+    return (
+        tuple(
+            ShoppingGroupInfo(
+                group.group_code,
+                groups.get(group.group_code, ""),
+                tuple(
+                    ShoppingLineInfo(
+                        line.ref, line.name, line.grams, line.measure_label, line.measure_count, line.from_recipe
+                    )
+                    for line in group.lines
+                ),
+            )
+            for group in result.groups
+        ),
+        result.missing_recipes,
+    )
+
+
 class PlanService(ServiceAPI):
     """Meal plans (RF-16 to RF-23, RF-37): meals with photographed items, totals, substitutes, alerts and the
     document of the chart. Every change of a plan or of its children uses the plan's revision as CAS."""
@@ -3909,19 +4076,13 @@ class PlanService(ServiceAPI):
         Erros: NotFound; InvalidInput("days"); Conflict("draft") para plano não finalizado.
         Efeitos: grava a leitura na trilha do prontuário.
         """
-        from applications.med_foods.service_api import FoodService
         from applications.med_records.service_api import RecordsService
 
-        from .calc.shopping import MAX_DAYS, ShoppingError, ShoppingItem, ShoppingRecipe, shopping_list
         from .models import MealPlan
         from .plans import items_of as plan_items
 
         row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id")
-        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
-            raise InvalidInput(
-                {"days": [gettext("Informe de 1 a %(max)s dias.") % {"max": MAX_DAYS}]},
-                gettext("Verifique os campos informados."),
-            )
+        _shopping_days(days)
         if row.sealed_at is None:
             raise Conflict("draft", gettext("Finalize o plano antes de gerar a lista de compras."))
         RecordsService().record_read(
@@ -3932,81 +4093,10 @@ class PlanService(ServiceAPI):
             target_id=row.pk,
             via="page_med_nutrition_shopping",
         )
-        rows = plan_items(row)
-        foods = FoodService()
-        recipes: dict[str, ShoppingRecipe] = {}
-        changed: list[str] = []
-        recipe_infos = {}
-        for item in rows:
-            if not item.food_ref.startswith("r:") or item.food_ref in recipe_infos:
-                continue
-            try:
-                recipe_infos[item.food_ref] = foods.recipe(actor=actor, recipe_id=UUID(item.food_ref[2:]))
-            except (NotFound, ValueError):
-                recipe_infos[item.food_ref] = None
-        ingredient_refs = tuple(
-            dict.fromkeys(part.ref for info in recipe_infos.values() if info is not None for part in info.items)
-        )
-        ingredient_groups: dict[str, str] = {}
-        if ingredient_refs:
-            try:
-                vectors = foods.food_vectors(actor=actor, refs=ingredient_refs)
-            except NotFound:
-                vectors = ()
-            ingredient_groups = {vector.ref: vector.group_code for vector in vectors}
-        for item in rows:
-            info = recipe_infos.get(item.food_ref)
-            if info is None or not info.items:
-                continue
-            if item.source_version != f"recipe-r{info.revision}" and item.food_name not in changed:
-                changed.append(item.food_name)
-            yield_grams = info.totals.yield_grams if info.totals is not None else sum(p.grams for p in info.items)
-            recipes[item.food_ref] = ShoppingRecipe(
-                yield_grams,
-                tuple(
-                    ShoppingItem(part.ref, part.name, ingredient_groups.get(part.ref, ""), part.grams)
-                    for part in info.items
-                ),
-            )
-        groups = {group.code: group.name for group in foods.groups(actor=actor)}
-        try:
-            result = shopping_list(
-                (
-                    ShoppingItem(
-                        item.food_ref,
-                        item.food_name,
-                        item.group_code,
-                        item.grams,
-                        item.measure_label if item.measure_grams else "",
-                        item.measure_grams,
-                    )
-                    for item in rows
-                ),
-                days=days,
-                recipes=recipes,
-                group_order=tuple(groups),
-            )
-        except ShoppingError as error:  # pragma: no cover - the plan's grams are checked when the item is saved
-            raise InvalidInput({str(error): [gettext("Valor inválido.")]}, gettext("Valor inválido.")) from error
-        return ShoppingListInfo(
-            _plan_header(row),
-            days,
-            tuple(
-                ShoppingGroupInfo(
-                    group.group_code,
-                    groups.get(group.group_code, ""),
-                    tuple(
-                        ShoppingLineInfo(
-                            line.ref, line.name, line.grams, line.measure_label, line.measure_count, line.from_recipe
-                        )
-                        for line in group.lines
-                    ),
-                )
-                for group in result.groups
-            ),
-            result.missing_recipes,
-            tuple(changed),
-        )
+        items = plan_items(row)
+        recipes, groups, changed = _shopping_sources(actor, items)
+        found, missing = _shopping_groups(items, days=days, recipes=recipes, groups=groups)
+        return ShoppingListInfo(_plan_header(row), days, found, missing, changed)
 
     @service_method(read_only=True, since="0.1.0")
     def plans(self, *, actor: Any, chart_id: UUID) -> tuple[PlanHeader, ...]:
@@ -4852,7 +4942,8 @@ class PlanService(ServiceAPI):
         Erros: NotFound; Forbidden; InvalidInput em ``channel`` ou ``confirm_allergies``; Conflict("draft");
         Conflict("archived"); Conflict("stale_revision"); os de ``issue_document``.
         Efeitos: grava quando e como; pelo portal, também o documento, o PDF e o aviso ao paciente que o app
-        do portal faz da emissão.
+        do portal faz da emissão. A folha impressa depois da entrega pelo portal não tira o plano do portal:
+        fica registrada a entrega pelo portal.
         """
         from django.utils import timezone
 
@@ -4875,8 +4966,138 @@ class PlanService(ServiceAPI):
             records = RecordsService()
             if not records.document_pdfs(actor=actor, document_id=document_id):
                 records.issue_document_pdf(actor=actor, document_id=document_id, idempotency_key=f"plan-{row.pk}")
-        common.apply_changes(row, {"delivered_at": timezone.now(), "delivered_via": channel})
+            delivery = {"delivered_at": timezone.now(), "delivered_via": channel}
+            common.apply_changes(row, {**delivery, "delivery_content": _portal_content(actor, row)})
+        elif row.delivered_via != MealPlan.Delivery.PORTAL:
+            common.apply_changes(row, {"delivered_at": timezone.now(), "delivered_via": channel})
         return _plan_info(actor, row)
+
+    @service_method(read_only=True, since="0.3.0", allow_external=True)
+    def portal_plans(self, *, actor: Any) -> tuple[PortalPlanSummary, ...]:
+        """The plans in force the person reads in the patient portal, by the patient's name.
+
+        Only a finalized plan in force delivered through the portal, of a patient linked to the person with the
+        scope ``documents``; never of a patient with the processing restricted, or who took back the consent of
+        the purpose ``med_nutrition.patient_app``.
+        Autorização: só no portal, pelo vínculo do paciente (``PatientService.portal_patients``).
+        Erros: Forbidden fora do portal; NotFound sem acesso externo ativo.
+        Efeitos: nenhum.
+        """
+        from . import portal
+
+        return tuple(_portal_summary(row, name) for row, name in portal.plans_in_force(actor))
+
+    @service_method(read_only=True, since="0.3.0", allow_external=True)
+    def portal_plan(self, *, actor: Any, plan_id: UUID) -> PortalPlanInfo:
+        """A plan as the patient reads it: the meals, the household measures, the swaps and the guidance.
+
+        Autorização: a de ``portal_plans``.
+        Erros: Forbidden fora do portal; NotFound para todo plano que ``portal_plans`` não devolve (rascunho,
+        arquivado, substituído, vencido, não entregue pelo portal, de outro paciente ou inexistente).
+        Efeitos: nenhum.
+        """
+        from .plans import amount_text, items_of, meals_of, substitutes_of
+
+        row, name = _portal_row(actor, plan_id)
+        swaps: dict[UUID, list[tuple[str, str]]] = {}
+        for swap in substitutes_of(row):
+            amount = amount_text(swap.quantity, swap.measure_label, swap.grams)
+            swaps.setdefault(swap.item_id, []).append((swap.food_name, amount))
+        items: dict[UUID, list[PortalPlanItemInfo]] = {}
+        for item in items_of(row):
+            amount = amount_text(item.quantity, item.measure_label, item.grams)
+            items.setdefault(item.meal_id, []).append(
+                PortalPlanItemInfo(item.food_name, amount, item.note, tuple(swaps.get(item.pk, ())))
+            )
+        meals = tuple(
+            PortalMealInfo(
+                meal.label,
+                meal.time.strftime("%H:%M") if meal.time else "",
+                meal.free_text,
+                tuple(items.get(meal.pk, ())),
+            )
+            for meal in meals_of(row)
+        )
+        return PortalPlanInfo(_portal_summary(row, name), meals, row.patient_guidance)
+
+    @service_method(read_only=True, since="0.3.0", allow_external=True)
+    def portal_shopping(self, *, actor: Any, plan_id: UUID, days: int = 7) -> PortalShoppingInfo:
+        """The shopping list of a plan the person reads, for ``days`` days, with the recipes as they were when
+        the plan was delivered. A plan written as free text has no list.
+
+        Autorização: a de ``portal_plans``.
+        Erros: Forbidden fora do portal; NotFound como em ``portal_plan`` e para plano sem alimentos;
+        InvalidInput("days").
+        Efeitos: nenhum.
+        """
+        from . import portal
+        from .plans import items_of
+
+        row, name = _portal_row(actor, plan_id)
+        _shopping_days(days)
+        items = items_of(row)
+        if not items:
+            raise NotFound()
+        _author, recipes, groups = portal.read_content(row.delivery_content)
+        found, _missing = _shopping_groups(items, days=days, recipes=recipes, groups=groups)
+        return PortalShoppingInfo(_portal_summary(row, name), days, found)
+
+    @service_method(read_only=False, since="0.3.0", allow_external=True)
+    def portal_plan_pdf_url(self, *, actor: Any, plan_id: UUID) -> str:
+        """The portal address of the PDF of a plan the person reads; "" while the PDF is not ready.
+
+        Autorização: a de ``portal_plans`` e, para o documento, a de ``RecordsService.portal_document_url``.
+        Erros: Forbidden fora do portal; NotFound como em ``portal_plan``.
+        Efeitos: o prontuário registra na trilha a impressão pela pessoa do portal.
+        """
+        from applications.med_records.service_api import RecordsService
+
+        row, _name = _portal_row(actor, plan_id)
+        records = RecordsService()
+        for document in records.portal_documents(actor=actor):
+            if document.sysid == row.document_id and document.pdf_id is not None:
+                return records.portal_document_url(actor=actor, document_id=document.sysid, pdf_id=document.pdf_id)
+        return ""
+
+
+def _portal_row(actor: Any, plan_id: UUID) -> tuple[Any, str]:
+    from . import portal
+
+    wanted = as_uuid(plan_id, field="plan_id")
+    found = next(((row, name) for row, name in portal.plans_in_force(actor) if row.pk == wanted), None)
+    if found is None:
+        raise NotFound()
+    return found
+
+
+def _portal_summary(row: Any, patient_name: str) -> PortalPlanSummary:
+    from . import portal
+    from .models import MealPlan
+
+    author, _recipes, _groups = portal.read_content(row.delivery_content)
+    return PortalPlanSummary(row.pk, patient_name, author, row.ends_on, row.kind == MealPlan.Kind.CALCULATED)
+
+
+def _portal_content(actor: Any, row: Any) -> dict[str, Any]:
+    """What the portal's person cannot ask the food library and the agenda, asked now by who delivers the plan."""
+    from . import portal
+    from .plans import items_of
+
+    items = items_of(row)
+    recipes: dict[str, Any] = {}
+    groups: dict[str, str] = {}
+    if items:
+        try:
+            recipes, groups, _changed = _shopping_sources(actor, items)
+        except (NotFound, Forbidden):  # The library is closed to this person: the list keeps one line by food.
+            pass
+    used = {item.group_code for item in items}
+    used |= {part.group_code for recipe in recipes.values() for part in recipe.ingredients}
+    return portal.write_content(
+        author=common.author_line(actor, row.author_id),
+        recipes=recipes,
+        groups={code: name for code, name in groups.items() if code in used},
+    )
 
 
 def _issue_plan_document(actor: Any, row: Any, *, confirm_allergies: bool) -> UUID:

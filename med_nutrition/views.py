@@ -150,7 +150,7 @@ def settings_overview(request: HttpRequest, organization_id: UUID) -> HttpRespon
         configure = service.can_configure_scope(actor=request.user)
         rows.append(
             _setting(
-                gettext("Lista de substituição"),
+                gettext("Lista do nutricionista"),
                 gettext("%(count)s itens liberados") % {"count": enabled}
                 if enabled
                 else gettext("Sem ela, o nutricionista não prescreve nem pede exames."),
@@ -308,7 +308,7 @@ def settings_scope(request: HttpRequest, organization_id: UUID) -> HttpResponse:
                 gettext("Só um nutricionista com conselho ativo e acesso de administração altera esta lista.")
             )
         else:
-            messages.success(request, gettext("Lista de substituição salva."))
+            messages.success(request, gettext("Lista do nutricionista salva."))
         return redirect("med_nutrition:settings_scope", organization_id)
     return _scope_page(request, organization_id, service, configure)
 

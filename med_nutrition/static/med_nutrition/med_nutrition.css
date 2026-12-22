@@ -18,3 +18,8 @@
 /* Meal plan editor and printout. */
 .med-nutrition-quantity { width: 5.5rem; min-width: 0; }
 @media print { .med-nutrition-no-print { display: none; } }
+
+/* Shopping list of the patient portal: the whole row marks the box, 44 px at least. */
+.med-nutrition-check { display: flex; flex-grow: 1; align-items: center; gap: 0.75rem; min-height: 2.75rem; cursor: pointer; }
+.med-nutrition-check input { flex-shrink: 0; }
+.med-nutrition-check input:checked + span { color: var(--color-body-subtle); text-decoration: line-through; }

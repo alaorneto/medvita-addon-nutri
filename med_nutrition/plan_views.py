@@ -22,6 +22,7 @@ from django.shortcuts import redirect, render
 from django.urls import NoReverseMatch, reverse
 from django.utils.translation import gettext, ngettext
 from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_GET
 
 from applications.med_foods.service_api import FoodService, nutrients, round_output, source_label
 from applications.med_patients.service_api import clinic_page, clinic_today
@@ -454,6 +455,20 @@ def _draft_from(request: HttpRequest, chart_id: UUID, form: PlanNewForm, choices
         idempotency_key=uuid4().hex,
         **data,
     )
+
+
+@never_cache
+@require_GET
+@clinic_page()
+def chart_plan_new(request: HttpRequest, organization_id: UUID, patient_id: UUID, chart_id: UUID) -> HttpResponse:
+    """The "Novo plano alimentar" of the chart's header, whose address carries the patient too."""
+    try:
+        writable, owner = chart_writable(request, chart_id)
+    except NotFound:
+        raise Http404 from None
+    if not writable or owner != patient_id:
+        raise Http404
+    return redirect("med_nutrition:plan_new", organization_id, chart_id)
 
 
 @never_cache

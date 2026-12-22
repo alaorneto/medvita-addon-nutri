@@ -311,7 +311,9 @@ def test_delivery_asks_for_the_allergy_and_records_the_paper(pages):
     delivered = _plan(clinic, plan_id)
     assert delivered.document_id is not None and delivered.seal_digest == info.seal_digest
     printed = client.post(deliver, {"channel": "print", "revision": delivered.header.revision})
-    assert printed["Location"].endswith("?print=1") and _plan(clinic, plan_id).header.delivered_via == "print"
+    assert printed["Location"].endswith("?print=1") and _plan(clinic, plan_id).header.delivered_via == "portal"
+    # The sheet printed later is no other delivery: the plan stays in the portal, as it was recorded.
+    assert _plan(clinic, plan_id).header == delivered.header
     revision = _plan(clinic, plan_id).header.revision
     with clinic.as_user(clinic.a.nutritionist) as actor:
         with pytest.raises(Conflict) as stale:

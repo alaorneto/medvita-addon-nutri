@@ -45,12 +45,14 @@ def test_authorized_queryset_only_in_policies():
 def _samples(chart_id):
     from datetime import date
     from decimal import Decimal
+    from uuid import uuid4
 
     from applications.med_nutrition.service_api import PregnancyInput, ProfileInput
 
     return {
         "chart_id": chart_id,
         "data": ProfileInput(),
+        "encounter_id": uuid4(),
         "expected_revision": 1,
         "idempotency_key": "conjunction",
         "kind": "recall_24h",

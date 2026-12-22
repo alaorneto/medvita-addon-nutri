@@ -16,6 +16,8 @@ from django.utils.translation import gettext
 
 from skeleton.service_api import NotFound
 
+from . import common
+
 # The core's state codes that lend their tone to a chip with its own text (``status_badge:text``).
 CHIP = {"warning": "pending", "danger": "failed", "brand": "running", "success": "active", "neutral": "draft"}
 
@@ -123,13 +125,4 @@ def practice(request: HttpRequest) -> Any:
 
 def author(request: HttpRequest, user_id: UUID) -> str:
     """Who wrote a record, with the council when the professional has one; empty when the practice is unreadable."""
-    from applications.med_scheduling.service_api import SchedulingService
-
-    try:
-        people = SchedulingService().professionals(actor=request.user, active_only=False)
-    except NotFound:
-        return ""
-    found = next((item for item in people if item.user_id == user_id), None)
-    if found is None:
-        return ""
-    return f"{found.display_name} · {found.council_label}" if found.council_label else found.display_name
+    return common.author_line(request.user, user_id)

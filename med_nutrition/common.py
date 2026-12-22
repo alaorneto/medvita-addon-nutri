@@ -32,6 +32,21 @@ def day_of(actor: Any, instant: datetime) -> date:
     return instant.astimezone(ZoneInfo(clinic_timezone(actor=actor).name)).date()
 
 
+def author_line(actor: Any, user_id: Any) -> str:
+    """Who wrote a record, with the council when the professional has one; empty when the practice is unreadable."""
+    from applications.med_scheduling.service_api import SchedulingService
+    from skeleton.service_api import NotFound
+
+    try:
+        people = SchedulingService().professionals(actor=actor, active_only=False)
+    except NotFound:
+        return ""
+    found = next((item for item in people if item.user_id == user_id), None)
+    if found is None:
+        return ""
+    return f"{found.display_name} · {found.council_label}" if found.council_label else found.display_name
+
+
 def key(value: object, field: str = "idempotency_key") -> str:
     if not isinstance(value, str) or not 1 <= len(value) <= 200:
         raise InvalidInput({field: [gettext("Use uma chave de 1 a 200 caracteres.")]})

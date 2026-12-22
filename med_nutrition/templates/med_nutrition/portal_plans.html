@@ -1,0 +1,8 @@
+{% extends "skeleton/portal/base.html" %}{% load i18n skeleton_format %}
+{% block title %}{{ title }} · {% firstof organization_brand.display_name site_name %}{% endblock %}
+{% block content %}
+<nav class="breadcrumbs" aria-label="{% translate "Caminho" %}"><ol><li><a href="{% url 'web:portal-organization' organization_id %}">{% firstof organization_brand.display_name _("Portal do paciente") %}</a></li><li><span aria-current="page">{{ title }}</span></li></ol></nav>
+<div class="page-header"><div class="min-w-0"><h1>{{ title }}</h1></div></div>
+{% if plans %}<ul class="card pending-list">{% for item in plans %}<li class="pending-item"><span class="pending-text"><a class="pending-title" href="{% url route organization_id item.sysid %}">{% firstof item.patient_name item.author _("Plano alimentar") %}</a><span class="pending-detail">{% if item.patient_name %}{{ item.author }}{% endif %}{% if item.ends_on %}{% if item.patient_name and item.author %} · {% endif %}{% blocktranslate with day=item.ends_on|date:"SHORT_DATE_FORMAT" %}vale até {{ day }}{% endblocktranslate %}{% endif %}</span></span></li>{% endfor %}</ul>
+{% else %}{% url 'web:portal-organization' organization_id as home_url %}{% if foods %}{% translate "A lista aparece aqui quando a clínica entrega um plano alimentar pelo portal." as hint %}{% translate "Nenhuma lista de compras no momento" as message %}{% else %}{% translate "O plano aparece aqui quando a clínica o entrega pelo portal." as hint %}{% translate "Nenhum plano alimentar no momento" as message %}{% endif %}{% include "skeleton/web/components/empty-state.html" with message=message hint=hint icon="food"|concept_icon action_url=home_url action_label=_("Voltar ao início") %}{% endif %}
+{% endblock %}

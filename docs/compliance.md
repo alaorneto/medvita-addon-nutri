@@ -50,7 +50,7 @@ As regras são as do Medvita Core ([conformidade do Core](https://github.com/ala
 - Dado pessoal em `TableSpec.personal_fields`; conteúdo clínico (medidas, avaliações, inquéritos, planos, prescrições, restrições, orientação ao paciente, notas internas) em `sensitive_fields`.
 - Payload de evento, snapshot de notificação, log, URL, título de página e nome de arquivo nunca levam dado pessoal nem de saúde: levam `sysid`, código comercial e situação.
 - Nada é apagado fisicamente.
-- O paciente só vê o que foi publicado (RN-15): notas internas nunca saem para o portal.
+- O paciente só vê o plano finalizado, vigente e entregue pelo portal (RN-15, #105), e só quem tem o vínculo com o escopo de documentos. Notas internas, metas, energia, nutrientes, alertas e o selo nunca saem para o portal. O que ele marca na lista de compras fica no aparelho dele.
 - Fotos de evolução (RF-13, #93) são dado de saúde sensível e nunca são arquivo do Nutri. Elas vão para o armazenamento privado do núcleo como anexo do prontuário (`RecordsService.attach_to_chart`), que confere tipo e tamanho. O Nutri guarda só a referência do anexo, a pose e a data, e confere antes que o arquivo começa como JPEG ou PNG. O nome do arquivo é `evolucao-<pose>.<ext>`, sem nada do nome enviado. Cada foto mostrada grava a leitura na trilha do prontuário (`page_med_nutrition_photos`), e o Core grava o download. Retirar uma foto da comparação só marca a linha: o anexo continua no prontuário.
 
 ## Checklist NGS2 do pacote

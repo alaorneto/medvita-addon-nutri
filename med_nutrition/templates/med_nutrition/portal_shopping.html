@@ -1,0 +1,16 @@
+{% extends "skeleton/portal/base.html" %}{% load i18n static skeleton_format %}
+{% block title %}{% translate "Lista de compras" %} · {% firstof organization_brand.display_name site_name %}{% endblock %}
+{% block content %}
+<link rel="stylesheet" href="{% static 'med_nutrition/med_nutrition.css' %}">
+{% include "med_nutrition/_portal_head.html" %}
+<div class="mb-4">{% include "skeleton/web/components/segmented.html" with options=day_options label=_("Dias da lista") only %}</div>
+<div data-shopping="{{ header.sysid }}" data-days="{{ info.days }}">
+<p class="helptext mb-4" data-shopping-note hidden>{% translate "O que você marcar fica guardado só neste aparelho." %} <button type="button" class="btn btn-ghost btn-sm" data-shopping-clear hidden>{% translate "Desmarcar tudo" %}</button></p>
+{% for group in info.groups %}<section class="card mb-4" aria-labelledby="group-{{ forloop.counter }}">
+<h2 class="section-heading" id="group-{{ forloop.counter }}">{% if group.name %}{{ group.name }}{% else %}{% translate "Outros alimentos" %}{% endif %}</h2>
+<ul class="pending-list">{% for line in group.lines %}<li class="pending-item"><label class="med-nutrition-check"><input type="checkbox" value="{{ line.ref }}" autocomplete="off"><span>{{ line.name }}, {% if line.measure_count %}{{ line.measure_count|floatformat:"-1" }} × {{ line.measure_label }} ({{ line.grams|floatformat:"0g" }} g){% else %}{{ line.grams|floatformat:"0g" }} g{% endif %}</span></label></li>{% endfor %}</ul>
+</section>
+{% endfor %}
+</div>
+<script src="{% static 'med_nutrition/portal_shopping.js' %}" defer></script>
+{% endblock %}

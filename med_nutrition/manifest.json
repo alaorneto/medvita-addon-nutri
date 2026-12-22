@@ -110,7 +110,7 @@
         {
           "id": "scope",
           "kind": "custom",
-          "label": "Lista de substituição",
+          "label": "Lista do nutricionista",
           "order": 20,
           "organization_admin_only": true,
           "scope": "organization",

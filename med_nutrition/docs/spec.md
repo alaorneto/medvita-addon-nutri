@@ -200,7 +200,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 |---|---|
 | `home` | A entrada "Nutrição" do menu: leva aos modelos de plano ou, sem o espaço, à configuração |
 | `settings` | Configuração > Nutrição, "Visão geral": o que falta definir e o que está pronto; cria os modelos de atendimento |
-| `settings_scope` | "Lista de substituição": o que ele pode prescrever, com busca que não desmarca nada, e os itens próprios |
+| `settings_scope` | "Lista do nutricionista": o que ele pode prescrever, com busca que não desmarca nada, e os itens próprios |
 | `settings_validation` | "Validação": abre no que falta validar; `?show=all` mostra tudo |
 | `settings_access` | "Quem usa": os grupos que registram nutrição; a primeira vez cria o espaço |
 | `setup`, `screen_setup` | Endereços antigos, que redirecionam |

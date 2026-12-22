@@ -55,7 +55,7 @@ def test_the_tables_stay_in_the_settings_of_nutrition(clinic):
         page = client_for(clinic.a.admin).get(url(name, clinic.a))
         assert page.status_code == 200
         labels = [str(tab["label"]) for tab in page.context["settings_current"]["tabs"]]
-        assert labels == ["Nutrição", "Lista de substituição", "Validação", "Alimentos", "Quem usa"]
+        assert labels == ["Nutrição", "Lista do nutricionista", "Validação", "Alimentos", "Quem usa"]
         assert [str(tab["label"]) for tab in page.context["settings_current"]["tabs"] if tab["current"]] == [
             "Alimentos"
         ]

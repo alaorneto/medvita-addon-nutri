@@ -20,6 +20,10 @@ from django.test.utils import CaptureQueriesContext
 from django.urls import reverse
 
 from applications.med_foods.service_api import FoodService, RecipeInput
+from applications.med_nutrition.service_api import PlanItemInput, PlanService
+from applications.med_nutrition.tests.helpers import clinic_day, patient_with_chart
+from applications.med_nutrition.tests.test_plan_pages import _build
+from applications.med_nutrition.tests.test_plans import plan_setup  # noqa: F401
 from applications.med_patients.service_api import PatientService
 from applications.nutri_reference.apps import PORTAL_LINKS
 from skeleton.service_api import Forbidden, InvalidInput, NotFound
@@ -32,11 +36,6 @@ from skeleton.testing.external import (
     grant_external_access,
 )
 from tests.support import _identity
-
-from ..service_api import PlanItemInput, PlanService
-from .helpers import clinic_day, patient_with_chart
-from .test_plan_pages import _build
-from .test_plans import plan_setup  # noqa: F401
 
 ALL = ("act", "appointments", "documents", "receipts")  # the patient's and the legal representative's link
 
@@ -201,8 +200,12 @@ def test_only_the_plan_in_force_delivered_by_the_portal_opens(portal):
     assert [item.sysid for item in portal.plans()] == [newer.header.sysid]
     with clinic.as_user(clinic.a.nutritionist) as actor:
         PlanService().archive(actor=actor, plan_id=newer.header.sysid, expected_revision=newer.header.revision)
-    assert portal.closed(newer.header.sysid)
-    assert portal.closed(uuid4())
+    # The clinic's list then says the older one is in force again, and the patient reads the same.
+    assert portal.closed(newer.header.sysid) and [item.sysid for item in portal.plans()] == [final.header.sysid]
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        older = PlanService().plan(actor=actor, plan_id=final.header.sysid)
+        PlanService().archive(actor=actor, plan_id=older.header.sysid, expected_revision=older.header.revision)
+    assert portal.closed(final.header.sysid) and portal.closed(uuid4())
     empty = portal.client.get(portal.url("plan"))
     assert empty.status_code == 200 and "Nenhum plano alimentar no momento" in empty.content.decode()
     assert "Nenhuma lista de compras" in portal.client.get(portal.url("shopping")).content.decode()
@@ -356,10 +359,9 @@ def test_a_plan_of_free_text_has_no_shopping_list(portal):
 
 
 def test_the_pdf_is_the_document_of_the_chart_and_goes_to_its_trail(portal):
+    from applications.med_nutrition.tests.helpers import admin_trail
     from skeleton.testing.documents import pdf_engine_double
     from skeleton.testing.jobs import run_pending_jobs
-
-    from .helpers import admin_trail
 
     clinic = portal.clinic
     delivered = deliver(clinic, portal.build())
@@ -447,15 +449,15 @@ def test_the_cards_of_the_portal_home_pass_the_slot_contract(portal):
 
     def subject(organization):
         if organization.pk == clinic.org_b.pk:
-            from .test_slots import document_subject
+            from applications.med_nutrition.tests.test_slots import document_subject
 
             both = SimpleNamespace(clinic=clinic)
-            from .helpers import setup_workspace
+            from applications.med_nutrition.tests.helpers import setup_workspace
 
             setup_workspace(clinic, clinic.b)
             document_id = document_subject(both, organization)["document_id"]
             with clinic.as_user(clinic.b.nutritionist, organization) as actor:
-                from ..models import MealPlan
+                from applications.med_nutrition.models import MealPlan
 
                 row = MealPlan.objects.get(document_id=document_id)
                 PlanService().deliver(actor=actor, plan_id=row.pk, channel="portal", expected_revision=row.revision)
@@ -491,7 +493,7 @@ def test_the_cards_of_the_portal_home_pass_the_slot_contract(portal):
             organization=clinic.org_a,
             organization_id=clinic.org_a.pk,
         )
-    assert steps == SLOT_CONTRACT_STEPS
+    assert steps == (*SLOT_CONTRACT_STEPS,)
     assert [(card.label, card.value) for card in item.data] == [
         ("Meu plano alimentar", "Refeições e quantidades"),
         ("Lista de compras", "Para a semana"),

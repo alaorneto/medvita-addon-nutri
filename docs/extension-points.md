@@ -42,9 +42,10 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Últimas cinco avaliações (entregue, epic #19); plano vigente (planejado, epic #32) | parcial |
 | `med_patients.tabs` (Core) | `med_nutrition.nutrition_tab` | Aba Nutrição | entregue (epic #13) |
 | `med_records.chart_overview` (Core) | `med_nutrition.overview` | Perfil nutricional do prontuário (entregue, epic #13); avaliações, planos e prescrições (planejado) | parcial |
-| `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" (leva à aba Nutrição até a avaliação existir); "Plano alimentar" virá no epic #32 | entregue (epic #13) |
+| `med_records.encounter_draft_panels` (Core) | `med_nutrition.draft_card` | Ao lado do atendimento em rascunho: a avaliação desta consulta (Começar, Continuar ou Abrir), a última medida e o plano em uso. As medidas são digitadas só na avaliação. Substitui o botão de `encounter_draft_actions` (#105) | entregue |
+| `med_records.chart_actions` (Core) | `med_nutrition.new_plan` | "Novo plano alimentar" no cabeçalho do prontuário, para quem escreve nele e no espaço (#105) | entregue |
 | `med_scheduling.appointment_actions` (Core) | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento | entregue (epic #13) |
-| `med_scheduling.turn_highlights` (Core) | `med_nutrition.turn` | Início de quem atende: o peso anterior e o plano vigente que vence em até 14 dias (#104) | entregue |
+| `med_scheduling.turn_highlights` (Core) | `med_nutrition.turn` | Início, Dia e página da consulta de quem atende: o peso anterior, com a data da avaliação, e o plano vigente que vence em até 14 dias; os dois levam à aba Nutrição (#104, #105) | entregue |
 | `med_scheduling.appointment_actions` (Core) | `med_nutrition.evolution` | "Ver evolução" (16) na consulta que chegou ou está em atendimento, quando há avaliação finalizada (#104) | entregue |
 | `med_patients.home_to_finish` (Core) | `med_nutrition.home_to_finish` | Início, "Para resolver" (40): rascunhos da própria pessoa e planos dela que vencem em até 7 dias (#104) | entregue |
 | `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" no documento emitido de um plano | entregue (epic #32) |

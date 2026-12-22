@@ -3,7 +3,7 @@
 {% block content %}
 {% url 'med_nutrition_portal:plan_pdf' organization_id header.sysid as pdf_url %}{% include "med_nutrition/_portal_head.html" %}
 {% for meal in info.meals %}<section class="card mb-4" aria-labelledby="meal-{{ forloop.counter }}">
-<h2 class="section-heading" id="meal-{{ forloop.counter }}">{{ meal.label }}{% if meal.time %} · {{ meal.time|date:"H:i" }}{% endif %}</h2>
+<h2 class="section-heading" id="meal-{{ forloop.counter }}">{{ meal.label }}{% if meal.time %} · {{ meal.time }}{% endif %}</h2>
 {% if meal.free_text %}<p class="whitespace-pre-line">{{ meal.free_text }}</p>{% endif %}
 {% if meal.items %}<ul class="pending-list">{% for item in meal.items %}<li class="pending-item"><span class="pending-text"><span class="pending-title">{{ item.food_name }}, {{ item.amount }}</span>{% if item.note %}<span class="pending-detail">{{ item.note }}</span>{% endif %}{% if item.swaps %}<span class="pending-detail">{% for food, amount in item.swaps %}{% if not forloop.first %} · {% endif %}{% blocktranslate %}ou {{ food }}, {{ amount }}{% endblocktranslate %}{% endfor %}</span>{% endif %}</span></li>{% endfor %}</ul>{% endif %}
 </section>

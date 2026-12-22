@@ -1064,7 +1064,7 @@ O Business declara os encaixes do portal com `audience="external"` e sujeito `or
 | `med_patients.summary` | `med_nutrition.latest` | Mini evolução de peso (últimas 5 avaliações) e o plano vigente | Core |
 | `med_patients.tabs` | `med_nutrition.nutrition` | Aba Nutrição | Core |
 | `med_records.chart_overview` | `med_nutrition.overview` | Avaliações, planos e prescrições do prontuário | Core |
-| `med_records.encounter_draft_actions` | `med_nutrition.assess`, `med_nutrition.plan` | "Avaliação nutricional desta consulta", "Plano alimentar" | Core |
+| `med_records.encounter_draft_panels` | `med_nutrition.draft_card` | A avaliação desta consulta, a última medida e o plano em uso, ao lado do rascunho (#105) | Core |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" | Core |
 | `med_records.document_panels` | `med_nutrition.source` | "Ver plano com tabelas" | Core |
 | `med_portal.home_links` | `med_nutrition.portal_plan` | "Meu plano alimentar" e "Lista de compras" (RN-15), pelos métodos `allow_external` | Business. Sem o portal instalado, fica inerte |

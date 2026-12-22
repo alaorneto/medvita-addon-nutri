@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import date, datetime, time, timedelta
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -1633,6 +1633,23 @@ class AssessmentService(ServiceAPI):
         return tuple(
             _headline_header(row) for row in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
         )
+
+    @service_method(read_only=True, since="0.3.0")
+    def of_encounter(self, *, actor: Any, chart_id: UUID, encounter_id: UUID) -> AssessmentHeader | None:
+        """The newest assessment started from an attendance of the chart, draft or finalized; ``None`` without one.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import Assessment
+
+        policies.require_workspace(actor)
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).filter(
+            encounter_id=as_uuid(encounter_id, field="encounter_id")
+        )
+        row = _with_headline(rows, actor).order_by("-created_at", "sysid").first()
+        return _headline_header(row) if row is not None else None
 
     @service_method(read_only=True, since="0.3.0")
     def previous(self, *, actor: Any, assessment_id: UUID) -> PreviousAssessment | None:
@@ -3410,7 +3427,7 @@ class PortalPlanItemInfo:
 @dataclass(frozen=True, slots=True)
 class PortalMealInfo:
     label: str
-    time: time | None
+    time: str  # "07:30", or "" without one
     free_text: str
     items: tuple[PortalPlanItemInfo, ...]
 
@@ -4993,7 +5010,12 @@ class PlanService(ServiceAPI):
                 PortalPlanItemInfo(item.food_name, amount, item.note, tuple(swaps.get(item.pk, ())))
             )
         meals = tuple(
-            PortalMealInfo(meal.label, meal.time, meal.free_text, tuple(items.get(meal.pk, ())))
+            PortalMealInfo(
+                meal.label,
+                meal.time.strftime("%H:%M") if meal.time else "",
+                meal.free_text,
+                tuple(items.get(meal.pk, ())),
+            )
             for meal in meals_of(row)
         )
         return PortalPlanInfo(_portal_summary(row, name), meals, row.patient_guidance)

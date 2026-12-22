@@ -12,13 +12,15 @@ A contribution that shows clinical content records the read in the chart's trail
 | ``med_records.clinical_highlights`` | ``med_nutrition.clinical`` | highlight | Dietary pattern and restrictions of the profile |
 | ``med_records.chart_overview`` | ``med_nutrition.overview`` | panel, deferred | The nutrition profile of the chart |
 | ``med_scheduling.appointment_actions`` | ``med_nutrition.assess`` | action | "Avaliação nutricional" (the patient's tab until the assessment exists) |
-| ``med_records.encounter_draft_actions`` | ``med_nutrition.assess_draft`` | action | "Avaliação nutricional desta consulta" |
+| ``med_records.encounter_draft_panels`` | ``med_nutrition.draft_card`` | panel | Beside the draft: its assessment, the last measure, the plan |
+| ``med_records.chart_actions`` | ``med_nutrition.new_plan`` | action | "Novo plano alimentar" |
 | ``med_patients.header_highlights`` | ``med_nutrition.status`` | highlight | Weight and BMI, pregnancy, plan in force |
 | ``med_records.document_panels`` | ``med_nutrition.source`` | panel | The meal plan behind an issued document |
 | ``med_patients.summary`` | ``med_nutrition.latest_panel`` | panel, deferred | The last five weights |
-| ``med_scheduling.turn_highlights`` | ``med_nutrition.turn`` | highlight | Home, patient in turn: the last weight and the plan that ends |
+| ``med_scheduling.turn_highlights`` | ``med_nutrition.turn`` | highlight | Home, day and appointment, patient in turn: the last weight and the plan that ends |
 | ``med_scheduling.appointment_actions`` | ``med_nutrition.evolution`` | action | "Ver evolução", when there is one |
 | ``med_patients.home_to_finish`` | ``med_nutrition.home_to_finish`` | panel | Home: the own drafts and the plans about to end |
+| ``med_portal.home_links`` | ``med_nutrition.portal_plan`` | highlight, external | The plan and the shopping list of the patient portal |
 
 The highlight and the panel read the patient's status from ``NutritionService.patient_status``, once per
 request whatever the charts and the history (#69); the panels are deferred, out of the first response.
@@ -107,16 +109,6 @@ def _assess_fits(*, actor: Any, appointment_id: UUID) -> bool:
     return any(chart.writable for chart in charts) or bool(archives)
 
 
-def _assess_draft(*, request: Any, actor: Any, patient_id: UUID, chart_id: UUID, encounter_id: UUID) -> None:
-    """Action of the draft editor: shown to who writes the workspace and the chart (else it hides)."""
-    from applications.med_records.service_api import RecordsService
-    from skeleton.service_api import Forbidden
-
-    chart = RecordsService().chart(actor=actor, chart_id=chart_id)
-    if chart.patient_id != patient_id or not chart.writable or not _service().workspace(actor=actor).writable:
-        raise Forbidden()
-
-
 def _record_assessment_read(actor: Any, header: Any, via: str) -> None:
     record(actor, chart_id=header.chart_id, table="assessment", target_id=header.sysid, via=via)
 
@@ -127,6 +119,7 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
     The whole status comes from one call of the service, whatever the charts and the history of the patient."""
     from skeleton.system.slots import Highlight
 
+    from . import comparison
     from .calc.anthropometry import ADULT_CLASSES
 
     status = _service().patient_status(actor=actor, patient_id=patient_id)
@@ -136,12 +129,14 @@ def _status(*, request: Any, actor: Any, patient_id: UUID) -> Any:
         _record_assessment_read(actor, latest, "slot_med_nutrition_status")
         labels = {code: str(label) for _low, code, label in ADULT_CLASSES}
         if latest.weight_kg is not None:
-            items.append(Highlight(label=gettext("Peso"), value=str(latest.weight_kg), unit="kg", tone="info"))
+            items.append(
+                Highlight(label=gettext("Peso"), value=comparison.number(latest.weight_kg), unit="kg", tone="info")
+            )
         if latest.bmi is not None:
             items.append(
                 Highlight(
                     label=gettext("IMC"),
-                    value=str(latest.bmi),
+                    value=comparison.number(latest.bmi),
                     unit="kg/m²",
                     tone="info",
                     detail=labels.get(latest.bmi_class, ""),
@@ -196,6 +191,98 @@ def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | N
     return {"rows": rows, "patient_id": patient_id}
 
 
+def _draft_card(
+    *, request: Any, actor: Any, patient_id: UUID, chart_id: UUID, encounter_id: UUID
+) -> dict[str, Any] | None:
+    """Panel beside the draft of the attendance: this attendance's assessment, the last measure and the plan.
+
+    The measures are typed only in the assessment. The plan in force and the last measure are the patient's,
+    from the same read as the header highlight (``NutritionService.patient_status``)."""
+    from django.urls import reverse
+    from django.utils.formats import date_format
+
+    from applications.med_patients.service_api import clinic_local
+    from skeleton.tenancy.context import current_context
+
+    from . import comparison
+    from .clinical_page import chart_writable
+    from .service_api import AssessmentService
+
+    writable, owner = chart_writable(request, chart_id)
+    if owner != patient_id:
+        return None
+    organization_id = current_context().organization_id
+    via = "slot_med_nutrition_draft"
+    status = _service().patient_status(actor=actor, patient_id=patient_id)
+    own = AssessmentService().of_encounter(actor=actor, chart_id=chart_id, encounter_id=encounter_id)
+
+    def measured(header: Any) -> str:
+        parts = [comparison.quantity(header.weight_kg, "kg")] if header.weight_kg is not None else []
+        if header.bmi is not None:
+            parts.append(gettext("IMC %(value)s") % {"value": comparison.number(header.bmi)})
+        return " · ".join(parts)
+
+    def link(label: str, name: str, *args: Any, subject: str) -> dict[str, Any]:
+        return {"label": label, "url": reverse(name, args=(organization_id, *args)), "subject": subject}
+
+    rows: list[dict[str, Any]] = []
+    title = gettext("Avaliação desta consulta")
+    if own is not None:
+        _record_assessment_read(actor, own, via)
+        editable = own.status == "draft" and own.author_id == actor.pk
+        state = gettext("Em rascunho") if own.status == "draft" else gettext("Finalizada")
+        action = (
+            link(gettext("Continuar"), "med_nutrition:assessment_edit", own.sysid, subject=title)
+            if editable
+            else link(gettext("Abrir"), "med_nutrition:assessment", own.sysid, subject=title)
+        )
+        detail = " · ".join(part for part in (state, measured(own)) if part)
+        rows.append({"title": gettext("Desta consulta"), "detail": detail, "action": action})
+    elif writable:
+        action = link(
+            gettext("Começar"), "med_nutrition:draft_assess", patient_id, chart_id, encounter_id, subject=title
+        )
+        detail = gettext("Ainda não começou. Salve o rascunho antes.")
+        action["method"] = "post"
+        rows.append({"title": gettext("Desta consulta"), "detail": detail, "action": action})
+    shown = own.sysid if own is not None else None
+    last = next((item for item in status.assessments if item.weight_kg is not None and item.sysid != shown), None)
+    if last is not None:
+        _record_assessment_read(actor, last, via)
+        title = gettext("Última medida")
+        day = date_format(clinic_local(last.assessed_at, actor=actor), "SHORT_DATE_FORMAT")
+        action = link(gettext("Abrir"), "med_nutrition:assessment", last.sysid, subject=title)
+        rows.append({"title": title, "detail": f"{measured(last)} · {day}", "action": action})
+    plan = status.plan
+    if plan is not None:
+        record(actor, chart_id=plan.chart_id, table="mealplan", target_id=plan.sysid, via=via)
+        title = gettext("Plano %(code)s") % {"code": plan.code}
+        action = link(gettext("Abrir"), "med_nutrition:plan", plan.sysid, subject=title)
+        row = {"title": title, "detail": gettext("Em uso"), "action": action}
+        if plan.ends_on is not None:
+            row["detail"] = gettext("Vence em %(day)s") % {"day": date_format(plan.ends_on, "SHORT_DATE_FORMAT")}
+        rows.append(row)
+    elif writable:
+        title = gettext("Plano alimentar")
+        action = link(gettext("Novo"), "med_nutrition:plan_new", chart_id, subject=title)
+        rows.append({"title": title, "detail": gettext("Nenhum em uso"), "action": action})
+    if not rows:
+        return None
+    more = {
+        "label": gettext("Abrir Nutrição"),
+        "url": reverse("med_nutrition:patient_section", args=(organization_id, patient_id)),
+    }
+    return {"rows": rows, "more": more}
+
+
+def _plan_starts(*, actor: Any, patient_id: UUID, chart_id: UUID) -> bool:
+    """``visible`` of "Novo plano alimentar" in the chart's header: who writes the workspace and the chart."""
+    from . import policies
+
+    chart = policies.clinical_chart(actor=actor, chart_id=chart_id)
+    return chart.patient_id == patient_id and chart.writable and _service().workspace(actor=actor).writable
+
+
 PLAN_ENDS_SOON = 14  # Days before the end in which the plan is worth a word before the consultation.
 
 
@@ -203,6 +290,7 @@ def _turn(*, request: Any, actor: Any, appointment_id: UUID, patient_id: UUID) -
     """The patient in turn on the home of who attends: the last weight, and the plan about to end."""
     from django.utils.formats import date_format
 
+    from applications.med_patients.service_api import clinic_local
     from skeleton.system.slots import Highlight
 
     from . import common, comparison
@@ -212,7 +300,17 @@ def _turn(*, request: Any, actor: Any, appointment_id: UUID, patient_id: UUID) -
     latest = next((item for item in status.assessments if item.weight_kg is not None), None)
     if latest is not None:
         _record_assessment_read(actor, latest, "slot_med_nutrition_turn")
-        found.append(Highlight(label=gettext("Peso anterior"), value=comparison.quantity(latest.weight_kg, "kg")))
+        # The appointment page draws each highlight as a row, with its detail and the link (medvita-core#462).
+        day = date_format(clinic_local(latest.assessed_at, actor=actor), "SHORT_DATE_FORMAT")
+        found.append(
+            Highlight(
+                label=gettext("Peso anterior"),
+                value=comparison.quantity(latest.weight_kg, "kg"),
+                detail=gettext("Avaliação de %(day)s") % {"day": day},
+                href_name="med_nutrition:patient_section",
+                href_args=("patient_id",),
+            )
+        )
     plan = status.plan
     if plan is not None and plan.ends_on is not None:
         left = (plan.ends_on - common.today(actor)).days
@@ -223,6 +321,8 @@ def _turn(*, request: Any, actor: Any, appointment_id: UUID, patient_id: UUID) -
                     label=gettext("Plano vence em"),
                     value=date_format(plan.ends_on, "SHORT_DATE_FORMAT"),
                     tone="warning",
+                    href_name="med_nutrition:patient_section",
+                    href_args=("patient_id",),
                 )
             )
     return tuple(found) or None
@@ -381,12 +481,18 @@ def contributions() -> tuple[Any, ...]:
             method="post",
         ),
         made(
-            "med_records.encounter_draft_actions",
-            "med_nutrition.assess_draft",
-            _("Avaliação nutricional desta consulta"),
-            context=_assess_draft,
-            url_name="med_nutrition:draft_assess",
-            method="post",
+            "med_records.encounter_draft_panels",
+            "med_nutrition.draft_card",
+            _("Avaliação nutricional"),
+            context=_draft_card,
+            template="skeleton/web/components/action-list.html",
+        ),
+        made(
+            "med_records.chart_actions",
+            "med_nutrition.new_plan",
+            _("Novo plano alimentar"),
+            visible=_plan_starts,
+            url_name="med_nutrition:chart_plan_new",
         ),
         made("med_patients.header_highlights", "med_nutrition.status", _("Nutrição"), context=_status),
         # Below 20: beside "Atender" on the patient in turn of the home (medvita-core, "Menu e início").

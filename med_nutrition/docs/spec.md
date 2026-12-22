@@ -184,8 +184,10 @@ Registradas no Core por `register_section_type` (validadas, gravadas e seladas p
 | `med_records.clinical_highlights` | `med_nutrition.clinical` | Padrão alimentar e restrições na faixa clínica |
 | `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba; painel adiado, fora da primeira resposta (#69) |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento (leva à aba até a avaliação existir) |
-| `med_records.encounter_draft_actions` | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" no editor do rascunho |
-| `med_scheduling.turn_highlights` | `med_nutrition.turn` | Início de quem atende, paciente da vez: o peso anterior e o plano vigente que vence em até 14 dias |
+| `med_records.encounter_draft_panels` | `med_nutrition.draft_card` | Ao lado do rascunho: a avaliação desta consulta, a última medida e o plano em uso, cada um com a ação que o abre |
+| `med_records.chart_actions` | `med_nutrition.new_plan` | "Novo plano alimentar" no cabeçalho do prontuário |
+| `med_scheduling.turn_highlights` | `med_nutrition.turn` | Início, Dia e página da consulta de quem atende: o peso anterior, com a data da avaliação, e o plano vigente que vence em até 14 dias |
+| `med_portal.home_links` (externo) | `med_nutrition.portal_plan` | Início do portal do paciente: "Meu plano alimentar" e "Lista de compras" (50), só com plano a ler |
 | `med_scheduling.appointment_actions` | `med_nutrition.evolution` | "Ver evolução" (16), ao lado de "Atender" no paciente da vez, quando o paciente tem avaliação finalizada; `appointment_evolution` leva à evolução do prontuário da mais nova |
 | `med_patients.home_to_finish` | `med_nutrition.home_to_finish` | Início, "Para resolver" (40): os planos e avaliações em rascunho da própria pessoa e os planos dela que vencem em até 7 dias, até cinco de cada |
 

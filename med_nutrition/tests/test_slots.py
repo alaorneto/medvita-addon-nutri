@@ -141,7 +141,8 @@ CONTRACTS = {
     "med_nutrition.clinical": chart_subject,
     "med_nutrition.overview": chart_subject,
     "med_nutrition.assess": appointment_subject,
-    "med_nutrition.assess_draft": draft_subject,
+    "med_nutrition.draft_card": draft_subject,
+    "med_nutrition.new_plan": chart_subject,
     "med_nutrition.status": finalized_subject,
     "med_nutrition.latest_panel": finalized_subject,
     "med_nutrition.source": document_subject,
@@ -175,7 +176,7 @@ def test_every_contribution_is_registered_by_name():
 
     registered = {(item.slot, item.name) for item in app_slots()["med_nutrition"].contributions}
     assert {(item.slot, item.name) for item in contributions()} == registered
-    # The card of the patient portal is external: its contract is in test_portal.py.
+    # The card of the patient portal is external: its contract is in tests/test_portal_plan.py.
     assert {item.name for item in contributions()} == {*CONTRACTS, "med_nutrition.portal_plan"}
 
 
@@ -231,3 +232,83 @@ def test_the_patient_in_turn_shows_the_weight_and_the_plan_that_ends(clinic, mon
             monkeypatch.setattr(NutritionService, "patient_status", lambda self, *, _found=status, **_values: _found)
             monkeypatch.setattr(slots, "record", lambda *_args, **_values: None)
             assert len(slots._turn(actor=actor, **values)) == count
+
+
+def test_the_card_beside_the_draft_starts_continues_and_opens(both):
+    """``med_records.encounter_draft_panels``: the assessment of the attendance, the last measure and the plan."""
+    from datetime import timedelta
+
+    from django.test import Client
+    from django.urls import reverse
+
+    from skeleton.testing.slots import render_slot_for
+
+    from ..service_api import AssessmentService, PlanService
+    from .helpers import clinic_day
+
+    clinic = both.clinic
+    actor_user = both.person
+    subject = draft_subject(both, clinic.org_a)
+
+    def card():
+        return render_slot_for(
+            "med_records.encounter_draft_panels", actor=actor_user, organization=clinic.org_a, **subject
+        )
+
+    start = reverse("med_nutrition:draft_assess", args=(clinic.a.pk, *subject.values()))
+    new_plan = reverse("med_nutrition:plan_new", args=(clinic.a.pk, subject["chart_id"]))
+    html = card()
+    assert "Ainda não começou" in html and f'action="{start}"' in html and new_plan in html
+    assert "Última medida" not in html and "Abrir Nutrição" in html
+    client = Client()
+    client.force_login(actor_user)
+    opened = client.post(start)
+    assert opened.status_code == 302
+    html = card()
+    assert "Em rascunho" in html and "Continuar" in html and opened["Location"] in html and start not in html
+    from decimal import Decimal
+
+    with clinic.as_user(actor_user) as actor:
+        service = AssessmentService()
+        header = service.of_encounter(actor=actor, chart_id=subject["chart_id"], encounter_id=subject["encounter_id"])
+        info = service.set_measures(
+            actor=actor,
+            assessment_id=header.sysid,
+            measures=(("weight_kg", Decimal("73")), ("height_cm", Decimal("165"))),
+            expected_revision=header.revision,
+        )
+        service.finalize(actor=actor, assessment_id=header.sysid, expected_revision=info.header.revision)
+        assert service.of_encounter(actor=actor, chart_id=subject["chart_id"], encounter_id=uuid4()) is None
+        plan = PlanService().draft(
+            actor=actor,
+            chart_id=subject["chart_id"],
+            kind="free",
+            starts_on=clinic_day(),
+            ends_on=clinic_day() + timedelta(days=5),
+            idempotency_key="card",
+        )
+        plan = PlanService().add_meal(
+            actor=actor,
+            plan_id=plan.header.sysid,
+            label="Almoço",
+            free_text="Prato colorido.",
+            expected_revision=plan.header.revision,
+        )
+        PlanService().finalize(actor=actor, plan_id=plan.header.sysid, expected_revision=plan.header.revision)
+    html = card()
+    assert "Finalizada" in html and "73 kg" in html and "Última medida" not in html  # the same measure, once
+    assert plan.header.code in html and "Vence em" in html and new_plan not in html
+    page = client.get(reverse("med_records:encounter_edit", args=(clinic.a.pk, subject["encounter_id"])))
+    assert page.status_code == 200 and "Avaliação nutricional" in page.content.decode()
+    tab = client.get(reverse("med_records:patient_section", args=(clinic.a.pk, subject["patient_id"])))
+    address = reverse("med_nutrition:chart_plan_new", args=(clinic.a.pk, subject["patient_id"], subject["chart_id"]))
+    assert address in tab.content.decode() and client.get(address)["Location"] == new_plan
+    assert client.get(address.replace(str(subject["patient_id"]), str(uuid4()))).status_code == 404
+    # "Antes de atender", on the appointment's page (medvita-core#462): the weight and the plan, each with its link.
+    appointment = arrived_appointment(clinic, clinic.a, subject["patient_id"])
+    reader = Client()
+    reader.force_login(clinic.a.nutritionist)
+    before = reader.get(reverse("med_scheduling:appointment-before", args=(clinic.a.pk, appointment.sysid)))
+    text = before.content.decode()
+    assert "Peso anterior" in text and "73 kg" in text and "Avaliação de" in text and "Plano vence em" in text
+    assert reverse("med_nutrition:patient_section", args=(clinic.a.pk, subject["patient_id"])) in text

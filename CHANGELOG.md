@@ -2,6 +2,20 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.3.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.2.0...v0.3.0) — 2026-12-22
+
+### ⚠ Mudanças incompatíveis
+
+- **deps:** run on the core v0.41.0 and the Medvita Core v0.31.0 (PR [#108](https://github.com/alaorneto/medvita-addon-nutri/pull/108)) — `!` em 71d4c9b: run on the core v0.40.0 and the Medvita Core v0.29.0; BREAKING CHANGE em 71d4c9b: the add-on no longer installs next to Skeleton 0.39 or; `!` em 0bf6d58: run on the core v0.41.0 and the Medvita Core v0.30.0; BREAKING CHANGE em 0bf6d58: the add-on no longer installs next to Skeleton 0.40 or; `!` em 4c02c3e: run on the Medvita Core v0.31.0; BREAKING CHANGE em 4c02c3e: the add-on no longer installs next to Medvita Core; `!` em título do PR: run on the core v0.41.0 and the Medvita Core v0.31.0; label `breaking-change`; As apps passam a exigir o núcleo 0.41 e o Medvita Core 0.31 e deixam de instalar ao lado do núcleo 0.29 e do Core 0.15, aceitos pela v0.2.0; o código das apps não muda
+
+### Documentação
+
+- Trocar as referências ao Medvita Pro pelo Medvita Business ([#101](https://github.com/alaorneto/medvita-addon-nutri/issues/101)) — PR [#102](https://github.com/alaorneto/medvita-addon-nutri/pull/102)
+
+### Manutenção
+
+- Subir o add-on para o núcleo v0.41.0 e o Medvita Core v0.31.0 ([#107](https://github.com/alaorneto/medvita-addon-nutri/issues/107)) — PR [#108](https://github.com/alaorneto/medvita-addon-nutri/pull/108)
+
 ## [0.2.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.1.0...v0.2.0) — 2026-12-16
 
 ### ⚠ Mudanças incompatíveis

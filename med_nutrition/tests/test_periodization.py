@@ -180,27 +180,22 @@ def test_rf34_a_plan_and_a_prescription_from_the_phase(athlete):
             service().phase_targets(actor=actor, phase_id=phase.sysid, chart_id=other.sysid)
     client = Client()
     client.force_login(clinic.a.nutritionist)
-    page = client.get(reverse("med_nutrition:plan_new", args=(clinic.a.pk, chart.sysid)), {"phase": str(phase.sysid)})
-    assert page.status_code == 200
-    initial = page.context["form"].initial
-    assert (initial["protein_g"], initial["target_kcal"], initial["training_phase"]) == (112, 3200, phase.sysid)
-    created = client.post(
-        reverse("med_nutrition:plan_new", args=(clinic.a.pk, chart.sysid)),
-        {
-            "kind": "calculated",
-            "title": "Base",
-            "food_source": "",
-            "targets_from": "",
-            "target_kcal": "3200",
-            "protein_g": "112",
-            "carbohydrate_g": "490",
-            "lipid_g": "84",
-            "training_phase": str(phase.sysid),
-        },
-    )
+    new = reverse("med_nutrition:plan_new", args=(clinic.a.pk, chart.sysid))
+    page = client.get(new, {"phase": str(phase.sysid)})
+    chosen = f"phase:{phase.sysid}"
+    assert page.status_code == 200 and page.context["form"]["targets_from"].value() == chosen
+    assert "3.200 kcal" in page.content.decode() and "112 g" in page.content.decode()
+    created = client.post(new, {"start": "blank", "kind": "calculated", "targets_from": chosen})
     assert created.status_code == 302
-    rx_page = client.get(reverse("med_nutrition:prescription_new", args=(clinic.a.pk, chart.sysid)))
-    assert [row["phase"].sysid for row in rx_page.context["phases"]] == [phase.sysid]
+    started = client.post(reverse("med_nutrition:prescription_new", args=(clinic.a.pk, chart.sysid)))
+    assert started.status_code == 302
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        plan = PlanService().plan(actor=actor, plan_id=created["Location"].rstrip("/").split("/")[-2])
+        opened = PrescriptionService().prescription(
+            actor=actor, prescription_id=started["Location"].rstrip("/").split("/")[-2]
+        )
+    assert (plan.training_phase_id, plan.target_kcal, dict(plan.target_macros)["protein_g"]) == (phase.sysid, 3200, 112)
+    assert opened.training_phase_id == phase.sysid  # the phase of today
 
 
 def test_rf34_reception_and_organization_b_get_not_found(athlete):
@@ -232,7 +227,8 @@ def test_rf34_the_pages(athlete):
     assert listing.status_code == 200 and "Maratona de abril" in listing.content.decode()
     address = reverse("med_nutrition:periodization", args=(clinic.a.pk, info.sysid))
     page = client.get(address)
-    assert page.status_code == 200 and "Novo plano com estas metas" in page.content.decode()
+    text = page.content.decode()
+    assert page.status_code == 200 and "Novo plano da fase Base" in text and "7 g/kg" in text and "70 kg" in text
     today = clinic_day()
     added = client.post(
         address,
@@ -247,5 +243,60 @@ def test_rf34_the_pages(athlete):
     )
     assert added.status_code == 302
     assert [phase.label for phase in client.get(address).context["info"].phases] == ["Base", "Polimento"]
+    assert "A próxima, Polimento, começa em" in client.get(address).content.decode()
+    end = reverse("med_nutrition:periodization_active", args=(clinic.a.pk, info.sysid))
+    assert "Nenhuma fase conta mais como vigente" in client.get(end).content.decode()
+    revision = client.get(address).context["info"].revision
+    assert client.post(end, {"active": "0", "revision": revision}).status_code == 302
+    assert "Reabrir periodização" in client.get(address).content.decode()
     client.force_login(clinic.a.reception)
     assert client.get(address).status_code == 404
+
+
+def test_the_pages_read_the_same_for_one_cycle_and_for_many(athlete):
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    clinic, chart, info = athlete
+    client = Client()
+    client.force_login(clinic.a.nutritionist)
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        draft = AssessmentService().start(actor=actor, chart_id=chart.sysid, idempotency_key="draft")
+    addresses = [
+        reverse("med_nutrition:periodizations", args=(clinic.a.pk, chart.sysid)),
+        reverse("med_nutrition:plan_new", args=(clinic.a.pk, chart.sysid)),
+        reverse("med_nutrition:assessment_energy", args=(clinic.a.pk, draft.header.sysid)),
+    ]
+
+    def statements():
+        counts = []
+        for address in addresses:
+            client.get(address)
+            with CaptureQueriesContext(connection) as captured:
+                assert client.get(address).status_code == 200
+            counts.append(len(captured))
+        return counts
+
+    before = statements()
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        for number in range(4):
+            cycle = service().create(
+                actor=actor, chart_id=chart.sysid, title=f"C{number}", idempotency_key=f"c{number}"
+            )
+            service().add_phase(
+                actor=actor,
+                periodization_id=cycle.sysid,
+                data=_phase(100 + number * 10, 105 + number * 10),
+                expected_revision=cycle.revision,
+            )
+            older = AssessmentService().start(actor=actor, chart_id=chart.sysid, idempotency_key=f"m{number}")
+            older = AssessmentService().set_measures(
+                actor=actor,
+                assessment_id=older.header.sysid,
+                measures=(("weight_kg", Decimal(71 + number)), ("height_cm", Decimal(178))),
+                expected_revision=older.header.revision,
+            )
+            AssessmentService().finalize(
+                actor=actor, assessment_id=older.header.sysid, expected_revision=older.header.revision
+            )
+    assert statements() == before

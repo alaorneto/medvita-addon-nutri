@@ -44,6 +44,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `med_records.chart_overview` (Core) | `med_nutrition.overview` | Perfil nutricional do prontuário (entregue, epic #13); avaliações, planos e prescrições (planejado) | parcial |
 | `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" (leva à aba Nutrição até a avaliação existir); "Plano alimentar" virá no epic #32 | entregue (epic #13) |
 | `med_scheduling.appointment_actions` (Core) | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento | entregue (epic #13) |
+| `med_scheduling.turn_highlights` (Core) | `med_nutrition.turn` | Início de quem atende: o peso anterior e o plano que venceu ou vence em até 14 dias (#104) | entregue; inerte até o Core que declara o encaixe (medvita-core#460) |
 | `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" no documento emitido de um plano | entregue (epic #32) |
 | `med_portal.patient_home` (Business) | `med_nutrition.published_plan` | O plano publicado ao paciente (RN-15) | pendente até o portal do Business existir (epic #48) |
 | `med_portal.patient_menu` (Business) | `med_nutrition.plan_tab` | "Meu plano alimentar" | pendente até o portal do Business existir (epic #48) |

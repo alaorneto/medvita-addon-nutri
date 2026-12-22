@@ -2,14 +2,15 @@
 {% block extrahead %}<link rel="stylesheet" href="{% static 'med_nutrition/med_nutrition.css' %}">{% endblock %}
 {% block content %}
 <p class="med-nutrition-no-print mb-4"><a href="{% url 'med_nutrition:plan' organization_id info.header.sysid %}">{% translate "Voltar ao plano" %}</a> · {% translate "Use a impressão do navegador (Ctrl+P)." %}</p>
+{% if not info.sealed %}<div class="message warning mb-4" role="status">{% include "skeleton/web/components/icon.html" with name="warning" %}<p class="min-w-0">{% translate "Rascunho: ainda pode mudar. Entregue ao paciente só o plano finalizado." %}</p></div>{% endif %}
+{# What the patient takes home (#105): what to eat and when. No target, nutrient, table or alert. #}
 <article class="print-page">
 {% if practice %}<header class="mb-6"><p><strong>{{ practice.legal_name|default:practice.name }}</strong></p><p>{% if practice.address %}{{ practice.address }}{% endif %}{% if practice.city %} · {{ practice.city }}/{{ practice.state }}{% endif %}{% if practice.phone %} · {{ practice.phone }}{% endif %}</p></header>{% endif %}
-<h1>{% translate "Plano alimentar" %} <span translate="no">{{ info.header.code }}</span></h1>
-{% if info.header.title %}<p>{{ info.header.title }}</p>{% endif %}
-{% if info.target_kcal %}<p>{% translate "Meta" %}: {{ info.target_kcal }} kcal/dia</p>{% endif %}
-{% include "med_nutrition/_plan_meals.html" %}
+<h1>{% if info.header.title %}{{ info.header.title }}{% else %}{% translate "Plano alimentar" %}{% endif %}</h1>
+<p class="mb-6">{% if patient %}{{ patient.display_name }}{% endif %}{% if patient and dates %} · {% endif %}{{ dates }}</p>
+{% for row in meals %}<h2 class="section-heading">{{ row.title }}</h2>{% if info.header.kind == "free" %}<p class="whitespace-pre-line mb-6">{{ row.meal.free_text }}</p>{% else %}<ul class="list-disc ps-5 mb-6">{% for line in row.items %}<li>{{ line.item.food_name }}, {{ line.amount }}{% for option in line.options %}; {% translate "ou" %} {{ option }}{% endfor %}{% if line.item.note %}. {{ line.item.note }}{% endif %}</li>{% endfor %}</ul>{% endif %}{% endfor %}
 {% if info.patient_guidance %}<h2 class="section-heading">{% translate "Orientações" %}</h2><p class="whitespace-pre-line mb-6">{{ info.patient_guidance }}</p>{% endif %}
 {% if author_line %}<div class="signature-block"><p class="signature-line">{{ author_line }}</p><p class="helptext">{% translate "Assinatura e carimbo" %}</p></div>{% endif %}
-{% if info.sealed %}<footer class="mt-6 helptext"><p>{% translate "Plano" %} <span translate="no">{{ info.header.code }}</span> · {% translate "Selo" %}: <span translate="no">{{ info.seal_digest }}</span></p></footer>{% endif %}
+{% if info.sealed %}<footer class="mt-6 helptext"><p><span translate="no">{{ info.header.code }}</span></p></footer>{% endif %}
 </article>
 {% endblock %}

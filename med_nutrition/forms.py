@@ -99,14 +99,14 @@ class ProfileForm(forms.Form):
         choices=Restriction.choices,
         required=False,
         widget=forms.CheckboxSelectMultiple,
-        help_text=_("Para receber alerta no plano, registre como alergia."),
+        help_text=_("Lactose e glúten geram aviso no plano. Alergia fica no prontuário."),
     )
     intolerances = forms.CharField(
         label=_("Intolerâncias"),
         required=False,
         max_length=2000,
         widget=forms.Textarea(attrs={"rows": 2}),
-        help_text=_("Não gera alerta no plano."),
+        help_text=_("O plano avisa quando reconhece o alimento pelo nome."),
     )
     preferences = forms.CharField(
         label=_("Preferências e aversões"), required=False, max_length=2000, widget=forms.Textarea(attrs={"rows": 2})

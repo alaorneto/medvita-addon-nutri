@@ -1,0 +1,6 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Salvar como modelo" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{{ page_title }}</h1><p class="page-description">{% translate "O modelo leva as refeições e os alimentos. Nada do paciente vai junto: metas, notas e orientações ficam de fora." %}</p></div></div>
+<form method="post" class="card">{% csrf_token %}{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
+<div class="form-actions"><a class="btn btn-secondary" href="{{ plan_url }}">{% translate "Cancelar" %}</a><button type="submit" class="btn btn-primary">{% translate "Salvar modelo" %}</button></div></form>
+{% endblock %}

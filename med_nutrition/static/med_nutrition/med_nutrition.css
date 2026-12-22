@@ -16,5 +16,5 @@
 }
 
 /* Meal plan editor and printout. */
-.med-nutrition-quantity { width: 6rem; }
+.med-nutrition-quantity { width: 5.5rem; min-width: 0; }
 @media print { .med-nutrition-no-print { display: none; } }

@@ -43,8 +43,8 @@ def test_the_tab_says_where_the_person_is(clinic, chart_of, page_of, subtests): 
         panel = page.context["panel"]
         assert panel["eyebrow"] == "Primeira consulta" and panel["primary"]["label"] == "Nova avaliação"
         body = page.content.decode()
-        # Only the profile to fill in, never four empty lists; the intolerance says it alerts nothing.
-        assert "<table" not in body and "Salvar perfil" in body and "Não gera alerta no plano" in body
+        # Only the profile to fill in, never four empty lists; the intolerance says what it does in the plan.
+        assert "<table" not in body and "Salvar perfil" in body and "O plano avisa quando reconhece" in body
         assert client_for(clinic.a.reception).get(page.wsgi_request.path).status_code == 404
     with subtests.test("measured, with the change and the wanted weight"):
         with clinic.as_user(clinic.a.nutritionist) as actor:

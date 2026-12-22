@@ -1,0 +1,1 @@
+{% load i18n nutrition_validation %}{% if alert_lines %}<div class="message warning mb-6" role="status">{% include "skeleton/web/components/icon.html" with name="warning" %}<div class="min-w-0">{% for line in alert_lines %}<p>{{ line }}</p>{% endfor %}<p class="mt-2">{% validation_badge "refdata" "supplement_ingredients" "v1" detail=True %}</p></div></div>{% endif %}

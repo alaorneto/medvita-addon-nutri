@@ -23,6 +23,15 @@ STATES = {
         "published": (_("Publicado"), "success"),
         "archived": (_("Arquivado"), "neutral"),
     },
+    # How a plan is read in the patient's list (#104): a finalized plan by its validity and its successor.
+    "med_nutrition.plan_use": {
+        "draft": DRAFT,
+        "current": (_("Vigente"), "success"),
+        "future": (_("A começar"), "brand"),
+        "expired": (_("Vencido"), "warning"),
+        "superseded": (_("Substituído"), "neutral"),
+        "archived": (_("Arquivado"), "neutral"),
+    },
     "med_nutrition.prescription": {"draft": DRAFT, "issued": (_("Emitida"), "success")},
     "med_nutrition.survey": {"draft": DRAFT, "final": (_("Finalizado"), "success")},
     # A formula or reference data confirmed by a professional of the organization (G1, 2026-12-15).
@@ -34,9 +43,22 @@ STATES = {
         "ended": (_("Encerrada"), "neutral"),
         "current": (_("Vigente"), "brand"),
     },
+    # A weighing against the IOM range of its gestational age (#104).
+    "med_nutrition.gain": {
+        "below": (_("Abaixo da faixa"), "warning"),
+        "within": (_("Dentro da faixa"), "success"),
+        "above": (_("Acima da faixa"), "warning"),
+    },
+    # What the clinic still has to decide before using the app (#104, Configuração > Nutrição).
+    "med_nutrition.setting": {
+        "todo": (_("Falta fazer"), "danger"),
+        "partial": (_("Falta concluir"), "warning"),
+        "optional": (_("Opcional"), "neutral"),
+        "done": (_("Feito"), "success"),
+    },
     "med_nutrition.validation": {
-        "validated": (_("Validado pela organização"), "success"),
-        "not_validated": (_("Não validado pela organização"), "warning"),
+        "validated": (_("Validado pela clínica"), "success"),
+        "not_validated": (_("Não validado pela clínica"), "warning"),
     },
     # Adequacy of an intake against the DRI: below the EAR or above the UL is out of bounds, between
     # the EAR and the RDA or above the CDRR needs attention, no reference says nothing.
@@ -62,7 +84,7 @@ MARKERS = {
     # An item of a prescription that the organization's selection does not allow this professional.
     "med_nutrition.scope": {
         "outside": (_("Fora do que você pode prescrever"), "danger"),
-        "custom": (_("Próprio da organização"), "neutral"),
+        "custom": (_("Próprio da clínica"), "neutral"),
     },
 }
 

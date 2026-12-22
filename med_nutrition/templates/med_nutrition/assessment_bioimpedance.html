@@ -1,18 +1,18 @@
 {% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Importar bioimpedância" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
 {% block content %}
-<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% translate "Avaliação" %} <span translate="no">{{ info.header.code }}</span></a></p><h1>{% translate "Importar bioimpedância" %}</h1><p class="page-description">{% translate "Envie o CSV exportado do aparelho no formato abaixo. Entra na avaliação a medição mais recente dos 7 dias até a data da avaliação; uma importação nova substitui a anterior, e as medidas da avaliação não mudam." %}</p></div>
-<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-secondary" href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% translate "Voltar à avaliação" %}</a></nav></div>
-{% if report %}{% if report.used_line is None %}<div class="alert alert-warning mb-4" role="status">{% include "skeleton/web/components/icon.html" with name="warning" %}<p class="min-w-0">{% blocktranslate count counter=report.valid_lines %}{{ counter }} linha válida, mas nenhuma com data nos 7 dias até a avaliação: nada foi gravado.{% plural %}{{ counter }} linhas válidas, mas nenhuma com data nos 7 dias até a avaliação: nada foi gravado.{% endblocktranslate %}</p></div>{% endif %}
-<h2 class="section-heading" id="refused-heading">{% translate "Linhas recusadas" %}</h2>
-<div class="table-scroll table-stack mb-6"><table aria-labelledby="refused-heading">
-<thead><tr><th scope="col" class="col-number">{% translate "Linha" %}</th><th scope="col">{% translate "Coluna" %}</th><th scope="col">{% translate "Motivo" %}</th></tr></thead>
-<tbody>{% for item in refusals %}<tr><td class="col-number" data-label="{% translate "Linha" %}">{{ item.line }}</td><td data-label="{% translate "Coluna" %}"><span translate="no">{{ item.column }}</span></td><td data-label="{% translate "Motivo" %}">{{ item.reason }}</td></tr>
-{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=3 message=_("Nenhuma linha recusada.") icon="files"|concept_icon %}{% endfor %}</tbody></table></div>{% endif %}
-<form method="post" enctype="multipart/form-data" class="card max-w-3xl mb-6">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{% translate "Importar bioimpedância" %}</h1><p class="page-description">{% translate "Vale a medição mais recente dos 7 dias até a avaliação." %}</p></div></div>
+{% include "med_nutrition/_patient_bar.html" %}
+{% if report and report.used_line is None %}<div class="message warning mb-6" role="status">{% include "skeleton/web/components/icon.html" with name="warning" %}<div class="min-w-0">{% if report.valid_lines %}{% translate "Nenhuma medição do arquivo é dos últimos 7 dias. Nada foi gravado." %}{% else %}{% translate "Nenhuma linha do arquivo pôde ser lida. Nada foi gravado." %}{% endif %}</div></div>{% endif %}
+<form method="post" enctype="multipart/form-data" class="card mb-6">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
 {% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
-<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Importar o arquivo" %}</button></div></form>
-<h2 class="section-heading">{% translate "Formato do arquivo" %}</h2>
-<div class="card max-w-3xl mb-6"><p class="mb-2">{% translate "Primeira linha com os nomes das colunas, uma medição por linha, separador vírgula ou ponto e vírgula (com ponto e vírgula, a vírgula decimal vale). Obrigatórias: data e gordura_pct. Uma coluna fora da lista recusa o arquivo." %}</p>
-<p><code translate="no">{{ columns|join:";" }}</code></p>
-<p class="helptext mt-2">{% translate "Com o peso e a gordura, a massa gorda e a massa magra que faltarem são calculadas pela definição (peso × gordura ÷ 100; peso − massa gorda)." %}</p></div>
+<p class="helptext mt-2">{% translate "Uma importação nova substitui a anterior. As medidas da avaliação não mudam." %}</p>
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% include "skeleton/web/components/icon.html" with name="arrow-left" class="size-4" only %}{% translate "Voltar" %}</a><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="arrow-up-tray" class="size-4" only %}{% translate "Importar arquivo" %}</button></div></form>
+{% if refusals %}<h2 class="section-heading" id="refused-heading">{% translate "Linhas recusadas" %}</h2>
+<div class="table-scroll table-stack mb-6"><table aria-labelledby="refused-heading">
+<thead><tr><th scope="col" class="col-num">{% translate "Linha" %}</th><th scope="col">{% translate "Coluna" %}</th><th scope="col">{% translate "Motivo" %}</th></tr></thead>
+<tbody>{% for item in refusals %}<tr><td class="col-num" data-label="{% translate "Linha" %}">{{ item.line }}</td><td data-label="{% translate "Coluna" %}"><span class="cell-primary" translate="no">{{ item.column }}</span></td><td data-label="{% translate "Motivo" %}">{{ item.reason }}</td></tr>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=3 message=_("Nenhuma linha recusada.") hint=_("Todas as linhas do arquivo foram lidas.") icon="files"|concept_icon %}{% endfor %}</tbody></table></div>{% endif %}
+<section class="card" aria-labelledby="format-heading"><h2 class="section-heading" id="format-heading">{% translate "Formato do arquivo" %}</h2><p class="mb-2">{% translate "CSV com os nomes das colunas na primeira linha e uma medição por linha. Só data e gordura_pct são obrigatórias." %}</p>
+<p class="break-words"><code translate="no">{{ columns|join:";" }}</code></p>
+<p class="helptext mt-2">{% translate "Separe por vírgula ou ponto e vírgula. Com o peso e a gordura, a massa gorda e a massa magra que faltarem são calculadas pela definição." %}</p></section>
 {% endblock %}

@@ -89,3 +89,22 @@ def test_the_charts_keep_the_state_tones_for_states():
     for tone in ("success", "warning", "danger"):
         assert f"--color-{tone}" not in css, tone
     assert "--color-fg-brand" in css
+
+
+def test_no_time_element_inside_an_attribute():
+    # `moment` writes <time>, whose quotes close the attribute it is in: an attribute takes the plain `date`.
+    inside = re.compile(r"""\b(?:data-label|alt|title|aria-label|value|placeholder)="[^">]*\{\{[^}]*\|moment""")
+    found = [path.name for path in TEMPLATES if inside.search(path.read_text(encoding="utf-8"))]
+    assert not found, found
+
+
+def test_every_date_input_has_the_value_the_browser_reads():
+    # The browser empties an <input type="date"> with a localized value, and saving the form erases the date.
+    found = [
+        f"{path.name}:{number}"
+        for app in APPS
+        for path in (ROOT / app).glob("*.py")
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "DateInput(" in line and 'format="%Y-%m-%d"' not in line
+    ]
+    assert not found, found

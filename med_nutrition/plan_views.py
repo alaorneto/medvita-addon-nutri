@@ -124,8 +124,12 @@ class PlanNewForm(forms.Form):
     protein_g = forms.IntegerField(label=_("Proteína (g/dia)"), required=False, min_value=0, max_value=2000)
     carbohydrate_g = forms.IntegerField(label=_("Carboidrato (g/dia)"), required=False, min_value=0, max_value=2000)
     lipid_g = forms.IntegerField(label=_("Lipídio (g/dia)"), required=False, min_value=0, max_value=2000)
-    starts_on = forms.DateField(label=_("Início"), required=False, widget=forms.DateInput(attrs={"type": "date"}))
-    ends_on = forms.DateField(label=_("Fim"), required=False, widget=forms.DateInput(attrs={"type": "date"}))
+    starts_on = forms.DateField(
+        label=_("Início"), required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
+    )
+    ends_on = forms.DateField(
+        label=_("Fim"), required=False, widget=forms.DateInput(format="%Y-%m-%d", attrs={"type": "date"})
+    )
     training_phase = forms.UUIDField(required=False, widget=forms.HiddenInput)
 
     def __init__(self, *args, energy_choices=(), **kwargs):

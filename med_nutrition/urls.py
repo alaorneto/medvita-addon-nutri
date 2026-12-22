@@ -5,6 +5,7 @@ from django.urls import path
 from . import (
     assessment_views,
     energy_views,
+    patient_views,
     periodization_views,
     photo_views,
     plan_views,
@@ -22,8 +23,8 @@ urlpatterns = [
     path("settings/scope/", views.settings_scope, name="settings_scope"),
     path("settings/validation/", views.settings_validation, name="settings_validation"),
     path("templates/create/", views.templates_create, name="templates_create"),
-    path("patients/<uuid:patient_id>/", views.patient_section, name="patient_section"),
-    path("patients/<uuid:patient_id>/charts/<uuid:chart_id>/profile/", views.profile_save, name="profile_save"),
+    path("patients/<uuid:patient_id>/", patient_views.patient_section, name="patient_section"),
+    path("patients/<uuid:patient_id>/charts/<uuid:chart_id>/profile/", patient_views.profile, name="profile"),
     path("appointments/<uuid:appointment_id>/assess/", assessment_views.appointment_assess, name="appointment_assess"),
     path(
         "patients/<uuid:patient_id>/charts/<uuid:chart_id>/encounters/<uuid:encounter_id>/assess/",
@@ -33,6 +34,7 @@ urlpatterns = [
     path("charts/<uuid:chart_id>/assessments/new/", assessment_views.assessment_new, name="assessment_new"),
     path("charts/<uuid:chart_id>/evolution/", assessment_views.evolution_chart, name="evolution_chart"),
     path("charts/<uuid:chart_id>/pregnancy/", energy_views.pregnancy, name="pregnancy"),
+    path("charts/<uuid:chart_id>/pregnancy/end/", energy_views.pregnancy_end, name="pregnancy_end"),
     path("charts/<uuid:chart_id>/photos/", photo_views.photos, name="photos"),
     path("charts/<uuid:chart_id>/periodization/", periodization_views.periodizations, name="periodizations"),
     path("periodization/<uuid:periodization_id>/", periodization_views.periodization, name="periodization"),

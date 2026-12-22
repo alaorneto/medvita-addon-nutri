@@ -11,14 +11,13 @@ import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from applications.med_records.service_api import RecordsService
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound
 from skeleton.testing.service_api import assert_service_contract
 
 from ..service_api import AssessmentService, PhotoService
-from .helpers import admin_trail, patient_with_chart, png_bytes, setup_workspace
+from .helpers import admin_trail, clinic_day, patient_with_chart, png_bytes, setup_workspace
 
 
 def service():
@@ -38,7 +37,7 @@ def _add(actor, chart, pose="front", days_ago=0, **values):
         actor=actor,
         chart_id=chart.sysid,
         pose=pose,
-        taken_on=timezone.localdate() - timedelta(days=days_ago),
+        taken_on=clinic_day() - timedelta(days=days_ago),
         stream=io.BytesIO(png_bytes()),
         idempotency_key=values.pop("idempotency_key", uuid4().hex),
         **values,
@@ -84,7 +83,7 @@ def test_rf13_the_photo_is_an_attachment_of_the_chart(photo_chart):
     ("values", "field"),
     [
         ({"pose": "top"}, "pose"),
-        ({"taken_on": date.today() + timedelta(days=2)}, "taken_on"),
+        ({"taken_on": clinic_day() + timedelta(days=2)}, "taken_on"),
         ({"note": "x" * 201}, "note"),
         ({"stream": io.BytesIO(b"GIF89a fake")}, "file"),
         ({"stream": io.BytesIO(b"%PDF-1.4 not a photo")}, "file"),
@@ -95,7 +94,7 @@ def test_rf13_invalid_photo_names_the_field(photo_chart, values, field):
     data = {
         "chart_id": chart.sysid,
         "pose": "front",
-        "taken_on": timezone.localdate(),
+        "taken_on": clinic_day(),
         "stream": io.BytesIO(png_bytes()),
         "idempotency_key": "bad",
         **values,
@@ -150,10 +149,10 @@ def test_rf13_the_page_sends_and_compares_by_pose(photo_chart):
     sent = client.post(
         address,
         {
-            "pose": "front",
-            "taken_on": timezone.localdate().isoformat(),
+            "taken_on": clinic_day().isoformat(),
             "note": "",
-            "file": SimpleUploadedFile("Maria Silva frente.png", png_bytes(), content_type="image/png"),
+            "side": SimpleUploadedFile("Maria Silva perfil.png", png_bytes(), content_type="image/png"),
+            "front": SimpleUploadedFile("Maria Silva frente.png", png_bytes(), content_type="image/png"),
         },
     )
     assert sent.status_code == 302 and sent["Location"].endswith("?pose=front")
@@ -167,13 +166,17 @@ def test_rf13_the_page_sends_and_compares_by_pose(photo_chart):
     refused = client.post(
         address,
         {
-            "pose": "front",
-            "taken_on": timezone.localdate().isoformat(),
-            "file": SimpleUploadedFile("x.png", b"not an image", content_type="image/png"),
+            "taken_on": clinic_day().isoformat(),
+            "front": SimpleUploadedFile("ok.png", png_bytes(), content_type="image/png"),
+            "back": SimpleUploadedFile("x.png", b"not an image", content_type="image/png"),
         },
     )
-    assert refused.status_code == 200 and refused.context["form"].errors
-    side = client.get(address, {"pose": "side"})
-    assert side.context["shown"] == []
+    assert refused.status_code == 400 and "back" in refused.context["form"].errors
+    empty = client.post(address, {"taken_on": clinic_day().isoformat()})
+    assert empty.status_code == 400 and "ao menos uma pose" in empty.content.decode()
+    # All the poses of a submission or none: the valid front of the refused one is not there.
+    listed = client.get(address, {"pose": "side"})
+    assert len(listed.context["shown"]) == 1
+    assert [len(day["poses"]) for day in listed.context["days"]] == [2, 1, 1]
     client.force_login(clinic.a.reception)
     assert client.get(address).status_code == 404

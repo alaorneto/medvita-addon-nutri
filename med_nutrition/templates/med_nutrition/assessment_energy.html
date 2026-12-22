@@ -1,8 +1,11 @@
-{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Gasto energético" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% extends "skeleton/web/base.html" %}{% load i18n static %}{% block title %}{% translate "Gasto e meta" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block extrahead %}<script src="{% static 'med_nutrition/live_form.js' %}" defer></script>{% endblock %}
 {% block content %}
-<div class="page-header"><div class="min-w-0"><p class="page-eyebrow"><a href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% translate "Avaliação" %}</a> · <span translate="no">{{ info.header.code }}</span></p><h1>{% translate "Gasto energético" %}</h1><p class="page-description">{% translate "Escolha a fórmula da TMB: nenhuma vem escondida. O gasto total soma TMB × fator de atividade, as atividades em METs e os ajustes clínicos; com gestação ativa, o acréscimo do trimestre entra como ajuste identificado." %}</p></div></div>
-<form method="post" class="card max-w-4xl">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
-{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
-{% for item in formulas %}{% if not item.available %}<p class="helptext">{{ item.label }}: {{ item.reason }}</p>{% endif %}{% endfor %}
-<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Calcular o gasto energético" %}</button></div></form>
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{% translate "Gasto e meta" %}</h1><p class="page-description">{% translate "A meta escolhida aqui vai para o próximo plano." %}</p></div></div>
+{% include "med_nutrition/_patient_bar.html" %}
+<div class="with-aside"><form method="post" class="record-form" data-live-form="energy-result">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}
+{% if unavailable %}<details class="mt-5 rounded-base border border-default p-4"><summary>{% translate "Fórmulas que não servem para esta avaliação" %}</summary><ul class="mt-4 space-y-2">{% for item in unavailable %}<li class="helptext">{{ item.label }}: {{ item.reason }}</li>{% endfor %}</ul></details>{% endif %}
+<div class="form-actions">{% if can_add_row %}<button type="submit" name="action" value="add_activity" class="btn btn-soft me-auto" formnovalidate>{% include "skeleton/web/components/icon.html" with name="plus" class="size-4" only %}{% translate "Incluir atividade" %}</button>{% endif %}<a class="btn btn-secondary" href="{% url 'med_nutrition:assessment_edit' organization_id info.header.sysid %}">{% include "skeleton/web/components/icon.html" with name="arrow-left" class="size-4" only %}{% translate "Voltar" %}</a><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="check" class="size-4" only %}{% translate "Salvar gasto e meta" %}</button></div></form>
+<div>{% include "med_nutrition/_energy_result.html" %}</div></div>
 {% endblock %}

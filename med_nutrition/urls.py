@@ -17,9 +17,12 @@ from . import (
 app_name = "med_nutrition"
 urlpatterns = [
     path("", views.home, name="home"),
-    path("setup/", views.setup_view, name="setup"),
-    # The cards of Configurações → Apps: the core guards them with apps.manage; the pages keep their own checks.
+    # The old addresses of the setup keep answering.
+    path("setup/", views.setup_moved, name="setup"),
     path("screens/setup/", views.setup_screen, name="screen_setup"),
+    # Configuração > Nutrição: the core guards the screens with apps.manage; the pages keep their own checks.
+    path("settings/", views.settings_overview, name="settings"),
+    path("settings/access/", views.settings_access, name="settings_access"),
     path("settings/scope/", views.settings_scope, name="settings_scope"),
     path("settings/validation/", views.settings_validation, name="settings_validation"),
     path("templates/create/", views.templates_create, name="templates_create"),

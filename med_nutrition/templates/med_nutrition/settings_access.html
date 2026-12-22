@@ -1,0 +1,9 @@
+{% extends "med_nutrition/_settings_page.html" %}{% load i18n %}{% block title %}{% translate "Acesso à nutrição" %} · {{ site_name }}{% endblock %}
+{% block heading %}{% translate "Acesso à nutrição" %}{% endblock %}
+{% block description %}{% translate "Quem está nesses grupos registra nutrição dos pacientes cujos prontuários já lê." %}{% endblock %}
+{% block body %}
+<form method="post" class="card">{% csrf_token %}<input type="hidden" name="shown" value="{{ shown }}">
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}
+{% if ready %}<p class="helptext">{% translate "Um grupo desmarcado deixa de ver a nutrição na próxima página que abrir. O que ele já registrou continua no prontuário." %}</p>{% endif %}
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:settings' organization_id %}">{% translate "Cancelar" %}</a><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="check" class="size-4" only %}{% translate "Salvar acesso" %}</button></div></form>
+{% endblock %}

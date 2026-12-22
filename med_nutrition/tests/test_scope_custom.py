@@ -204,10 +204,12 @@ def test_the_page_adds_and_deactivates_an_item(custom):
     }
     assert client.post(address, data).status_code == 403  # the administrator has no CRN yet
     _crn_admin(clinic)
+    refused = client.post(address, {**data, "daily_max": "muito"})
+    assert refused.status_code == 400 and "daily_max" in refused.context["form"].errors
     assert client.post(address, data).status_code == 302
     page = client.get(address)
-    item = next(row for row in page.context["custom_items"] if row.label == "Magnésio quelato")
-    assert item.daily_max == Decimal(400) and "Próprio da organização".encode() in page.content
+    item = next(row["item"] for row in page.context["custom_items"] if row["item"].label == "Magnésio quelato")
+    assert item.daily_max == Decimal(400) and "Próprio da clínica".encode() in page.content
     toggle = {"action": "toggle_item", "item_id": str(item.sysid), "revision": item.revision, "active": "0"}
     done = client.post(address, toggle, follow=True)
     assert done.status_code == 200, done.status_code
@@ -215,4 +217,4 @@ def test_the_page_adds_and_deactivates_an_item(custom):
         str(m) for m in done.context["messages"]
     ]
     page = client.get(address)
-    assert not next(row for row in page.context["custom_items"] if row.sysid == item.sysid).is_active
+    assert not next(row["item"] for row in page.context["custom_items"] if row["item"].sysid == item.sysid).is_active

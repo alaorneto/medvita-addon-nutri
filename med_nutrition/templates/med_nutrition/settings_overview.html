@@ -1,0 +1,7 @@
+{% extends "med_nutrition/_settings_page.html" %}{% load i18n %}{% block title %}{% translate "Nutrição" %} · {% translate "Configuração" %} · {{ site_name }}{% endblock %}
+{% block heading %}{% translate "Nutrição" %}{% endblock %}
+{% block description %}{% translate "O que a clínica precisa definir para usar a nutrição." %}{% endblock %}
+{% block body %}
+{% if pending %}<section class="card mb-6" aria-labelledby="pending-heading"><h2 class="section-heading" id="pending-heading">{% translate "Precisa de você" %}</h2>{% include "skeleton/web/components/action-list.html" with rows=pending %}</section>{% endif %}
+{% if done %}<section class="card" aria-labelledby="done-heading"><h2 class="section-heading" id="done-heading">{% translate "Pronto" %}</h2>{% include "skeleton/web/components/action-list.html" with rows=done %}</section>{% endif %}
+{% endblock %}

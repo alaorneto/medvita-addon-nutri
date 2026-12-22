@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0021_record_infrastructure"
+      "0023_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",
@@ -99,32 +99,46 @@
         {
           "id": "workspace",
           "kind": "custom",
-          "label": "Nutrição clínica",
+          "label": "Visão geral",
           "order": 10,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
-          "url_name": "med_nutrition:screen_setup"
+          "settings_area": "med_patients.nutrition",
+          "url_name": "med_nutrition:settings"
         },
         {
           "id": "scope",
           "kind": "custom",
-          "label": "O que o nutricionista pode prescrever",
+          "label": "Lista do nutricionista",
           "order": 20,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
           "url_name": "med_nutrition:settings_scope"
         },
         {
           "id": "validation",
           "kind": "custom",
-          "label": "Validação das fórmulas e dos dados de referência",
+          "label": "Validação",
           "order": 30,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
           "url_name": "med_nutrition:settings_validation"
+        },
+        {
+          "id": "access",
+          "kind": "custom",
+          "label": "Acesso",
+          "order": 50,
+          "organization_admin_only": true,
+          "scope": "organization",
+          "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
+          "url_name": "med_nutrition:settings_access"
         }
       ],
       "sections": [
@@ -145,6 +159,7 @@
         "action": "read",
         "icon_svg": "icons/menu.svg",
         "label": "Nutrição",
+        "order": 150,
         "subject": "Atendimento",
         "table_key": "med_nutrition.nutritionworkspace",
         "url_name": "med_nutrition:home"

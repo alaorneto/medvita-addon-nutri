@@ -200,17 +200,33 @@ def test_the_selection_page(scoped):
     assert response.status_code == 302
     with clinic.as_user(clinic.a.nutritionist) as actor:
         assert service().scope_version(actor=actor).enabled_count == 2
-    home = client_for(clinic.a.admin).get(reverse("med_nutrition:home", args=(clinic.a.pk,)))
-    assert b"Defina o que o nutricionista pode prescrever" not in home.content
+    admin = client_for(clinic.a.admin)
+    overview = admin.get(reverse("med_nutrition:settings", args=(clinic.a.pk,)))
+    assert "Lista do nutricionista" in [row["title"] for row in overview.context["done"]]
+    # Searching hides what does not match and keeps every mark, saved or not; nothing is written.
+    found = admin.post(
+        address, {"q": "ferritina", "enabled": ["ingredient:zinc", "lab_marker:ferritin"], "action": "search"}
+    )
+    rows = {row["value"]: row for group in found.context["groups"] for row in group["rows"]}
+    assert rows["lab_marker:ferritin"]["shown"] and not rows["ingredient:zinc"]["shown"]
+    assert rows["ingredient:zinc"]["checked"] and not rows["ingredient:iron"]["checked"]
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        assert service().my_scope(actor=actor).codes("ingredient") == ("iron",)
 
 
-def test_the_home_warns_who_can_configure_while_nothing_is_selected(scoped):
+def test_the_overview_says_what_is_missing(scoped):
     clinic = scoped
     _crn_admin(clinic)
     client = Client()
     client.force_login(clinic.a.admin)
-    home = client.get(reverse("med_nutrition:home", args=(clinic.a.pk,)))
-    assert b"Defina o que o nutricionista pode prescrever" in home.content
+    address = reverse("med_nutrition:settings", args=(clinic.a.pk,))
+    page = client.get(address)
+    missing = {str(row["title"]): row for row in page.context["pending"]}
+    assert missing["Lista do nutricionista"]["action"]["label"] == "Definir lista"
+    assert missing["Modelos de atendimento"]["badge"] == "optional"
+    assert "Acesso" in [row["title"] for row in page.context["done"]]
+    client.force_login(clinic.a.nutritionist)
+    assert client.get(address).status_code == 403  # a screen of the settings asks for apps.manage
 
 
 def test_loading_a_different_list_under_the_same_version_is_refused(skeleton_db, tmp_path):

@@ -88,9 +88,8 @@ def test_pages_of_the_app(clinic, subtests):
     patient, chart = patient_with_chart(clinic)
     section = reverse("med_nutrition:patient_section", args=(clinic.a.pk, patient.sysid))
     with subtests.test("home"):
-        assert (
-            client_for(clinic.a.nutritionist).get(reverse("med_nutrition:home", args=(clinic.a.pk,))).status_code == 200
-        )
+        moved = client_for(clinic.a.nutritionist).get(reverse("med_nutrition:home", args=(clinic.a.pk,)))
+        assert moved.status_code == 302 and moved["Location"].endswith("/plan-templates/")
         assert client_for(clinic.a.reception).get(reverse("med_nutrition:home", args=(clinic.a.pk,))).status_code == 404
     with subtests.test("patient tab"):
         page = client_for(clinic.a.nutritionist).get(section)
@@ -99,7 +98,7 @@ def test_pages_of_the_app(clinic, subtests):
         assert patient.full_name.encode() not in page.content.split(b"</title>")[0]
         assert client_for(clinic.a.reception).get(section).status_code == 404
     with subtests.test("save the profile"):
-        save = reverse("med_nutrition:profile_save", args=(clinic.a.pk, patient.sysid, chart.sysid))
+        save = reverse("med_nutrition:profile", args=(clinic.a.pk, patient.sysid, chart.sysid))
         response = client_for(clinic.a.nutritionist).post(
             save,
             {
@@ -133,6 +132,6 @@ def test_pages_of_the_app(clinic, subtests):
             )
         )
         assert response.status_code == 302 and response["Location"].endswith("/edit/")
-    with subtests.test("setup page checks the clinical profiles"):
-        form = client_for(clinic.a.admin).get(reverse("med_nutrition:setup", args=(clinic.a.pk,))).context["form"]
-        assert str(clinic.a.groups["professionals"]) in form["member_groups"].value()
+    with subtests.test("the old address of the setup leads to the access"):
+        page = client_for(clinic.a.admin).get(reverse("med_nutrition:setup", args=(clinic.a.pk,)), follow=True)
+        assert page.context["form"]["member_groups"].value() == [str(clinic.a.groups["professionals"])]

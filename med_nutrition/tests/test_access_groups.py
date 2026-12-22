@@ -52,7 +52,7 @@ def test_the_access_page_sets_up_and_then_changes(clinic):
     admin = client_for(clinic.a.admin)
     # Before the setup the menu leads to the settings, whose first step is the access.
     overview = admin.get(reverse("med_nutrition:home", args=(clinic.a.pk,)), follow=True)
-    assert [str(row["title"]) for row in overview.context["pending"]][0] == "Acesso"
+    assert [str(row["title"]) for row in overview.context["pending"]][0] == "Quem usa"
     page = admin.get(address)
     professionals, reception = (str(clinic.a.groups[name]) for name in ("professionals", "reception"))
     assert professionals in page.context["form"]["member_groups"].value()

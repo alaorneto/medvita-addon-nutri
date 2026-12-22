@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0025_record_infrastructure"
+      "0027_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",
@@ -165,6 +165,7 @@
         "url_name": "med_nutrition:home"
       }
     ],
+    "portal_urls": "applications.med_nutrition.portal_urls",
     "service_api": {
       "classes": [
         "NutritionService",

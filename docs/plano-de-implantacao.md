@@ -110,7 +110,7 @@ Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); *
 | RF-44 | Should | Pacotes, Pix e cartão | Business (`med_packages`, `med_online_payments`) | 2 | Fora do Nutri |
 | RF-45 | Could | NFS-e | Business (`med_nfse`) | 3 | Fora do Nutri |
 | RF-46 | Could | Estoque de suplementos e injetáveis com baixa | Business (`med_inventory`) | 3 | Baixa pelo `register_consumable_provider` do Core |
-| RF-47 | Must | App do paciente: plano, substituições, receitas, lista offline | Nutri (contribuição nos encaixes do portal, seção 21) + Business (`med_portal`) + app móvel | 2 | Não há app móvel na suíte (D-01). Na fase 2 o plano publicado aparece no portal web |
+| RF-47 | Must | App do paciente: plano, substituições, receitas, lista offline | Nutri (páginas próprias em `runtime.portal_urls` e contribuição em `med_portal.home_links`, seção 21) + Business (`med_portal`) + app móvel | 2 | Não há app móvel na suíte (D-01). O plano entregue pelo portal e a lista de compras aparecem no portal web (#105) |
 | RF-48 | Must | Lembretes de refeição, água e suplementos | Business (`med_messages`) ou app móvel | 2/3 | Depende de D-01 |
 | RF-49 | Should | Diário alimentar com foto | app móvel ou portal + Nutri | 3 | |
 | RF-50 | Should | Chat com horário configurável | Business (portal) | 3 | Fora do Nutri |
@@ -139,7 +139,7 @@ Legenda da coluna Onde: **Nutri** = este repositório (app entre parênteses); *
 | RN-12 | Assinado não muda; adendo com data, hora e autor | Core + Nutri | Encontro do prontuário selado pelo Core; tabelas definitivas do Nutri com `SealableMixin` e correção por nova versão que aponta para a anterior (`supersedes`) |
 | RN-13 | Guarda de 20 anos após o último registro | Core + Nutri | O Nutri registra `register_retention_guard("med_nutrition.retention", ...)` com a mesma constante de 20 anos e mantém `last_entry_at` próprio; exportação na seção 15 (L-07) |
 | RN-14 | Sem medicamento controlado | Business (`med_prescription`) | O Nutri não tem categoria de controlado; o Business decide |
-| RN-15 | Paciente só vê o publicado; notas internas nunca | Nutri | `PlanPublication` (seção 8): só versões publicadas, sem campos `internal_note`; o método `allow_external` devolve um DTO sem nenhum campo interno |
+| RN-15 | Paciente só vê o publicado; notas internas nunca | Nutri | Só o plano finalizado, vigente e entregue pelo portal (`PlanService.deliver`, #105); os métodos `allow_external` devolvem um DTO sem nenhum campo interno |
 | RN-16 | IA sempre rascunho até aprovar | Nutri (fase 3) | `origin="assistant"` impede `finalize` sem `approved_by` |
 | RN-17 | Sem conflito de horário | Core | Já existe (`book` com trava) |
 | RN-18 | Lembrete 24 h, "não confirmado" | Business (`med_messages`) | Fora do Nutri |
@@ -323,7 +323,7 @@ Esta tabela é o desenho entregue ao Core, escrito como app `med_labs`. Se o Cor
 | `SupplementPrescription` | D, S | refs clínicas, `code` (`S` + 8 dígitos), `author`, `encounter` (opcional), `issued_at`, `status` (`draft`, `issued`), `document` (`"med_records.ClinicalDocument"`), `protocol` (opcional, `PrescriptionTemplate`), `supersedes`, `patient_guidance` (sensível) | RF-25, RF-28 |
 | `PrescriptionItem` | D (`prescription`), `seal_parent` | `prescription`, `category`, `product_ref` ou `formula` (JSON de ingredientes), `display_name`, `dose`, `unit`, `route`, `frequency`, `duration_days`, `instructions` (sensível), `position` | `category="injectable"` só com CRM ativo (RN-07) |
 | `PrescriptionTemplate` | D | `workspace`, `name`, `protocol` (`hypertrophy`, `pregnancy`, `bariatric`, `other`), `items` (JSON), `author`, `is_active` | RF-28 |
-| `PlanPublication` | D, S | refs clínicas, `plan` (FK `MealPlan`), `published_at`, `published_by`, `content` (JSON canônico: refeições, itens, substituições e orientação ao paciente; sensível), `withdrawn_at` | RN-15: o que o paciente vê é só isto. Retirar não apaga (marca `withdrawn_at`) |
+| `PlanPublication` | — | não foi criada (#105) | RN-15: a entrega fica no próprio `MealPlan` (`delivered_at`, `delivered_via`, `delivery_content`), que é selado: o que o paciente vê sai do plano finalizado. Um plano novo ou o arquivamento tira o anterior do portal |
 | `CouncilScopeRule` | G | `council` (`crn`, `crm`), `kind` (`supplement_category`, `ingredient`, `marker`, `panel`), `code`, `allowed`, `max_dose` (opcional), `rule_version`, `legal_basis` (texto) | RN-08; carregada por `load_council_rules` |
 
 Sequências do núcleo (`skeleton.sequences`): `med_nutrition.assessment`, `med_nutrition.plan`, `med_nutrition.prescription`, `med_nutrition.survey`, `med_labs.order` — códigos sem lacuna por organização, nunca com dado pessoal.
@@ -517,7 +517,7 @@ Cada uma vira issue no repositório dono, no formato dele. Nada aqui é contorna
 | L-02 | medvita-core (`med_records`) | IP (ou prefixo do IP, decisão de LGPD) na linha do `AccessLog` | RNF-07 pede IP; hoje a trilha guarda a origem, não o IP | Certificação (fase 2) |
 | L-03 | medvita-core (`med_records`) | Registry de ação no editor do atendimento em rascunho (`register_encounter_draft_action(code, label, url_name, visible)`) | "Abrir avaliação nutricional desta consulta" a partir do editor; hoje só há painel no atendimento assinado | Não bloqueia: a entrada pela consulta (`register_appointment_action`) e pela aba do paciente basta no MVP |
 | L-04 | medvita-core (`med_records`) | Documento emitido com corpo estruturado além do texto (tabelas na impressão) | O plano impresso pelo prontuário sai como texto; a página rica do Nutri cobre o MVP | Não bloqueia |
-| L-05 | medvita-business (`med_portal`) | Declarar os encaixes do portal (`med_portal.patient_home`, `med_portal.patient_menu`, `audience="external"`, seção 21) e formulários de pré-consulta registráveis | RF-06, RF-47, RN-15 na fase 2 | Fase 2 (`med_nutrition_portal`) |
+| L-05 | medvita-business (`med_portal`) | Encaixes do portal: entregues como `med_portal.home_links`, `home_tasks` e `home_panels` (`audience="external"`, medvita-business#227). Formulários de pré-consulta registráveis seguem em aberto | RF-06, RF-47, RN-15 na fase 2 | Fase 2 |
 | L-06 | medvita-business (`med_interop`) | Registry de mapeamento FHIR por app (`Observation`, `NutritionOrder`) | RNF-17 | Fase 3 |
 | L-07 | medvita-core | Plano de exportação e custódia do prontuário completo quando a clínica cancela (RN-13) | A Lei 13.787/2018 pede guarda mesmo após o cancelamento | Decisão do dono; não bloqueia o MVP técnico |
 | L-08 | medvita-business (`med_signature`) | Confirmar que a assinatura aceita qualquer `kind` de documento registrado por outra app (não só os do Core) | RNF-02 para plano e prescrição do Nutri | Fase 2 (assinatura) |
@@ -533,7 +533,7 @@ As fases não têm data: dependem do tamanho da equipe (questão em aberto do do
 |---|---|---|
 | 0. Fundação | Repositório, dev-workflow, harness de testes com Skeleton `v0.12.0` e Core `v0.3.0`, CI, documentação base (epic E0) | **G0:** CI verde com app de referência; `doctor` limpo; `package build` das apps vazias passa |
 | 1. MVP | `med_foods` (bases, busca, alimentos próprios), exames no Medvita Core (L-11: catálogo, pedido, resultados, gráfico), `med_nutrition` (avaliação, composição, gasto energético, curvas OMS, inquérito com DRI, plano calculado e livre, substituições, alertas, modelos, prescrição de suplementos, regras por conselho, gestante, documentos, integração com o prontuário) — epics E1 a E9 | **G1** (redefinido em 2026-12-15, D-13):<br>• todos os casos de referência das fórmulas passam;<br>• a conferência por profissional é feita no produto, por organização, e o que não foi validado aparece "Não validado pela organização" (#88);<br>• matriz de isolamento verde;<br>• L-01 entregue no Core e usado;<br>• orçamento de 300 ms verde;<br>• pacotes `.skapp` assinados;<br>• o teste de usabilidade do plano de 6 refeições (RNF-15) e a homologação ficam com o dono e são registrados em `docs/testing-evidence.md` |
-| 2. Engajamento e escala | Contribuições nos encaixes do portal (plano publicado, pendente até o Business), `med_nutrition_import` (Nutro 3.0, Dietbox), bioimpedância por arquivo, receitas, lista de compras, fotos, esportivo, injetáveis, faixas de dose e interações, assinatura ICP (do Business) nos documentos do Nutri — epics E10 a E13 | **G2:** L-05 e L-08 entregues; importação de um export real de cada sistema conferida linha a linha; certificação SBIS iniciada |
+| 2. Engajamento e escala | Contribuição no encaixe do portal (plano entregue pelo portal, #105), `med_nutrition_import` (Nutro 3.0, Dietbox), bioimpedância por arquivo, receitas, lista de compras, fotos, esportivo, injetáveis, faixas de dose e interações, assinatura ICP (do Business) nos documentos do Nutri — epics E10 a E13 | **G2:** L-05 e L-08 entregues; importação de um export real de cada sistema conferida linha a linha; certificação SBIS iniciada |
 | 3. Inteligência | Sugestão de plano por IA (rascunho), OCR de laudo, bariátrico e doenças crônicas, FHIR — epic E14 | **G3:** decisão de LGPD do assistente do Business; avaliação de qualidade das sugestões com profissionais |
 
 App do paciente nativa (RF-47 a RF-51 completos, RNF-13 e RNF-14 no celular): fora destas fases até a decisão D-01.
@@ -906,7 +906,7 @@ Um PR com label `release` (primeira versão `0.1.0` das duas apps). Depende de E
 
 | Epic | Fase | Issues previstas |
 |---|---|---|
-| E10 Plano no portal (contribuições nos encaixes do Business, pendente até o portal existir) | 2 | Publicar e retirar o plano (`PlanPublication`, RN-15); contribuições `med_nutrition.published_plan` e `med_nutrition.plan_tab` nos encaixes do portal (L-05); finalidade de consentimento; método `allow_external` que devolve só o conteúdo publicado |
+| E10 Plano no portal (contribuição no encaixe do Business) | 2 | Entregue com o #105: plano entregue pelo portal (RN-15), contribuição `med_nutrition.portal_plan` em `med_portal.home_links`, páginas "Meu plano alimentar" e "Lista de compras", finalidade de consentimento e métodos `allow_external` que devolvem só o que o paciente lê |
 | E11 Importação (`med_nutrition_import`) | 2 | ADR com os formatos reais (D-09); importador Nutro 3.0; importador Dietbox; relatório linha a linha; nunca sobrescrever dado existente |
 | E12 Receitas, lista de compras e fotos | 2 | `Recipe`/`RecipeItem` no `med_foods`; receita como item do plano; lista de compras agregada por grupo; fotos por pose como anexo do prontuário com comparação lado a lado |
 | E13 Esportivo, injetáveis, bioimpedância e doses | 2 | Periodização por fase de treino; terapia injetável (CRM) com dose, frequência e combinação; importação de bioimpedância por CSV (InBody, Tanita) com ADR; faixas de dose e, com base licenciada, interações (D-06); assinatura ICP do Business nos documentos do Nutri (após L-08) |
@@ -1052,7 +1052,7 @@ def slot_contributions(slot_name: str, *, user) -> tuple[SlotContribution, ...]:
 
 Os `register_*` atuais continuam por uma linha minor como envelopes de `contribute(...)`, com `DeprecationWarning`, e saem numa versão seguinte (regra do Core: quebra de método público só com depreciação antes). A `med_example` dos testes do Core passa a usar os encaixes.
 
-O Business, quando implementar o portal, declara `med_portal.patient_home` (`panel`, `audience="external"`) e `med_portal.patient_menu` (`tab`, `audience="external"`). As outras apps do Business declaram os delas quando precisarem.
+O Business declara os encaixes do portal com `audience="external"` e sujeito `organization_id`: `med_portal.home_links` (`highlight`, a página de uma app como cartão), `med_portal.home_tasks` (`panel`, o que falta fazer) e `med_portal.home_panels` (`panel`). As outras apps do Business declaram os delas quando precisarem.
 
 ### 21.5 O que o Nutri põe em cada encaixe
 
@@ -1067,8 +1067,7 @@ O Business, quando implementar o portal, declara `med_portal.patient_home` (`pan
 | `med_records.encounter_draft_actions` | `med_nutrition.assess`, `med_nutrition.plan` | "Avaliação nutricional desta consulta", "Plano alimentar" | Core |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" | Core |
 | `med_records.document_panels` | `med_nutrition.source` | "Ver plano com tabelas" | Core |
-| `med_portal.patient_home` | `med_nutrition.published_plan` | O plano publicado (RN-15), pelo método `allow_external` | **Business: pendente até o portal existir** |
-| `med_portal.patient_menu` | `med_nutrition.plan_tab` | "Meu plano alimentar" | **Business: pendente** |
+| `med_portal.home_links` | `med_nutrition.portal_plan` | "Meu plano alimentar" e "Lista de compras" (RN-15), pelos métodos `allow_external` | Business. Sem o portal instalado, fica inerte |
 
 Consequência para este plano: a app-ponte `med_nutrition_portal` deixa de existir. O `med_nutrition` contribui direto para os encaixes do portal, sem depender do Business, e a lacuna L-05 vira "declarar os encaixes do portal" (no Business). L-03 é resolvida pelo encaixe `med_records.encounter_draft_actions`.
 
@@ -1104,7 +1103,7 @@ Junto, no mesmo repositório: L-01 (trilha de leitura para outras apps) e L-11 (
 
 **alaorneto/medvita-business**: L-05 passa a ser "Declarar os encaixes do portal do paciente" (no epic do portal).
 
-**Este repositório**: o E3-4 passa a ser "Contribuir nos encaixes do paciente e do prontuário" (as linhas Core da tabela 21.5), dependendo de C-1 e C-2; o E10 passa a ser "Contribuir nos encaixes do portal" (pendente até o Business), sem app-ponte.
+**Este repositório**: o E3-4 passa a ser "Contribuir nos encaixes do paciente e do prontuário" (as linhas Core da tabela 21.5), dependendo de C-1 e C-2; o E10 passa a ser "Contribuir nos encaixes do portal", sem app-ponte.
 
 ## 22. Configurações, perfis e o cadastro do que o nutricionista pode prescrever
 
@@ -1229,4 +1228,4 @@ Substitui o desenho anterior de RN-08 (regra global carregada por comando com re
 
 | Medvita Nutri (seção 20, ajustada pelas seções 21 e 22) | alaorneto/medvita-addon-nutri | #1 (epic principal) | Epics #2 fundação (#3–#7) · #8 Alimentos (#9–#12) · #13 fundação da Nutrição clínica (#14–#18) · #19 avaliação (#20–#24) · #25 gasto energético e gestação (#26, #27) · #28 inquérito (#29–#31) · #32 plano alimentar (#33–#38) · #39 prescrição (#40–#42) · #43 integração e release (#44–#47) · fases 2 e 3: #48 portal, #49 importação, #50 receitas e fotos, #51 esportivo e injetáveis, #52 IA e crônicos (sem issues ainda) |
 
-Ainda não criadas: L-02, L-07, L-08, L-10 e os encaixes do portal no Business (L-05).
+Ainda não criadas: L-02, L-07, L-08 e L-10. Os encaixes do portal (L-05) existem no Business (medvita-business#227).

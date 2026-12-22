@@ -48,8 +48,7 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `med_scheduling.appointment_actions` (Core) | `med_nutrition.evolution` | "Ver evolução" (16) na consulta que chegou ou está em atendimento, quando há avaliação finalizada (#104) | entregue |
 | `med_patients.home_to_finish` (Core) | `med_nutrition.home_to_finish` | Início, "Para resolver" (40): rascunhos da própria pessoa e planos dela que vencem em até 7 dias (#104) | entregue |
 | `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" no documento emitido de um plano | entregue (epic #32) |
-| `med_portal.patient_home` (Business) | `med_nutrition.published_plan` | O plano publicado ao paciente (RN-15) | pendente até o portal do Business existir (epic #48) |
-| `med_portal.patient_menu` (Business) | `med_nutrition.plan_tab` | "Meu plano alimentar" | pendente até o portal do Business existir (epic #48) |
+| `med_portal.home_links` (Business, externo) | `med_nutrition.portal_plan` | Início do portal do paciente: "Meu plano alimentar" e "Lista de compras" (50), que abrem as páginas do próprio Nutri em `runtime.portal_urls`, enquanto houver um plano vigente entregue pelo portal (RN-15, #105). Só pelo nome: sem a app do portal, a contribuição fica inerte | entregue |
 
 ## Pontos que o Nutri oferece às telas dele
 

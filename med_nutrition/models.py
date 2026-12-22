@@ -606,6 +606,8 @@ class MealPlan(SealableMixin, ClinicalRecord):
     # When and how the author last handed the plan to the patient (#105); out of the seal.
     delivered_at = models.DateTimeField(null=True, blank=True)
     delivered_via = models.CharField(max_length=6, choices=Delivery.choices, blank=True)
+    # What the portal's person cannot ask the other apps (``portal.write_content``), written at the delivery.
+    delivery_content = models.JSONField(default=dict, blank=True)
     seal_fields = (
         "code",
         "title",

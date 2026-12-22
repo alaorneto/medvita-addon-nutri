@@ -175,7 +175,8 @@ def test_every_contribution_is_registered_by_name():
 
     registered = {(item.slot, item.name) for item in app_slots()["med_nutrition"].contributions}
     assert {(item.slot, item.name) for item in contributions()} == registered
-    assert {item.name for item in contributions()} == set(CONTRACTS)
+    # The card of the patient portal is external: its contract is in test_portal.py.
+    assert {item.name for item in contributions()} == {*CONTRACTS, "med_nutrition.portal_plan"}
 
 
 def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_read(both):

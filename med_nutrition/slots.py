@@ -316,6 +316,37 @@ def _document_plan(*, request: Any, actor: Any, document_id: UUID) -> dict[str, 
     return {"plan": plan}
 
 
+def _portal_links(*, request: Any, actor: Any, organization_id: UUID) -> Any:
+    """The cards of the patient portal for the plan and its shopping list, while there is a plan to read."""
+    from skeleton.system.slots import Highlight
+    from skeleton.tenancy.context import current_context
+
+    from .service_api import PlanService
+
+    # The links carry the organization of the context: a subject of another one shows nothing.
+    if organization_id != current_context().organization_id:
+        return None
+    plans = PlanService().portal_plans(actor=actor)
+    if not plans:
+        return None
+    links = [
+        Highlight(
+            label=gettext("Meu plano alimentar"),
+            value=gettext("Refeições e quantidades"),
+            href_name="med_nutrition_portal:plan",
+        )
+    ]
+    if any(plan.has_foods for plan in plans):
+        links.append(
+            Highlight(
+                label=gettext("Lista de compras"),
+                value=gettext("Para a semana"),
+                href_name="med_nutrition_portal:shopping",
+            )
+        )
+    return tuple(links)
+
+
 def contributions() -> tuple[Any, ...]:
     from skeleton.system.slots import SlotContribution
 
@@ -390,6 +421,15 @@ def contributions() -> tuple[Any, ...]:
             _("Plano alimentar"),
             context=_document_plan,
             template="med_nutrition/_document_plan_panel.html",
+        ),
+        # By name only: without the portal's app (medvita-business) the slot is not declared and this stays inert.
+        made(
+            "med_portal.home_links",
+            "med_nutrition.portal_plan",
+            _("Meu plano alimentar"),
+            order=50,
+            icon="documents",
+            context=_portal_links,
         ),
         made(
             "med_patients.summary",

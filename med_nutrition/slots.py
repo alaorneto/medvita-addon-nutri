@@ -17,6 +17,8 @@ A contribution that shows clinical content records the read in the chart's trail
 | ``med_records.document_panels`` | ``med_nutrition.source`` | panel | The meal plan behind an issued document |
 | ``med_patients.summary`` | ``med_nutrition.latest_panel`` | panel, deferred | The last five weights |
 | ``med_scheduling.turn_highlights`` | ``med_nutrition.turn`` | highlight | Home, patient in turn: the last weight and the plan that ends |
+| ``med_scheduling.appointment_actions`` | ``med_nutrition.evolution`` | action | "Ver evolução", when there is one |
+| ``med_patients.home_to_finish`` | ``med_nutrition.home_to_finish`` | panel | Home: the own drafts and the plans about to end |
 
 The highlight and the panel read the patient's status from ``NutritionService.patient_status``, once per
 request whatever the charts and the history (#69); the panels are deferred, out of the first response.
@@ -198,7 +200,7 @@ PLAN_ENDS_SOON = 14  # Days before the end in which the plan is worth a word bef
 
 
 def _turn(*, request: Any, actor: Any, appointment_id: UUID, patient_id: UUID) -> Any:
-    """The patient in turn on the home of who attends: the last weight, and the plan that ended or is about to."""
+    """The patient in turn on the home of who attends: the last weight, and the plan about to end."""
     from django.utils.formats import date_format
 
     from skeleton.system.slots import Highlight
@@ -218,12 +220,89 @@ def _turn(*, request: Any, actor: Any, appointment_id: UUID, patient_id: UUID) -
             record(actor, chart_id=plan.chart_id, table="mealplan", target_id=plan.sysid, via="slot_med_nutrition_turn")
             found.append(
                 Highlight(
-                    label=gettext("Plano venceu em") if left < 0 else gettext("Plano vence em"),
+                    label=gettext("Plano vence em"),
                     value=date_format(plan.ends_on, "SHORT_DATE_FORMAT"),
                     tone="warning",
                 )
             )
     return tuple(found) or None
+
+
+def _evolution_fits(*, actor: Any, appointment_id: UUID) -> bool:
+    """``visible`` of "Ver evolução": arrived or in care, of a patient with a finalized assessment the actor reads."""
+    from applications.med_scheduling.service_api import SchedulingService
+
+    from . import policies
+    from .models import Assessment
+
+    policies.require_workspace(actor)
+    row = SchedulingService().appointment(actor=actor, appointment_id=appointment_id).appointment
+    if row.status not in ("arrived", "in_progress"):
+        return False
+    charts = policies.patient_charts(actor=actor, patient_id=row.patient_id)
+    if not charts:
+        return False
+    return policies.charts_queryset(Assessment, actor=actor, charts=charts).filter(status="final").exists()
+
+
+def _writes_nutrition(*, actor: Any, organization_id: UUID) -> bool:
+    """``visible`` of the rows of the home: who writes nutrition here may have something to finish. The rows link
+    to the pages of ``organization_id``, so it must be the organization of the context."""
+    from skeleton.tenancy.context import current_context
+
+    return organization_id == current_context().organization_id and _service().workspace(actor=actor).writable
+
+
+def _to_finish(*, request: Any, actor: Any, organization_id: UUID) -> dict[str, Any] | None:
+    """The own drafts and the plans about to end, each with the page that resolves it. The names come from the
+    patients' service: a patient the actor does not read there gets no row."""
+    from django.urls import reverse
+    from django.utils.formats import date_format
+
+    from applications.med_patients.service_api import PatientService, clinic_local
+
+    work = _service().pending_work(actor=actor)
+    ids = tuple(dict.fromkeys(item.patient_id for item in (*work.drafts, *work.ending_plans)))
+    names = {item.sysid: item.display_name for item in PatientService().summaries(actor=actor, patient_ids=ids)}
+
+    def day(value: Any) -> str:
+        return date_format(value, "SHORT_DATE_FORMAT")
+
+    pages = {
+        "plan": (gettext("Plano de %(name)s"), "med_nutrition:plan_edit"),
+        "assessment": (gettext("Avaliação de %(name)s"), "med_nutrition:assessment_edit"),
+    }
+    rows = []
+    for item in work.drafts:
+        if item.patient_id not in names:
+            continue
+        text, page = pages[item.kind]
+        title = text % {"name": names[item.patient_id]}
+        since = day(clinic_local(item.created_at, actor=actor).date())
+        url = reverse(page, args=(organization_id, item.sysid))
+        rows.append(
+            {
+                "title": title,
+                "detail": gettext("Rascunho de %(day)s") % {"day": since},
+                "icon": "files",
+                "action": {"label": gettext("Continuar"), "url": url, "subject": title},
+            }
+        )
+    for plan in work.ending_plans:
+        if plan.patient_id not in names:
+            continue
+        title = gettext("Plano de %(name)s") % {"name": names[plan.patient_id]}
+        url = reverse("med_nutrition:patient_section", args=(organization_id, plan.patient_id))
+        rows.append(
+            {
+                "title": title,
+                "detail": gettext("Vence em %(day)s") % {"day": day(plan.ends_on)},
+                "icon": "calendar",
+                "tone": "warning",
+                "action": {"label": gettext("Ver"), "url": url, "subject": title},
+            }
+        )
+    return {"rows": rows} if rows else None
 
 
 def _document_plan(*, request: Any, actor: Any, document_id: UUID) -> dict[str, Any] | None:
@@ -279,7 +358,24 @@ def contributions() -> tuple[Any, ...]:
             method="post",
         ),
         made("med_patients.header_highlights", "med_nutrition.status", _("Nutrição"), context=_status),
-        # Declared by the Medvita Core that brings the home by profile (medvita-core#460); inert before it.
+        # Below 20: beside "Atender" on the patient in turn of the home (medvita-core, "Menu e início").
+        made(
+            "med_scheduling.appointment_actions",
+            "med_nutrition.evolution",
+            _("Ver evolução"),
+            order=16,
+            visible=_evolution_fits,
+            url_name="med_nutrition:appointment_evolution",
+        ),
+        made(
+            "med_patients.home_to_finish",
+            "med_nutrition.home_to_finish",
+            _("Planos e avaliações"),
+            order=40,
+            visible=_writes_nutrition,
+            context=_to_finish,
+            template="skeleton/web/components/action-list.html",
+        ),
         made(
             "med_scheduling.turn_highlights",
             "med_nutrition.turn",

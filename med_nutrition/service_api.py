@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -561,6 +561,40 @@ class NutritionService(ServiceAPI):
         """
         patient = as_uuid(patient_id, field="patient_id")
         return request_memo("med_nutrition.patient_status", patient, lambda: _patient_status(actor, patient))
+
+    @service_method(read_only=True, since="0.3.0")
+    def pending_work(self, *, actor: Any) -> PendingWork:
+        """What waits for the actor: their newest draft plans and assessments, and the finalized plans they wrote
+        that end from today to seven days from now, on the clinic's clock, without a newer one in the chart.
+
+        At most five of each kind. Three queries, whatever the charts.
+
+        Autorização: alteração do espaço **e** leitura do prontuário nos rascunhos; leitura dos dois nos planos.
+        Erros: NotFound sem espaço legível.
+        Efeitos: nenhum. Não traz conteúdo clínico, só o código, o paciente e as datas.
+        """
+        from django.db.models import Exists, OuterRef
+
+        from .models import Assessment, MealPlan
+
+        policies.require_workspace(actor)
+        drafts: list[DraftWork] = []
+        for kind, model in (("plan", MealPlan), ("assessment", Assessment)):
+            rows = policies.clinical_queryset(model, actor=actor, action="update").filter(
+                author_id=actor.pk, status="draft"
+            )
+            drafts += [
+                DraftWork(kind, row.pk, row.code, row.chart_id, row.patient_id, row.created_at)
+                for row in rows.order_by("-created_at", "sysid")[:PENDING_LIMIT]
+            ]
+        today = common.today(actor)
+        finals = policies.clinical_queryset(MealPlan, actor=actor, action="read").filter(status="final")
+        ending = (
+            finals.filter(author_id=actor.pk, ends_on__gte=today, ends_on__lte=today + timedelta(days=PLAN_ENDING_DAYS))
+            .exclude(Exists(finals.filter(chart_id=OuterRef("chart_id"), created_at__gt=OuterRef("created_at"))))
+            .order_by("ends_on", "sysid")[:PENDING_LIMIT]
+        )
+        return PendingWork(tuple(drafts), tuple(_plan_header(row) for row in ending))
 
     @service_method(read_only=True, since="0.1.0")
     def is_set_up(self, *, actor: Any) -> bool:
@@ -2556,6 +2590,30 @@ class PatientNutritionStatus:
     assessments: tuple[AssessmentHeader, ...]
     pregnancy: PregnancyInfo | None
     plan: PlanHeader | None
+
+
+@dataclass(frozen=True, slots=True)
+class DraftWork:
+    """A draft of the actor: ``kind`` is ``plan`` or ``assessment``."""
+
+    kind: str
+    sysid: UUID
+    code: str
+    chart_id: UUID
+    patient_id: UUID
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PendingWork:
+    """``NutritionService.pending_work``: what the actor started, and the plans of theirs about to end."""
+
+    drafts: tuple[DraftWork, ...]
+    ending_plans: tuple[PlanHeader, ...]
+
+
+PENDING_LIMIT = 5  # Of each kind: a box of the home, not a list.
+PLAN_ENDING_DAYS = 7
 
 
 def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:

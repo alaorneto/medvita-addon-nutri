@@ -79,6 +79,27 @@ def appointment_subject(both, organization):
     return {"appointment_id": arrived_appointment(both.clinic, side, patient.sysid).sysid}
 
 
+def turn_subject(both, organization):
+    """A patient with a finalized assessment whose appointment arrived."""
+    side = both.clinic.side(organization)
+    patient_id = finalized_subject(both, organization)["patient_id"]
+    return {"appointment_id": arrived_appointment(both.clinic, side, patient_id).sysid, "patient_id": patient_id}
+
+
+def evolution_subject(both, organization):
+    return {"appointment_id": turn_subject(both, organization)["appointment_id"]}
+
+
+def home_subject(both, organization):
+    """A draft of the person who opens the home."""
+    from ..service_api import AssessmentService
+
+    _patient, chart = _chart(both, organization, profile=False)
+    with both.clinic.as_user(both.person, organization) as actor:
+        AssessmentService().start(actor=actor, chart_id=chart.sysid, idempotency_key=uuid4().hex)
+    return {"organization_id": organization.pk}
+
+
 def document_subject(both, organization):
     """A finalized plan issued as a document of the chart by the side's nutritionist."""
     from decimal import Decimal
@@ -124,6 +145,9 @@ CONTRACTS = {
     "med_nutrition.status": finalized_subject,
     "med_nutrition.latest_panel": finalized_subject,
     "med_nutrition.source": document_subject,
+    "med_nutrition.turn": turn_subject,
+    "med_nutrition.evolution": evolution_subject,
+    "med_nutrition.home_to_finish": home_subject,
 }
 
 
@@ -151,8 +175,7 @@ def test_every_contribution_is_registered_by_name():
 
     registered = {(item.slot, item.name) for item in app_slots()["med_nutrition"].contributions}
     assert {(item.slot, item.name) for item in contributions()} == registered
-    # The home of who attends has no slot in this Core yet (medvita-core#460): its context is tested below.
-    assert {item.name for item in contributions()} == set(CONTRACTS) | {"med_nutrition.turn"}
+    assert {item.name for item in contributions()} == set(CONTRACTS)
 
 
 def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_read(both):
@@ -185,7 +208,7 @@ def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_r
 
 
 def test_the_patient_in_turn_shows_the_weight_and_the_plan_that_ends(clinic, monkeypatch):
-    """``med_scheduling.turn_highlights`` (medvita-core#460): the context alone, until the Core declares the slot."""
+    """``med_scheduling.turn_highlights`` of the Medvita Core: the last weight as text, the plan about to end as a chip."""
     from datetime import timedelta
 
     from .. import slots
@@ -201,7 +224,7 @@ def test_the_patient_in_turn_shows_the_weight_and_the_plan_that_ends(clinic, mon
         info = assess(actor, chart, 10, (("weight_kg", 73), ("height_cm", 175)))
         (weight,) = slots._turn(actor=actor, **values)
         assert (weight.value, weight.tone) == ("73 kg", "neutral")
-        for days, count in ((40, 1), (5, 2), (-2, 2)):
+        for days, count in ((40, 1), (14, 2), (0, 2)):
             plan = SimpleNamespace(chart_id=chart.sysid, sysid=uuid4(), ends_on=clinic_day() + timedelta(days=days))
             status = SimpleNamespace(assessments=(info.header,), pregnancy=None, plan=plan)
             monkeypatch.setattr(NutritionService, "patient_status", lambda self, *, _found=status, **_values: _found)

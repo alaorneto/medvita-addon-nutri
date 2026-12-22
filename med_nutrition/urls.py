@@ -30,6 +30,11 @@ urlpatterns = [
     path("patients/<uuid:patient_id>/charts/<uuid:chart_id>/profile/", patient_views.profile, name="profile"),
     path("appointments/<uuid:appointment_id>/assess/", assessment_views.appointment_assess, name="appointment_assess"),
     path(
+        "appointments/<uuid:appointment_id>/evolution/",
+        assessment_views.appointment_evolution,
+        name="appointment_evolution",
+    ),
+    path(
         "patients/<uuid:patient_id>/charts/<uuid:chart_id>/encounters/<uuid:encounter_id>/assess/",
         assessment_views.draft_assess,
         name="draft_assess",

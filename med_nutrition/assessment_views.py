@@ -20,7 +20,7 @@ from django.urls import reverse
 from django.utils.translation import gettext, ngettext
 from django.utils.translation import gettext_lazy as _
 from django.views.decorators.cache import never_cache
-from django.views.decorators.http import require_POST
+from django.views.decorators.http import require_GET, require_POST
 
 from applications.med_patients.service_api import clinic_page
 from skeleton.service_api import Conflict, Forbidden, InvalidInput, NotFound
@@ -373,6 +373,25 @@ def appointment_assess(request: HttpRequest, organization_id: UUID, appointment_
         messages.error(request, str(error))
         return redirect("med_scheduling:appointment", organization_id, appointment_id)
     return redirect("med_nutrition:assessment_edit", organization_id, info.header.sysid)
+
+
+@never_cache
+@require_GET
+@clinic_page()
+def appointment_evolution(request: HttpRequest, organization_id: UUID, appointment_id: UUID) -> HttpResponse:
+    """The "Ver evolução" of an appointment: to the evolution of the chart with the newest finalized assessment."""
+    from applications.med_scheduling.service_api import SchedulingService
+
+    from .service_api import NutritionService
+
+    try:
+        detail = SchedulingService().appointment(actor=request.user, appointment_id=appointment_id)
+        status = NutritionService().patient_status(actor=request.user, patient_id=detail.appointment.patient_id)
+    except (NotFound, Forbidden):
+        raise Http404 from None
+    if not status.assessments:
+        raise Http404
+    return redirect("med_nutrition:evolution_chart", organization_id, status.assessments[0].chart_id)
 
 
 @never_cache

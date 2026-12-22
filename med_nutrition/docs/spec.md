@@ -181,7 +181,9 @@ Registradas no Core por `register_section_type` (validadas, gravadas e seladas p
 | `med_records.chart_overview` | `med_nutrition.overview` | O perfil do prontuário, com o link para a aba; painel adiado, fora da primeira resposta (#69) |
 | `med_scheduling.appointment_actions` | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento (leva à aba até a avaliação existir) |
 | `med_records.encounter_draft_actions` | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" no editor do rascunho |
-| `med_scheduling.turn_highlights` | `med_nutrition.turn` | Início de quem atende, paciente da vez: o peso anterior e o plano que venceu ou vence em até 14 dias; inerte até o Core que declara o encaixe (medvita-core#460) |
+| `med_scheduling.turn_highlights` | `med_nutrition.turn` | Início de quem atende, paciente da vez: o peso anterior e o plano vigente que vence em até 14 dias |
+| `med_scheduling.appointment_actions` | `med_nutrition.evolution` | "Ver evolução" (16), ao lado de "Atender" no paciente da vez, quando o paciente tem avaliação finalizada; `appointment_evolution` leva à evolução do prontuário da mais nova |
+| `med_patients.home_to_finish` | `med_nutrition.home_to_finish` | Início, "Para resolver" (40): os planos e avaliações em rascunho da própria pessoa e os planos dela que vencem em até 7 dias, até cinco de cada |
 
 Cada contribuição reautoriza pelo serviço da app; a que mostra conteúdo clínico grava a trilha do prontuário (`record_read`, `via` com o nome do encaixe). Os destaques do cabeçalho, os avisos e o painel do Resumo chegam com a avaliação e o plano.
 
@@ -203,7 +205,7 @@ O manifesto declara **Nutricionista** (`med_nutrition.nutritionist`) e **Nutról
 | `setup`, `screen_setup` | Endereços antigos, que redirecionam |
 | `patient_section` | Aba Nutrição do paciente: a situação atual com o próximo passo, planos, avaliações, inquéritos e prescrições; na primeira consulta, só o perfil; `no-store`, sem o nome do paciente no título |
 | `profile` | Perfil nutricional (CAS), ao lado das alergias do prontuário |
-| `appointment_assess`, `draft_assess` | Entradas pela consulta e pelo rascunho do atendimento |
+| `appointment_assess`, `draft_assess`, `appointment_evolution` | Entradas pela consulta e pelo rascunho do atendimento; a última leva à evolução (404 sem avaliação finalizada) |
 | `assessment_new`, `assessment_edit`, `assessment_finalize`, `assessment`, `assessment_supersede`, `assessment_energy`, `evolution_chart`, `growth_chart` | Avaliação, gasto energético e gráficos (epics #19 e #25) |
 | `pregnancy`, `pregnancy_end` | Acompanhamento da gestação e o encerramento (epic #25) |
 | `photos`, `photo_withdraw` | Fotos de evolução (#93) |

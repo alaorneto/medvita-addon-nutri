@@ -151,7 +151,8 @@ def test_every_contribution_is_registered_by_name():
 
     registered = {(item.slot, item.name) for item in app_slots()["med_nutrition"].contributions}
     assert {(item.slot, item.name) for item in contributions()} == registered
-    assert {item.name for item in contributions()} == set(CONTRACTS)
+    # The home of who attends has no slot in this Core yet (medvita-core#460): its context is tested below.
+    assert {item.name for item in contributions()} == set(CONTRACTS) | {"med_nutrition.turn"}
 
 
 def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_read(both):
@@ -181,3 +182,28 @@ def test_the_clinical_highlight_is_hidden_from_another_archive_and_records_the_r
     assert highlight.value == "Vegetariano" and "Sem lactose" in highlight.detail
     rows = admin_trail(clinic, chart.sysid)  # the trail is for who manages the archive's access
     assert any(row.target_app == "med_nutrition" and row.via == "slot_med_nutrition_clinical" for row in rows)
+
+
+def test_the_patient_in_turn_shows_the_weight_and_the_plan_that_ends(clinic, monkeypatch):
+    """``med_scheduling.turn_highlights`` (medvita-core#460): the context alone, until the Core declares the slot."""
+    from datetime import timedelta
+
+    from .. import slots
+    from ..service_api import NutritionService
+    from .helpers import clinic_day
+    from .test_comparison import assess
+
+    setup_workspace(clinic)
+    patient, chart = patient_with_chart(clinic)
+    values = {"request": None, "appointment_id": uuid4(), "patient_id": patient.sysid}
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        assert slots._turn(actor=actor, **values) is None
+        info = assess(actor, chart, 10, (("weight_kg", 73), ("height_cm", 175)))
+        (weight,) = slots._turn(actor=actor, **values)
+        assert (weight.value, weight.tone) == ("73 kg", "neutral")
+        for days, count in ((40, 1), (5, 2), (-2, 2)):
+            plan = SimpleNamespace(chart_id=chart.sysid, sysid=uuid4(), ends_on=clinic_day() + timedelta(days=days))
+            status = SimpleNamespace(assessments=(info.header,), pregnancy=None, plan=plan)
+            monkeypatch.setattr(NutritionService, "patient_status", lambda self, *, _found=status, **_values: _found)
+            monkeypatch.setattr(slots, "record", lambda *_args, **_values: None)
+            assert len(slots._turn(actor=actor, **values)) == count

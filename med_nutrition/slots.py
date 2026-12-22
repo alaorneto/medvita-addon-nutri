@@ -16,6 +16,7 @@ A contribution that shows clinical content records the read in the chart's trail
 | ``med_patients.header_highlights`` | ``med_nutrition.status`` | highlight | Weight and BMI, pregnancy, plan in force |
 | ``med_records.document_panels`` | ``med_nutrition.source`` | panel | The meal plan behind an issued document |
 | ``med_patients.summary`` | ``med_nutrition.latest_panel`` | panel, deferred | The last five weights |
+| ``med_scheduling.turn_highlights`` | ``med_nutrition.turn`` | highlight | Home, patient in turn: the last weight and the plan that ends |
 
 The highlight and the panel read the patient's status from ``NutritionService.patient_status``, once per
 request whatever the charts and the history (#69); the panels are deferred, out of the first response.
@@ -193,6 +194,38 @@ def _latest(*, request: Any, actor: Any, patient_id: UUID) -> dict[str, Any] | N
     return {"rows": rows, "patient_id": patient_id}
 
 
+PLAN_ENDS_SOON = 14  # Days before the end in which the plan is worth a word before the consultation.
+
+
+def _turn(*, request: Any, actor: Any, appointment_id: UUID, patient_id: UUID) -> Any:
+    """The patient in turn on the home of who attends: the last weight, and the plan that ended or is about to."""
+    from django.utils.formats import date_format
+
+    from skeleton.system.slots import Highlight
+
+    from . import common, comparison
+
+    status = _service().patient_status(actor=actor, patient_id=patient_id)
+    found = []
+    latest = next((item for item in status.assessments if item.weight_kg is not None), None)
+    if latest is not None:
+        _record_assessment_read(actor, latest, "slot_med_nutrition_turn")
+        found.append(Highlight(label=gettext("Peso anterior"), value=comparison.quantity(latest.weight_kg, "kg")))
+    plan = status.plan
+    if plan is not None and plan.ends_on is not None:
+        left = (plan.ends_on - common.today(actor)).days
+        if left <= PLAN_ENDS_SOON:
+            record(actor, chart_id=plan.chart_id, table="mealplan", target_id=plan.sysid, via="slot_med_nutrition_turn")
+            found.append(
+                Highlight(
+                    label=gettext("Plano venceu em") if left < 0 else gettext("Plano vence em"),
+                    value=date_format(plan.ends_on, "SHORT_DATE_FORMAT"),
+                    tone="warning",
+                )
+            )
+    return tuple(found) or None
+
+
 def _document_plan(*, request: Any, actor: Any, document_id: UUID) -> dict[str, Any] | None:
     """Panel of an issued document of the chart: the plan it came from, for who reads that plan."""
     from .service_api import plan_of_document
@@ -246,6 +279,15 @@ def contributions() -> tuple[Any, ...]:
             method="post",
         ),
         made("med_patients.header_highlights", "med_nutrition.status", _("Nutrição"), context=_status),
+        # Declared by the Medvita Core that brings the home by profile (medvita-core#460); inert before it.
+        made(
+            "med_scheduling.turn_highlights",
+            "med_nutrition.turn",
+            _("Peso e plano alimentar"),
+            order=30,
+            visible=lambda *, actor, appointment_id, patient_id: _reads_nutrition(actor=actor, patient_id=patient_id),
+            context=_turn,
+        ),
         made(
             "med_records.document_panels",
             "med_nutrition.source",

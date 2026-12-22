@@ -1,6 +1,6 @@
 # Pontos de extensão
 
-O que as apps do Medvita Nutri oferecem a outras apps e onde elas se plugam nas telas e nos registries de outros pacotes. O mecanismo de cada ponto é o do núcleo e o do Medvita Core ([pontos de extensão do Core](https://github.com/alaorneto/medvita-core/blob/v0.29.0/docs/extension-points.md)); aqui fica só a lista do Nutri. Cada epic atualiza a linha do que entregou: uma linha marcada "planejado" ainda não existe no código.
+O que as apps do Medvita Nutri oferecem a outras apps e onde elas se plugam nas telas e nos registries de outros pacotes. O mecanismo de cada ponto é o do núcleo e o do Medvita Core ([pontos de extensão do Core](https://github.com/alaorneto/medvita-core/blob/v0.30.0/docs/extension-points.md)); aqui fica só a lista do Nutri. Cada epic atualiza a linha do que entregou: uma linha marcada "planejado" ainda não existe no código.
 
 ## API de serviços
 

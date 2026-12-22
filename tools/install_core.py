@@ -6,8 +6,8 @@ one of the protocol come attached to the same release, listed in its ``SHA256SUM
 version may differ from the core's. Each wheel is checked against that list before anything is
 installed, and a wheel the list does not name is refused.
 
-    python tools/install_core.py v0.40.0 pytest==9.2.0      # installs with this Python's pip
-    python tools/install_core.py v0.40.0 --dest var/wheels  # only downloads and checks; prints paths
+    python tools/install_core.py v0.41.0 pytest==9.2.0      # installs with this Python's pip
+    python tools/install_core.py v0.41.0 --dest var/wheels  # only downloads and checks; prints paths
 
 With ``--dest`` nothing is installed: the printed paths go to another installer
 (``uv pip install --python .venv/Scripts/python.exe <paths>``, docs/development.md). Development

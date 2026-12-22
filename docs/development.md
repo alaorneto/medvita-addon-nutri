@@ -12,7 +12,7 @@ medvita-addon-nutri/      <- raiz do repositório git; não é pacote Python
   tests/apps/nutri_reference/  <- app de referência do harness (nunca publicada)
 ```
 
-O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.40.0`; `MEDVITA_CORE_REF`, hoje `v0.29.0`):
+O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.41.0`; `MEDVITA_CORE_REF`, hoje `v0.30.0`):
 
 ```bash
 uv venv --python 3.14 .venv

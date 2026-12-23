@@ -348,6 +348,7 @@ def test_a_corrected_plan_replaces_the_document_and_the_plan_in_force(pages):
     assert "Substituído pelo" in text  # the document of the chart, too
 
 
+@pytest.mark.usefixtures("steady_appearance")
 def test_templates_show_what_they_bring_without_a_query_for_each(pages):
     clinic, chart, foods, client, url = pages
     info = _build(clinic, chart, foods, meals=(("Almoço", (("rice", "150"), ("milk", "200"))),))
@@ -391,6 +392,7 @@ def test_templates_show_what_they_bring_without_a_query_for_each(pages):
     assert reception.get(edit).status_code == 404
 
 
+@pytest.mark.usefixtures("steady_appearance")
 def test_the_editor_reads_the_same_for_two_foods_and_for_ten(pages):
     clinic, chart, foods, client, url = pages
     small = _build(clinic, chart, foods, key="small", meals=(("Almoço", (("rice", "10"), ("milk", "10"))),))

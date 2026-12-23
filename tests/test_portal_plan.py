@@ -392,6 +392,7 @@ def test_the_pdf_is_the_document_of_the_chart_and_goes_to_its_trail(portal):
     assert rows and {row.target_id for row in rows} == {delivered.document_id}
 
 
+@pytest.mark.usefixtures("steady_appearance")
 def test_the_pages_read_the_same_number_of_times_for_a_longer_plan(portal):
     clinic = portal.clinic
     child, child_chart = patient_with_chart(clinic, full_name="Ana Criança")

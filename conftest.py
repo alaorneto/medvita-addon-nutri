@@ -348,3 +348,16 @@ def _ordered_app_disabling(monkeypatch: Any) -> None:
     if _KIT_SET_ENABLED is None:
         _KIT_SET_ENABLED = kit._set_enabled
     monkeypatch.setattr(kit, "_set_enabled", _set_enabled_in_dependency_order)
+
+
+@pytest.fixture
+def steady_appearance() -> Iterator[None]:
+    """The appearance of the instance answered from memory, for a test that compares statements of pages.
+
+    The core reads it again every 5 seconds, so one page of the comparison could count a read the other did not.
+    """
+    from skeleton.appearance.snapshot import DEFAULT, pin_appearance
+
+    pin_appearance(DEFAULT)
+    yield
+    pin_appearance(None)

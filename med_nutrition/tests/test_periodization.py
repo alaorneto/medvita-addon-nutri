@@ -253,6 +253,7 @@ def test_rf34_the_pages(athlete):
     assert client.get(address).status_code == 404
 
 
+@pytest.mark.usefixtures("steady_appearance")
 def test_the_pages_read_the_same_for_one_cycle_and_for_many(athlete):
     from django.db import connection
     from django.test.utils import CaptureQueriesContext

@@ -2,6 +2,20 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.6.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.5.0...v0.6.0) — 2026-12-23
+
+### ⚠ Mudanças incompatíveis
+
+- **deps:** move to the Medvita Core v0.34.0 (PR [#115](https://github.com/alaorneto/medvita-addon-nutri/pull/115)) — `!` em f5291e0: move to the Medvita Core v0.34.0; BREAKING CHANGE em f5291e0: the apps now require the Medvita Core 0.34 and no longer; `!` em título do PR: move to the Medvita Core v0.34.0; label `breaking-change`; O Medvita Nutri passa a exigir o Medvita Core 0.34 e deixa de instalar ao lado do 0.33. Atualize os dois juntos.
+
+### Melhorias
+
+- Dar folga à aba Nutrição do paciente no limite de tempo ([#112](https://github.com/alaorneto/medvita-addon-nutri/issues/112)) — PR [#113](https://github.com/alaorneto/medvita-addon-nutri/pull/113)
+
+### Manutenção
+
+- Subir o Medvita Nutri para o Medvita Core v0.34.0 ([#114](https://github.com/alaorneto/medvita-addon-nutri/issues/114)) — PR [#115](https://github.com/alaorneto/medvita-addon-nutri/pull/115)
+
 ## [0.5.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.4.0...v0.5.0) — 2026-12-23
 
 ### ⚠ Mudanças incompatíveis

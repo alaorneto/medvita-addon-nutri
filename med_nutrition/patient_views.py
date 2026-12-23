@@ -36,6 +36,7 @@ from .service_api import (
     PrescriptionService,
     ProfileInput,
     SurveyService,
+    keep_patient_status,
 )
 from .situation import Situation, phases, plan_states
 
@@ -187,6 +188,7 @@ def patient_section(request: HttpRequest, organization_id: UUID, patient_id: UUI
         (prescriptions, "supplementprescription"),
         ((pregnancy,) if pregnancy is not None else (), "pregnancyfollowup"),
     )
+    keep_patient_status(actor=actor, patient_id=patient_id, assessments=assessments, pregnancy=pregnancy, plans=plans)
     states = plan_states(plans, today)
     empty = not (assessments or surveys or plans or prescriptions or pregnancy)
     situation = Situation(

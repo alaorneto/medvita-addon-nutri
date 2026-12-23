@@ -2,6 +2,16 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.5.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.4.0...v0.5.0) — 2026-12-23
+
+### ⚠ Mudanças incompatíveis
+
+- **deps:** run on the Medvita Core v0.33.1 (PR [#111](https://github.com/alaorneto/medvita-addon-nutri/pull/111)) — `!` em título do PR: run on the Medvita Core v0.33.1; label `breaking-change`; O add-on passa a exigir o Medvita Core 0.33.1 e deixa de instalar ao lado do 0.32; o código das apps não muda.
+
+### Manutenção
+
+- Subir o add-on para o Medvita Core v0.33.1 ([#110](https://github.com/alaorneto/medvita-addon-nutri/issues/110)) — PR [#111](https://github.com/alaorneto/medvita-addon-nutri/pull/111)
+
 ## [0.4.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.3.0...v0.4.0) — 2026-12-23
 
 ### ⚠ Mudanças incompatíveis

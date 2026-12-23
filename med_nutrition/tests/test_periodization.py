@@ -301,3 +301,32 @@ def test_the_pages_read_the_same_for_one_cycle_and_for_many(athlete):
                 actor=actor, assessment_id=older.header.sysid, expected_revision=older.header.revision
             )
     assert statements() == before
+
+
+def test_who_only_reads_the_chart_sees_the_cycles_and_changes_none(athlete):
+    """The workspace gives the change and the chart does not: the list opens, read-only (#112)."""
+    from skeleton.service_api.access import AccessService
+
+    from ..models import NutritionWorkspace
+
+    clinic, chart, info = athlete
+    with clinic.as_user(clinic.a.admin) as admin:
+        workspace_id = NutritionWorkspace.objects.get(is_default=True).pk
+        for table, record, actions in (
+            ("med_records.archive", clinic.a.shared_archive, ("read",)),
+            ("med_nutrition.nutritionworkspace", workspace_id, ("read", "update")),
+        ):
+            for action in actions:
+                AccessService().grant_record_access(
+                    actor=admin, table_key=table, record_id=record, action=action, group_id=clinic.a.groups["finance"]
+                )
+    with clinic.as_user(clinic.a.finance) as actor:
+        (listed,) = service().periodizations(actor=actor, chart_id=chart.sysid)
+    assert listed.sysid == info.sysid and not listed.writable
+    client = Client()
+    client.force_login(clinic.a.finance)
+    tab = client.get(reverse("med_nutrition:patient_section", args=(clinic.org_a.pk, chart.patient_id)))
+    assert tab.status_code == 200 and "Nova avaliação" not in tab.content.decode()
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        (own,) = service().periodizations(actor=actor, chart_id=chart.sysid)
+    assert own.writable

@@ -13,8 +13,8 @@ from django.test.utils import CaptureQueriesContext
 
 from skeleton.service_api import Forbidden, NotFound, Unavailable
 
-from .. import slots
-from ..service_api import AssessmentService, NutritionService, PregnancyInput, PregnancyService
+from .. import comparison, slots
+from ..service_api import AssessmentService, NutritionService, PlanService, PregnancyInput, PregnancyService
 from .helpers import admin_trail, clinic_day, patient_with_chart, setup_workspace
 
 
@@ -28,6 +28,26 @@ def _finalized(actor, chart_id, weight):
         expected_revision=draft.header.revision,
     )
     service.finalize(actor=actor, assessment_id=draft.header.sysid, expected_revision=info.header.revision)
+
+
+def _free_plan(actor, chart_id, starts_on, ends_on):
+    service = PlanService()
+    plan = service.draft(
+        actor=actor,
+        chart_id=chart_id,
+        kind="free",
+        starts_on=starts_on,
+        ends_on=ends_on,
+        idempotency_key=f"plan-{starts_on}-{ends_on}",
+    )
+    plan = service.add_meal(
+        actor=actor,
+        plan_id=plan.header.sysid,
+        label="Almoço",
+        free_text="Arroz e feijão",
+        expected_revision=plan.header.revision,
+    )
+    service.finalize(actor=actor, plan_id=plan.header.sysid, expected_revision=plan.header.revision)
 
 
 def _pregnant(actor, chart_id):
@@ -203,3 +223,72 @@ def test_who_does_not_read_nutrition_gets_no_highlight_and_no_read(clinic, patie
     with clinic.as_user(clinic.a.nutritionist) as actor:
         chart_id = NutritionService().patient_status(actor=actor, patient_id=small).assessments[0].chart_id
     assert not [row for row in admin_trail(clinic, chart_id) if row.target_app == "med_nutrition"]
+
+
+def _reads(captured, table):
+    """The queries whose rows are of ``table``: a subquery over it inside another read does not count."""
+    return [query for query in captured.captured_queries if f'FROM "{table}"' in _outer(query["sql"])]
+
+
+def _outer(sql):
+    depth, kept = 0, []
+    for character in sql:
+        depth += {"(": 1, ")": -1}.get(character, 0)
+        if depth == 0:
+            kept.append(character)
+    return "".join(kept)
+
+
+def test_the_tab_reads_each_list_once_and_the_highlight_shares_it(clinic, patients):
+    """The list, the weighings and the header highlight of the patient's tab are the same rows (#112)."""
+    from django.test import Client
+    from django.urls import reverse
+
+    small, large = patients
+    client = Client()
+    client.force_login(clinic.a.nutritionist)
+    url = reverse("med_nutrition:patient_section", args=(clinic.org_a.pk, small))
+    client.get(url)  # The first visit writes the trail, and a write ends what the request kept.
+    with CaptureQueriesContext(connection) as captured:
+        response = client.get(url)
+    assert response.status_code == 200
+    for table in ("assessment", "pregnancyfollowup", "mealplan", "nutritionworkspace"):
+        reads = _reads(captured, f"med_nutrition_{table}")
+        # The workspace has two: the row, and whether the person writes in it.
+        assert len(reads) == (2 if table == "nutritionworkspace" else 1), (table, len(reads))
+    # With several charts the tab shows one of them, and the highlight still reads them all.
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        status = NutritionService().patient_status(actor=actor, patient_id=large)
+    page = client.get(reverse("med_nutrition:patient_section", args=(clinic.org_a.pk, large))).content.decode()
+    assert comparison.number(status.assessments[0].weight_kg) in page and len(status.assessments) == 5
+
+
+def test_the_kept_status_is_the_one_the_database_gives(clinic, patients):
+    """Drafts, ended and future plans and more than five assessments: what the tab keeps is what would be read."""
+    from ..service_api import _patient_status, keep_patient_status
+
+    small, _large = patients
+    service = NutritionService()
+    today = clinic_day()
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        chart_id = service.patient_status(actor=actor, patient_id=small).assessments[0].chart_id
+        for weight in (62, 63, 64, 65):
+            _finalized(actor, chart_id, weight)
+        AssessmentService().start(actor=actor, chart_id=chart_id, idempotency_key="newest-draft")
+    ranges = ((-30, -1), (-20, 0), (5, 20), (None, None))
+    for number, (start, end) in enumerate(ranges):
+        with clinic.as_user(clinic.a.nutritionist) as actor:
+            _free_plan(actor, chart_id, *(None if day is None else today + timedelta(days=day) for day in (start, end)))
+        with clinic.as_user(clinic.a.nutritionist) as actor:
+            expected = _patient_status(actor, small)
+            keep_patient_status(
+                actor=actor,
+                patient_id=small,
+                assessments=AssessmentService().assessments(actor=actor, chart_id=chart_id),
+                pregnancy=PregnancyService().active(actor=actor, chart_id=chart_id),
+                plans=PlanService().plans(actor=actor, chart_id=chart_id),
+            )
+            with CaptureQueriesContext(connection) as captured:
+                kept = service.patient_status(actor=actor, patient_id=small)
+        assert kept == expected and _nutrition_statements(captured) == []
+        assert (kept.plan is None) == (number == 0) and len(kept.assessments) == 5

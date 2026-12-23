@@ -545,6 +545,8 @@ class NutritionService(ServiceAPI):
 
         def load() -> WorkspaceInfo:
             row = policies.workspace(actor)
+            # The check of every other method (``policies.require_workspace``) is this same read (#112).
+            request_memo("med_nutrition.workspace", "read", lambda: row.sysid)
             return _workspace_info(row, writable=policies.workspace_writable(actor, row))
 
         return request_memo("med_nutrition.workspace_info", "info", load)
@@ -1272,39 +1274,67 @@ class FinalizeResult:
     summary_reason: str
 
 
-def _with_headline(rows: Any, actor: Any) -> Any:
-    """The headline values of each assessment (weight, waist, body fat, energy target) in the same query."""
+def _headline_headers(rows: Any, actor: Any) -> tuple[AssessmentHeader, ...]:
+    """The headers of the assessments of ``rows``, already authorized, with the headline values of each one
+    (weight, waist, body fat, energy target).
+
+    The values come in one read per table for all the assessments (#112): as subqueries of the first read,
+    each of the five repeated the whole access rule in the statement."""
     from .models import AnthropometricMeasure, BodyCompositionResult, EnergyAssessment
 
-    def measure(code: str) -> Any:
-        return policies.child_value(
-            AnthropometricMeasure, actor=actor, field="assessment", column="value", measure=code
-        )
+    found = list(rows)
+    if not found:
+        return ()
+    ids = [row.pk for row in found]
 
-    def fat(column: str) -> Any:
-        # The first protocol by code, the same one the chart's summary carries (``assessments.summary_data``).
-        return policies.child_value(
-            BodyCompositionResult, actor=actor, field="assessment", column=column, order="protocol_code"
-        )
+    def children(model: type, order: str) -> Any:
+        rows = policies.child_queryset(model, actor=actor, action="read", field="assessment", parents=ids)
+        return rows.order_by(order, "sysid")
 
-    return rows.annotate(
-        headline_weight=measure("weight_kg"),
-        headline_waist=measure("waist_cm"),
-        headline_fat=fat("fat_percent"),
-        headline_fat_protocol=fat("protocol_code"),
-        headline_target=policies.child_value(EnergyAssessment, actor=actor, field="assessment", column="target_kcal"),
+    measures: dict[tuple[UUID, str], Decimal] = {}
+    for pk, measure, value in (
+        children(AnthropometricMeasure, "sysid")
+        .filter(measure__in=("weight_kg", "waist_cm"))
+        .values_list("assessment_id", "measure", "value")
+    ):
+        measures.setdefault((pk, measure), value)
+    # The first protocol by code, the same one the chart's summary carries (``assessments.summary_data``).
+    fats: dict[UUID, tuple[Decimal | None, str]] = {}
+    for pk, percent, protocol in children(BodyCompositionResult, "protocol_code").values_list(
+        "assessment_id", "fat_percent", "protocol_code"
+    ):
+        fats.setdefault(pk, (percent, protocol))
+    targets: dict[UUID, int | None] = {}
+    for pk, target in children(EnergyAssessment, "sysid").values_list("assessment_id", "target_kcal"):
+        targets.setdefault(pk, target)
+    return tuple(
+        _assessment_header(
+            row,
+            measures.get((row.pk, "weight_kg")),
+            waist=measures.get((row.pk, "waist_cm")),
+            fat=fats.get(row.pk, (None, ""))[0],
+            fat_protocol=fats.get(row.pk, (None, ""))[1],
+            target=targets.get(row.pk),
+        )
+        for row in found
     )
 
 
-def _headline_header(row: Any) -> AssessmentHeader:
-    return _assessment_header(
-        row,
-        row.headline_weight,
-        waist=row.headline_waist,
-        fat=row.headline_fat,
-        fat_protocol=row.headline_fat_protocol or "",
-        target=row.headline_target,
-    )
+CHART_ASSESSMENTS = 200  # The most assessments ``AssessmentService.assessments`` lists.
+
+
+def _chart_assessments(actor: Any, chart_id: object) -> tuple[AssessmentHeader, ...]:
+    """The assessments of a chart, newest first, read once per request (#112): the list of the patient's tab and
+    the weighings of the pregnancy are the same rows. ``NotFound`` for an unreadable chart."""
+    from .models import Assessment
+
+    pk = as_uuid(chart_id, field="chart_id")
+
+    def load() -> tuple[AssessmentHeader, ...]:
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=pk)
+        return _headline_headers(rows.order_by("-assessed_at", "sysid")[:CHART_ASSESSMENTS], actor)
+
+    return request_memo("med_nutrition.chart_assessments", pk, load)
 
 
 def _assessment_header(
@@ -1626,13 +1656,8 @@ class AssessmentService(ServiceAPI):
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import Assessment
-
         policies.require_workspace(actor)
-        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id)
-        return tuple(
-            _headline_header(row) for row in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
-        )
+        return _chart_assessments(actor, chart_id)
 
     @service_method(read_only=True, since="0.4.0")
     def of_encounter(self, *, actor: Any, chart_id: UUID, encounter_id: UUID) -> AssessmentHeader | None:
@@ -1648,8 +1673,7 @@ class AssessmentService(ServiceAPI):
         rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).filter(
             encounter_id=as_uuid(encounter_id, field="encounter_id")
         )
-        row = _with_headline(rows, actor).order_by("-created_at", "sysid").first()
-        return _headline_header(row) if row is not None else None
+        return next(iter(_headline_headers(rows.order_by("-created_at", "sysid")[:1], actor)), None)
 
     @service_method(read_only=True, since="0.4.0")
     def previous(self, *, actor: Any, assessment_id: UUID) -> PreviousAssessment | None:
@@ -1674,9 +1698,9 @@ class AssessmentService(ServiceAPI):
             corrected.add(row.supersedes_id)
         earlier = [
             item
-            for item in _with_headline(
-                chart.filter(status=Assessment.Status.FINAL, assessed_at__lt=row.assessed_at).exclude(pk=row.pk), actor
-            ).order_by("-assessed_at", "sysid")[:200]
+            for item in chart.filter(status=Assessment.Status.FINAL, assessed_at__lt=row.assessed_at)
+            .exclude(pk=row.pk)
+            .order_by("-assessed_at", "sysid")[:200]
             if item.pk not in corrected
         ]
         if not earlier:
@@ -1691,15 +1715,16 @@ class AssessmentService(ServiceAPI):
                 found[measure.measure] = (index, measure.value)
         last = earlier[0]
         _record_assessment_read(actor, last, "page_med_nutrition_assessment")
-        with_target = next((item for item in earlier if item.headline_target is not None), None)
+        headers = _headline_headers(earlier, actor)
+        with_target = next((item for item in headers if item.target_kcal is not None), None)
         return PreviousAssessment(
-            _headline_header(last),
+            headers[0],
             tuple(
                 PreviousMeasure(code, value, earlier[index].assessed_at)
                 for code, (index, value) in sorted(found.items())
             ),
             _composition_infos(_children(BodyCompositionResult, actor, last)),
-            with_target.headline_target if with_target is not None else None,
+            with_target.target_kcal if with_target is not None else None,
             with_target.assessed_at if with_target is not None else None,
         )
 
@@ -2508,7 +2533,10 @@ class PregnancyService(ServiceAPI):
             .filter(status=PregnancyFollowUp.Status.ACTIVE)
             .first()
         )
-        return _pregnancy_info(actor, row) if row is not None else None
+        if row is None:
+            return None
+        info = _pregnancy_info(actor, row)
+        return request_memo("med_nutrition.pregnancy", info.sysid, lambda: info)
 
     @service_method(read_only=True, since="0.4.0")
     def weighings(self, *, actor: Any, pregnancy_id: UUID) -> tuple[PregnancyWeighing, ...]:
@@ -2522,13 +2550,18 @@ class PregnancyService(ServiceAPI):
         """
         from .calc.pregnancy import expected_gain, gain_target, gestational_age
         from .calc.registry import FormulaError
-        from .models import Assessment, PregnancyFollowUp
+        from .models import PregnancyFollowUp
 
-        row = policies.clinical_row(PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id")
-        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
-        headers = [
-            _headline_header(item) for item in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
-        ]
+        pk = as_uuid(pregnancy_id, field="pregnancy_id")
+        # The pregnancy that ``active`` read and the assessments of the tab, when the page has them already (#112).
+        row = request_memo(
+            "med_nutrition.pregnancy",
+            pk,
+            lambda: _pregnancy_info(
+                actor, policies.clinical_row(PregnancyFollowUp, actor=actor, row_id=pk, field="pregnancy_id")
+            ),
+        )
+        headers = _chart_assessments(actor, row.chart_id)
         corrected = {item.supersedes_id for item in headers if item.status == "final" and item.supersedes_id}
         target = gain_target(row.pre_pregnancy_bmi, twins=row.twins)
         found = []
@@ -2637,6 +2670,7 @@ class PendingWork:
 
 PENDING_LIMIT = 5  # Of each kind: a box of the home, not a list.
 PLAN_ENDING_DAYS = 7
+CHART_PLANS = 200  # The most plans ``PlanService.plans`` lists.
 
 
 def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
@@ -2650,12 +2684,7 @@ def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
     if not charts:
         return PatientNutritionStatus((), None, None)
     order = {chart.sysid: index for index, chart in enumerate(charts)}
-    # The headline values of each assessment come in the same query (subqueries over the readable children).
-    rows = list(
-        _with_headline(
-            policies.charts_queryset(Assessment, actor=actor, charts=charts).filter(status="final"), actor
-        ).order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
-    )
+    finals = policies.charts_queryset(Assessment, actor=actor, charts=charts).filter(status="final")
     # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
     pregnancies = [
         _pregnancy_info(actor, row)
@@ -2675,10 +2704,35 @@ def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
         newest.setdefault(row.chart_id, row)
     plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
     return PatientNutritionStatus(
-        tuple(_headline_header(row) for row in rows),
+        _headline_headers(finals.order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS], actor),
         pregnancy,
         _plan_header(plan) if plan is not None else None,
     )
+
+
+def keep_patient_status(
+    *,
+    actor: Any,
+    patient_id: UUID,
+    assessments: tuple[AssessmentHeader, ...],
+    pregnancy: PregnancyInfo | None,
+    plans: tuple[PlanHeader, ...],
+) -> None:
+    """Answer ``patient_status`` for the rest of the request with the lists the patient's tab already read (#112).
+
+    Only for a patient with a single readable chart, whose complete lists these are: the same rows that
+    ``_patient_status`` would read again for the header highlight. A full list may have left rows out, and
+    then nothing is kept. ``request_memo`` keeps it for this actor and drops it at the first write.
+    """
+    if len(policies.patient_charts(actor=actor, patient_id=patient_id)) != 1:
+        return
+    if len(assessments) >= CHART_ASSESSMENTS or len(plans) >= CHART_PLANS:
+        return
+    today = common.today(actor)
+    final = tuple(item for item in assessments if item.status == "final")[:STATUS_ASSESSMENTS]
+    plan = next((item for item in plans if item.status == "final" and (item.ends_on or today) >= today), None)
+    status = PatientNutritionStatus(final, pregnancy, plan)
+    request_memo("med_nutrition.patient_status", as_uuid(patient_id, field="patient_id"), lambda: status)
 
 
 def pregnancy_status(*, actor: Any, patient_id: UUID, on: date) -> str | None:
@@ -4110,7 +4164,7 @@ class PlanService(ServiceAPI):
 
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(MealPlan, actor=actor, action="read", chart_id=chart_id)
-        return tuple(_plan_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
+        return tuple(_plan_header(row) for row in rows.order_by("-created_at", "sysid")[:CHART_PLANS])
 
     @service_method(read_only=True, since="0.4.0")
     def use(self, *, actor: Any, plan_id: UUID) -> PlanUseInfo:
@@ -6202,10 +6256,11 @@ class PrescriptionService(ServiceAPI):
         rows = policies.clinical_queryset(SupplementPrescription, actor=actor, action="read", chart_id=chart_id)
         found = list(rows.order_by("-created_at", "sysid")[:200])
         names: dict[UUID, list[str]] = {}
-        for item in policies.child_queryset(
-            PrescriptionItem, actor=actor, action="read", field="prescription", parents=[row.pk for row in found]
-        ).order_by("position", "sysid"):
-            names.setdefault(item.prescription_id, []).append(item.display_name)
+        if found:
+            for item in policies.child_queryset(
+                PrescriptionItem, actor=actor, action="read", field="prescription", parents=[row.pk for row in found]
+            ).order_by("position", "sysid"):
+                names.setdefault(item.prescription_id, []).append(item.display_name)
         return tuple(_rx_header(row, tuple(names.get(row.pk, ()))) for row in found)
 
     @service_method(read_only=False, since="0.4.0")
@@ -7035,14 +7090,15 @@ class PeriodizationService(ServiceAPI):
 
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(TrainingPeriodization, actor=actor, action="read", chart_id=chart_id)
-        writable = set(
-            policies.clinical_queryset(
-                TrainingPeriodization, actor=actor, action="update", chart_id=chart_id
-            ).values_list("pk", flat=True)
-        )
         found = list(rows.order_by("-created_at", "sysid")[:50])
+        writable: set[UUID] = set()
         phases: dict[UUID, list[Any]] = {}
         if found:
+            if policies.clinical_chart(actor=actor, chart_id=chart_id).writable:
+                changeable = policies.clinical_queryset(
+                    TrainingPeriodization, actor=actor, action="update", chart_id=chart_id
+                )
+                writable = set(changeable.values_list("pk", flat=True))
             for phase in policies.child_queryset(
                 TrainingPhase, actor=actor, action="read", field="periodization", parents=[row.pk for row in found]
             ).order_by("starts_on", "sysid"):

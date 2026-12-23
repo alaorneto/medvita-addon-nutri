@@ -10,9 +10,9 @@
   "conflicts": {},
   "dependencies": {
     "io.medvita.foods": ">=0.5.0,<0.6.0",
-    "io.medvita.patients": ">=0.33.1,<0.34.0",
-    "io.medvita.records": ">=0.33.1,<0.34.0",
-    "io.medvita.scheduling": ">=0.33.1,<0.34.0"
+    "io.medvita.patients": ">=0.34.0,<0.35.0",
+    "io.medvita.records": ">=0.34.0,<0.35.0",
+    "io.medvita.scheduling": ">=0.34.0,<0.35.0"
   },
   "description": "Nutrição clínica: avaliação, gasto energético, inquérito alimentar, plano alimentar, prescrição de suplementos e gestação, plugada no prontuário do Medvita Core.",
   "files": [],

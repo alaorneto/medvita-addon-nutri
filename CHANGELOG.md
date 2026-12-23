@@ -2,6 +2,21 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.4.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.3.0...v0.4.0) — 2026-12-23
+
+### ⚠ Mudanças incompatíveis
+
+- **nutrition:** show the evolution, build the meal plan with allergies in sight and open it in the portal (PR [#109](https://github.com/alaorneto/medvita-addon-nutri/pull/109)) — `!` em 4ed6f39: move to Skeleton v0.42.0 and Medvita Core v0.31.0; BREAKING CHANGE em 4ed6f39: Upgrade Skeleton to 0.42.x and the Medvita Core to 0.31.x together with the add-on.; `!` em 16a8379: move to Skeleton v0.43.0; BREAKING CHANGE em 16a8379: Upgrade Skeleton to 0.43.x together with these apps.; `!` em título do PR: show the evolution, build the meal plan with allergies in sight and open it in the portal; label `breaking-change`; O add-on passa a exigir o Medvita Core 0.32 e o Skeleton 0.43 e deixa de instalar com as versões anteriores; a API de serviços só ganha métodos e parâmetros opcionais.
+
+### Melhorias
+
+- Mostrar a evolução do paciente e avaliar com a medida anterior ao lado ([#104](https://github.com/alaorneto/medvita-addon-nutri/issues/104)) — PR [#109](https://github.com/alaorneto/medvita-addon-nutri/pull/109)
+- Montar e entregar o plano alimentar com alergias e intolerâncias à vista ([#105](https://github.com/alaorneto/medvita-addon-nutri/issues/105)) — PR [#109](https://github.com/alaorneto/medvita-addon-nutri/pull/109)
+
+### Manutenção
+
+- Subir o add-on para o núcleo e o Medvita Core da revisão por perfil ([#103](https://github.com/alaorneto/medvita-addon-nutri/issues/103)) — PR [#109](https://github.com/alaorneto/medvita-addon-nutri/pull/109)
+
 ## [0.3.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.2.0...v0.3.0) — 2026-12-22
 
 ### ⚠ Mudanças incompatíveis

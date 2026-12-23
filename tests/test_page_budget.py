@@ -49,8 +49,10 @@ STARTS = (
     "med_scheduling:home",
     "med_records:home",
     "med_finance:home",
-    "med_nutrition:home",
-    "med_foods:home",
+    "med_nutrition:templates",
+    "med_nutrition:settings",
+    "med_foods:food_search",
+    "med_foods:settings",
 )
 # The nutrologist reads like the doctor and the nutritionist: left out to fit the CI job.
 PEOPLE = ("reception", "doctor", "finance", "admin", "nutritionist")

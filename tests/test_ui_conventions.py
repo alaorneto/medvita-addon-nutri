@@ -51,7 +51,7 @@ def test_every_state_shown_has_its_tone():
         assert states["draft"][1] == "neutral", domain
     assert set(app_states("med_nutrition.dri")) == set(dri.STATUS_LABELS)
     assert {tone for _label, tone in app_states("med_nutrition.dri").values()} <= TONES
-    assert app_markers("med_nutrition.alert")["serious"][1] == "danger"
+    assert app_markers("med_nutrition.alert")["allergy_serious"][1] == "danger"
     assert app_markers("med_nutrition.scope")["outside"][1] == "danger"
 
 
@@ -61,7 +61,7 @@ def test_the_filters_draw_the_registered_tone():
     assert 'badge-success badge-dot">Finalizado' in str(status_badge("final", "med_nutrition.plan"))
     assert 'badge-neutral badge-dot">Rascunho' in str(status_badge("draft", "med_nutrition.survey"))
     assert 'badge-danger badge-dot">' in str(status_badge("above_ul", "med_nutrition.dri"))
-    assert str(marker("alert", "med_nutrition.alert")) == '<span class="badge badge-warning">Alerta</span>'
+    assert str(marker("allergy", "med_nutrition.alert")) == '<span class="badge badge-warning">Alergia</span>'
 
 
 def test_buttons_say_what_they_do():
@@ -89,3 +89,22 @@ def test_the_charts_keep_the_state_tones_for_states():
     for tone in ("success", "warning", "danger"):
         assert f"--color-{tone}" not in css, tone
     assert "--color-fg-brand" in css
+
+
+def test_no_time_element_inside_an_attribute():
+    # `moment` writes <time>, whose quotes close the attribute it is in: an attribute takes the plain `date`.
+    inside = re.compile(r"""\b(?:data-label|alt|title|aria-label|value|placeholder)="[^">]*\{\{[^}]*\|moment""")
+    found = [path.name for path in TEMPLATES if inside.search(path.read_text(encoding="utf-8"))]
+    assert not found, found
+
+
+def test_every_date_input_has_the_value_the_browser_reads():
+    # The browser empties an <input type="date"> with a localized value, and saving the form erases the date.
+    found = [
+        f"{path.name}:{number}"
+        for app in APPS
+        for path in (ROOT / app).glob("*.py")
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if "DateInput(" in line and 'format="%Y-%m-%d"' not in line
+    ]
+    assert not found, found

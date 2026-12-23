@@ -140,6 +140,44 @@ def test_rf21_a_recipe_is_a_food_with_its_serving(kitchen):
         assert service().food_vectors(actor=actor, refs=(recipe.ref,))  # an old plan item still resolves
 
 
+def test_the_quantities_change_together_with_one_revision(kitchen):
+    clinic, rice, beans = kitchen
+    with clinic.as_user(clinic.a.nutritionist) as actor:
+        recipe = _recipe_with_items(actor, rice, beans)
+        first, second = (item.sysid for item in recipe.items)
+        changed = service().set_recipe_quantities(
+            actor=actor,
+            recipe_id=recipe.sysid,
+            grams=((first, Decimal(100)), (second, Decimal(50))),
+            expected_revision=recipe.revision,
+        )
+        assert [item.grams for item in changed.items] == [Decimal(100), Decimal(50)]
+        assert changed.revision == recipe.revision + 1
+        assert dict(changed.nutrients)["energy_kcal"] == Decimal(522) * 100 / 900
+        same = service().set_recipe_quantities(
+            actor=actor, recipe_id=recipe.sysid, grams=((first, Decimal(100)),), expected_revision=changed.revision
+        )
+        assert same.revision == changed.revision
+        with pytest.raises(Conflict):
+            service().set_recipe_quantities(
+                actor=actor, recipe_id=recipe.sysid, grams=((first, Decimal(1)),), expected_revision=recipe.revision
+            )
+        with pytest.raises(InvalidInput):
+            service().set_recipe_quantities(
+                actor=actor, recipe_id=recipe.sysid, grams=((first, Decimal(0)),), expected_revision=changed.revision
+            )
+        other = service().create_recipe(actor=actor, data=RecipeInput("Sopa"))
+        with pytest.raises(NotFound):
+            service().set_recipe_quantities(
+                actor=actor, recipe_id=other.sysid, grams=((first, Decimal(1)),), expected_revision=other.revision
+            )
+    for user, organization in ((clinic.b.nutritionist, clinic.org_b), (clinic.a.reception, clinic.a.organization)):
+        with clinic.as_user(user, organization) as actor, pytest.raises(NotFound):
+            service().set_recipe_quantities(
+                actor=actor, recipe_id=recipe.sysid, grams=((first, Decimal(1)),), expected_revision=changed.revision
+            )
+
+
 @pytest.mark.parametrize(
     ("values", "field"),
     [
@@ -200,12 +238,23 @@ def test_the_pages_create_a_recipe_and_add_an_ingredient(kitchen):
     assert created.status_code == 302
     address = created["Location"]
     found = client.post(address, {"action": "search", "q": "arroz cru"})
-    assert found.status_code == 200 and [hit.ref for hit in found.context["hits"]] == [rice.ref]
+    assert found.status_code == 200 and [row["hit"].ref for row in found.context["hits"]] == [rice.ref]
     revision = found.context["recipe"].revision
-    added = client.post(address, {"action": "add", "ref": rice.ref, "grams": "150", "revision": revision}, follow=True)
+    # Without the amount nothing is added: the page keeps the search and says what is missing.
+    unweighed = client.post(address, {"q": "arroz cru", "add": rice.ref, "grams": "", "revision": revision})
+    assert unweighed.status_code == 400 and "Informe a quantidade" in unweighed.content.decode()
+    assert unweighed.context["hits"] and not unweighed.context["recipe"].items
+    added = client.post(address, {"q": "arroz cru", "add": rice.ref, "grams": "150", "revision": revision}, follow=True)
     recipe = added.context["recipe"]
     assert [item.name for item in recipe.items] == ["Arroz cru da casa"] and recipe.serving_grams == Decimal(75)
     assert "Cozinhe." in added.content.decode()
+    quantities = reverse("med_foods:recipe_quantities", args=(organization, recipe.sysid))
+    field = f"grams-{recipe.items[0].sysid}"
+    changed = client.post(quantities, {field: "300", "revision": recipe.revision}, follow=True).context["recipe"]
+    assert changed.serving_grams == Decimal(150)
+    for data in ({field: "0", "revision": changed.revision}, {field: "10", "revision": recipe.revision}):
+        kept = client.post(quantities, data, follow=True).context["recipe"]
+        assert kept.items[0].grams == Decimal(300)
     listing = client.get(reverse("med_foods:recipes", args=(organization,)))
     assert listing.status_code == 200 and "Arroz da vó" in listing.content.decode()
     client.force_login(clinic.a.reception)

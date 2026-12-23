@@ -7,8 +7,11 @@ from . import views
 app_name = "med_foods"
 urlpatterns = [
     path("", views.home, name="home"),
-    path("setup/", views.setup_view, name="setup"),
-    # The card of Configurações → Apps: the core guards it with apps.manage; the setup keeps its own check.
+    # Configuração > Nutrição > Alimentos: the core guards the screen with apps.manage; the pages keep their own checks.
+    path("settings/", views.settings_tables, name="settings"),
+    path("settings/access/", views.settings_access, name="settings_access"),
+    # The old addresses keep answering.
+    path("setup/", views.setup_moved, name="setup"),
     path("screens/library/", views.library_screen, name="screen_library"),
     path("search/", views.food_search, name="food_search"),
     path("foods/<uuid:food_id>/", views.food, name="food"),
@@ -23,5 +26,6 @@ urlpatterns = [
     path("recipes/<uuid:recipe_id>/", views.recipe, name="recipe"),
     path("recipes/<uuid:recipe_id>/edit/", views.recipe_edit, name="recipe_edit"),
     path("recipes/<uuid:recipe_id>/active/", views.recipe_active, name="recipe_active"),
+    path("recipes/<uuid:recipe_id>/quantities/", views.recipe_quantities, name="recipe_quantities"),
     path("recipes/<uuid:recipe_id>/items/<uuid:item_id>/remove/", views.recipe_item_remove, name="recipe_item_remove"),
 ]

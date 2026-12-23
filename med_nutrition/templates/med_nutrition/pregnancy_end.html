@@ -1,0 +1,9 @@
+{% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% translate "Encerrar o acompanhamento da gestação" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{% translate "Encerrar o acompanhamento da gestação" %}</h1></div></div>
+{% include "med_nutrition/_patient_bar.html" %}
+<form method="post" class="record-form">{% csrf_token %}<input type="hidden" name="revision" value="{{ current.revision }}">
+{% include "skeleton/web/components/form-errors.html" %}<section class="card mb-6">{% include "skeleton/web/components/form-fields.html" %}</section>
+<div class="consequences mb-6" role="note"><p class="consequences-title">{% include "skeleton/web/components/icon.html" with name="warning" %}{% translate "O que muda, e não se desfaz" %}</p><ul><li>{% translate "As pesagens da gestação continuam no prontuário" %}</li><li>{% translate "Os próximos planos deixam de usar a recomendação de gestante" %}</li><li>{% translate "Uma nova gestação abre outro acompanhamento" %}</li></ul></div>
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:pregnancy' organization_id chart_id %}">{% include "skeleton/web/components/icon.html" with name="arrow-left" class="size-4" only %}{% translate "Voltar" %}</a><button type="submit" class="btn btn-danger">{% translate "Encerrar acompanhamento" %}</button></div></form>
+{% endblock %}

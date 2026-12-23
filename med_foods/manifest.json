@@ -5,11 +5,11 @@
   "compatibility": {
     "django": ">=6.1,<6.2",
     "python": ">=3.12,<3.15",
-    "skeleton": ">=0.41.0,<0.42.0"
+    "skeleton": ">=0.43.0,<0.44.0"
   },
   "conflicts": {},
   "dependencies": {
-    "io.medvita.patients": ">=0.31.0,<0.32.0"
+    "io.medvita.patients": ">=0.32.0,<0.33.0"
   },
   "description": "Alimentos: tabelas de composição (TACO e POF/IBGE), medidas caseiras, grupos de substituição e a biblioteca de alimentos da clínica.",
   "files": [],
@@ -90,12 +90,13 @@
         {
           "id": "library",
           "kind": "custom",
-          "label": "Biblioteca de alimentos",
-          "order": 10,
+          "label": "Alimentos",
+          "order": 40,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
-          "url_name": "med_foods:screen_library"
+          "settings_area": "med_patients.nutrition",
+          "url_name": "med_foods:settings"
         }
       ],
       "sections": [
@@ -116,6 +117,7 @@
         "action": "read",
         "icon_svg": "icons/menu.svg",
         "label": "Alimentos",
+        "order": 155,
         "subject": "Atendimento",
         "table_key": "med_foods.foodlibrary",
         "url_name": "med_foods:home"

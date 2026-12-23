@@ -8,20 +8,21 @@ from django import forms
 from django.utils.translation import gettext_lazy as _
 
 from skeleton.service_api import InvalidInput
+from skeleton.web.form_widgets import ChoiceCards
 
 from .compute import per_100g
 from .models import LabelSource
 from .nutrients import BY_CODE
 
-# The nutrients of the Brazilian nutrition label (RDC 429/2020 and IN 75/2020 of Anvisa), in the order
-# of the label; a manual food uses the same fields per 100 g.
+# The nutrients of the Brazilian nutrition label (RDC 429/2020 and IN 75/2020 of Anvisa), energy and
+# macronutrients first; a manual food uses the same fields per 100 g.
 LABEL_NUTRIENTS = (
     "energy_kcal",
+    "protein_g",
     "carbohydrate_g",
+    "lipid_g",
     "total_sugar_g",
     "added_sugar_g",
-    "protein_g",
-    "lipid_g",
     "saturated_g",
     "trans_g",
     "fiber_g",
@@ -32,10 +33,7 @@ SEARCH_LENGTH = 100
 
 class SetupForm(forms.Form):
     member_groups = forms.MultipleChoiceField(
-        label=_("Grupos que usam a biblioteca de alimentos"),
-        required=False,
-        widget=forms.CheckboxSelectMultiple,
-        help_text=_("Quem está nesses grupos busca alimentos e cadastra os alimentos próprios da clínica."),
+        label=_("Grupos com acesso"), required=False, widget=forms.CheckboxSelectMultiple
     )
 
     # The groups of the suite's access profiles the field comes with, checked: the clinical ones.
@@ -60,8 +58,7 @@ class SearchForm(forms.Form):
 
     def __init__(self, *args, sources=(), groups=(), **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields["q"].widget.attrs.update({"autocomplete": "off", "spellcheck": "false", "type": "search"})
-        self.fields["source"].choices = [("", _("Todas")), ("custom", _("Alimentos da clínica"))] + [
+        self.fields["source"].choices = [("", _("Todas")), ("custom", _("Da clínica"))] + [
             (item.code, item.name) for item in sources
         ]
         self.fields["group"].choices = [("", _("Todos"))] + [(item.code, item.name) for item in groups]
@@ -83,31 +80,39 @@ class CustomFoodForm(forms.Form):
     """A food of the clinic: a label (values per serving) or a manual record (values per 100 g)."""
 
     label_source = forms.ChoiceField(
-        label=_("Origem dos valores"),
-        choices=(
-            (LabelSource.LABEL, _("Rótulo de industrializado (por porção)")),
-            (LabelSource.MANUAL, _("Por 100 g")),
+        label=_("De onde vêm os valores"),
+        choices=((LabelSource.LABEL, _("Rótulo")), (LabelSource.MANUAL, _("Outra fonte"))),
+        widget=ChoiceCards(
+            descriptions={LabelSource.LABEL: _("Valores por porção"), LabelSource.MANUAL: _("Valores por 100 g")}
         ),
-        widget=forms.RadioSelect,
         initial=LabelSource.LABEL,
     )
     name = forms.CharField(label=_("Nome"), max_length=200)
-    brand = forms.CharField(label=_("Marca"), max_length=120, required=False)
-    group_code = forms.ChoiceField(label=_("Grupo de substituição"), required=False)
+    brand = forms.CharField(label=_("Marca (opcional)"), max_length=120, required=False)
+    group_code = forms.ChoiceField(label=_("Grupo (opcional)"), required=False)
     serving_grams = forms.DecimalField(
-        label=_("Porção (g ou ml)"),
+        label=_("Tamanho da porção (g ou ml)"),
         required=False,
         min_value=Decimal("0.001"),
         max_digits=9,
         decimal_places=3,
         localize=True,
     )
-    serving_label = forms.CharField(label=_("Medida caseira da porção"), max_length=120, required=False)
+    serving_label = forms.CharField(label=_("Medida caseira (opcional)"), max_length=120, required=False)
 
     sections = (
-        (_("Alimento"), ("label_source", "name", "brand", "group_code")),
-        (_("Porção"), ("serving_grams", "serving_label")),
-        (_("Informação nutricional"), LABEL_NUTRIENTS),
+        (
+            _("Alimento"),
+            (
+                ("label_source", 12),
+                ("name", 6),
+                ("brand", 3),
+                ("group_code", 3),
+                ("serving_grams", 4),
+                ("serving_label", 8),
+            ),
+        ),
+        (_("Valores"), tuple((code, 6 if code in ("fiber_g", "sodium_mg") else 3) for code in LABEL_NUTRIENTS)),
     )
 
     def __init__(self, *args, groups=(), **kwargs):
@@ -147,10 +152,13 @@ class CustomFoodForm(forms.Form):
 
 
 class MeasureForm(forms.Form):
-    label = forms.CharField(label=_("Medida caseira"), max_length=120)
+    label = forms.CharField(
+        label=_("Medida caseira"), max_length=120, widget=forms.TextInput(attrs={"autocomplete": "off"})
+    )
     grams = forms.DecimalField(
         label=_("Gramas"), min_value=Decimal("0.001"), max_digits=9, decimal_places=3, localize=True
     )
+    sections = (("", (("label", 8), ("grams", 4))),)
 
 
 class RecipeForm(forms.Form):
@@ -159,18 +167,23 @@ class RecipeForm(forms.Form):
     name = forms.CharField(label=_("Nome"), max_length=200)
     servings = forms.IntegerField(label=_("Porções"), min_value=1, max_value=200, initial=1)
     yield_grams = forms.DecimalField(
-        label=_("Rendimento depois do preparo (g)"),
+        label=_("Peso depois de pronta, em gramas (opcional)"),
         required=False,
         min_value=Decimal("0.001"),
         max_digits=9,
         decimal_places=3,
         localize=True,
-        help_text=_("Em branco, vale a soma dos ingredientes. Pese a receita pronta: o cozimento muda o peso."),
+        help_text=_("Em branco, vale a soma dos ingredientes."),
     )
-    group_code = forms.ChoiceField(label=_("Grupo de substituição"), required=False)
+    group_code = forms.ChoiceField(label=_("Grupo de substituição (opcional)"), required=False)
     instructions = forms.CharField(
-        label=_("Modo de preparo"), max_length=5000, required=False, widget=forms.Textarea(attrs={"rows": 6})
+        label=_("Modo de preparo (opcional)"),
+        max_length=5000,
+        required=False,
+        widget=forms.Textarea(attrs={"rows": 6}),
     )
+
+    sections = (("", (("name", 9), ("servings", 3), ("yield_grams", 6), ("group_code", 6), ("instructions", 12))),)
 
     def __init__(self, *args, groups=(), **kwargs):
         super().__init__(*args, **kwargs)
@@ -188,12 +201,18 @@ class RecipeForm(forms.Form):
         }
 
 
-class IngredientSearchForm(forms.Form):
-    q = forms.CharField(label=_("Ingrediente"), max_length=SEARCH_LENGTH)
+class IngredientForm(forms.Form):
+    """An ingredient found by the search, with its amount typed beside the search."""
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.fields["q"].widget.attrs.update({"autocomplete": "off", "spellcheck": "false", "type": "search"})
+    ref = forms.CharField(max_length=60)
+    grams = forms.DecimalField(
+        label=_("Quantidade (g)"),
+        min_value=Decimal("0.001"),
+        max_digits=9,
+        decimal_places=3,
+        localize=True,
+        error_messages={"required": _("Informe a quantidade em gramas.")},
+    )
 
 
 def apply_service_errors(form: forms.Form, error: InvalidInput) -> None:

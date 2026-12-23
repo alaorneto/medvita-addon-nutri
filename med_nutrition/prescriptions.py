@@ -63,6 +63,21 @@ def _number(value: Decimal) -> str:
     return format(Decimal(value).normalize(), "f").replace(".", ",")
 
 
+# Vitamin D is prescribed in either unit: 1 mcg of cholecalciferol is 40 IU. Only how a dose is written; the
+# amounts, the limits and the alerts stay in the unit of the catalog.
+IU_PER_MCG = {("vitamin_d3", "mcg"): 40}
+
+
+def dose_text(code: str, amount: Decimal, unit: str) -> str:
+    """How an amount is written wherever it appears: ``25 mcg (1.000 UI)`` for vitamin D, ``5 g`` for the others."""
+    text = f"{_number(amount)} {unit}"
+    factor = IU_PER_MCG.get((code, unit))
+    if factor is None:
+        return text
+    whole = f"{(Decimal(amount) * factor).quantize(Decimal(1)):,}".replace(",", ".")
+    return f"{text} ({whole} UI)"
+
+
 def prescription_text(row: SupplementPrescription, *, author_name: str, council_label: str, catalog: Any = None) -> str:
     """The canonical text of the prescription for the chart's document: the same items, the same text.
 
@@ -74,8 +89,9 @@ def prescription_text(row: SupplementPrescription, *, author_name: str, council_
         lines.append(f"{number}. {item.display_name}")
         for code, amount, unit in formula(item):
             name = catalog[code].name if code in catalog else code
-            lines.append(f"   {name}: {_number(amount)} {unit} por {item.unit_label}")
-        posology = f"   Tomar {_number(item.quantity)} {item.unit_label}, {item.times_per_day} vez(es) ao dia, via {item.route}"
+            lines.append(f"   {name}: {dose_text(code, amount, unit)} por {item.unit_label}")
+        times = "1 vez" if item.times_per_day == 1 else f"{item.times_per_day} vezes"
+        posology = f"   Tomar {_number(item.quantity)} {item.unit_label}, {times} ao dia, via {item.route}"
         if item.duration_days:
             posology += f", por {item.duration_days} dias"
         lines.append(posology + ".")

@@ -1,10 +1,10 @@
 /*
  * Meal plan editor (#34, #38): optional; every action also works without this file.
  *
- * - Live totals: when a quantity changes, the "Recalcular" form is sent to the same URL with
- *   X-Requested-With; the answer is only the totals fragment, parsed with DOMParser (never
- *   innerHTML) and swapped in. The revision of the plan comes back in the fragment.
- * - Shortcuts, each with an equivalent button: "/" focuses the search of the current meal,
+ * - Live totals: when a quantity changes, the "Atualizar total" form is sent to the same URL with
+ *   X-Requested-With; the answer is only the values that change ([data-live], each with its id),
+ *   parsed with DOMParser (never innerHTML) and swapped in. The revision of the plan comes with them.
+ * - Shortcuts, each with an equivalent button: "/" opens the search of the current meal,
  *   Ctrl+ArrowUp/ArrowDown move the item of the focused row, Ctrl+D duplicates the current meal.
  *   Enter in the search submits it natively.
  */
@@ -41,11 +41,12 @@
       })
       .then(function (text) {
         var parsed = new DOMParser().parseFromString(text, "text/html");
-        var fresh = parsed.getElementById("plan-totals");
-        var current = document.getElementById("plan-totals");
-        if (fresh && current) {
-          current.replaceWith(document.importNode(fresh, true));
-        }
+        parsed.querySelectorAll("[data-live][id]").forEach(function (fresh) {
+          var current = document.getElementById(fresh.id);
+          if (current) {
+            current.replaceWith(document.importNode(fresh, true));
+          }
+        });
         var revision = parsed.querySelector("[data-plan-revision]");
         if (revision) {
           document.querySelectorAll('input[name="revision"]').forEach(function (input) {
@@ -54,7 +55,7 @@
         }
       })
       .catch(function () {
-        // Without the live answer the page still has its "Recalcular" button.
+        // Without the live answer the page still has its "Atualizar total" button.
       });
   }
 
@@ -67,10 +68,15 @@
     var typing = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT");
     if (event.key === "/" && !typing) {
       var meal = currentMeal() || document.querySelector("[data-meal]");
-      var search = meal ? meal.querySelector("[data-search]") : document.querySelector("[data-search]");
-      if (search) {
+      var search = document.getElementById("plan-term");
+      var open = meal ? meal.querySelector("[data-add-food]") : null;
+      if (search || open) {
         event.preventDefault();
-        search.focus();
+        if (search) {
+          search.focus();
+        } else {
+          open.click();
+        }
       }
       return;
     }

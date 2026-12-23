@@ -3,13 +3,14 @@ which authorizes first through ``policies.py``; nothing here checks permissions.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
 from .calc import growth
 from .calc.anthropometry import BMI, MEASURES, bmi_classification, round_bmi
-from .calc.body_composition import compose
+from .calc.body_composition import CompositionResult, compose
 from .calc.registry import FormulaError
 from .models import AnthropometricMeasure, Assessment, BodyCompositionResult, GrowthAssessment
 
@@ -32,35 +33,43 @@ def formula_values(row: Assessment, measures: dict[str, Decimal]) -> dict[str, A
     return {**{code: str(value) for code, value in measures.items()}, "sex": row.sex, "age_months": row.age_months}
 
 
-def compute(row: Assessment, protocols: tuple[str, ...], fat_formula: str = "fat.siri") -> list[tuple[str, str]]:
-    """BMI and its class, the WHO indicators for the age and the chosen body composition protocols.
+@dataclass(frozen=True, slots=True)
+class Results:
+    """What the measures of an assessment give, before anything is written: ``compute`` stores exactly these
+    values and the preview of the editor shows them, so the number seen while typing is the one saved."""
 
-    Replaces the computed rows of the draft; returns ``(protocol, reason)`` for each chosen protocol
-    that could not run (it is never computed with zero).
+    bmi: Decimal | None
+    bmi_formula_version: int | None
+    bmi_class: str
+    bmi_zscore: Decimal | None
+    growth: tuple[dict[str, Any], ...]
+    compositions: tuple[CompositionResult, ...]
+    refused: tuple[tuple[str, str], ...]
+
+
+def evaluate(
+    row: Assessment, measures: dict[str, Decimal], protocols: tuple[str, ...], fat_formula: str = "fat.siri"
+) -> Results:
+    """BMI and its class, the WHO indicators for the age and the chosen body composition protocols, from ``measures``.
+
+    Nothing is read from the database nor written. ``refused`` has ``(protocol, reason)`` for each chosen
+    protocol that could not run (it is never computed with zero).
     """
-    measures = measures_of(row)
     values = formula_values(row, measures)
-    # A recomputation replaces the draft's computed results: the old rows are deleted logically, never
-    # physically. An imported bioimpedance (#94) is not computed here, so it stays.
-    for item in BodyCompositionResult.objects.filter(assessment=row, source=BodyCompositionResult.Source.CALCULATED):
-        item.delete()
-    for item in GrowthAssessment.objects.filter(assessment=row):
-        item.delete()
-    row.bmi = row.bmi_zscore = row.bmi_formula_version = None
-    row.bmi_class = ""
-    refused: list[tuple[str, str]] = []
-    bmi = None
+    bmi = shown_bmi = zscore = version = None
+    bmi_class = ""
     if "weight_kg" in measures and "height_cm" in measures:
         bmi = BMI.evaluate(values)
-        row.bmi, row.bmi_formula_version = round_bmi(bmi), BMI.version
+        shown_bmi, version = round_bmi(bmi), BMI.version
         if row.sex in ("male", "female") or row.age_months >= 228:
             try:
                 found = bmi_classification(age_months=row.age_months, sex=row.sex, bmi=bmi, age_days=row.age_days)
             except FormulaError:
                 found = None
             if found is not None:
-                row.bmi_class = found.code
-                row.bmi_zscore = found.zscore.quantize(Decimal("0.01")) if found.zscore is not None else None
+                bmi_class = found.code
+                zscore = found.zscore.quantize(Decimal("0.01")) if found.zscore is not None else None
+    indicators: list[dict[str, Any]] = []
     if row.sex in ("male", "female"):
         for indicator in growth.indicators_for(row.age_months, height_cm=measures.get("height_cm")):
             _label, measure = growth.INDICATORS[indicator]
@@ -73,23 +82,46 @@ def compute(row: Assessment, protocols: tuple[str, ...], fat_formula: str = "fat
             except FormulaError:
                 continue
             code, _class = growth.classify(indicator, z, age_months=row.age_months)
-            GrowthAssessment(
-                organization_id=row.organization_id,
-                assessment=row,
-                indicator=indicator,
-                reference="who2006" if row.age_days <= REFERENCE_SWITCH_DAYS else "who2007",
-                formula_version=growth.ZSCORE.version,
-                value=Decimal(value).quantize(Decimal("0.01")),
-                zscore=z.quantize(Decimal("0.01")),
-                percentile=growth.percentile(z),
-                classification=code,
-            ).save()
+            indicators.append(
+                {
+                    "indicator": indicator,
+                    "reference": "who2006" if row.age_days <= REFERENCE_SWITCH_DAYS else "who2007",
+                    "formula_version": growth.ZSCORE.version,
+                    "value": Decimal(value).quantize(Decimal("0.01")),
+                    "zscore": z.quantize(Decimal("0.01")),
+                    "percentile": growth.percentile(z),
+                    "classification": code,
+                }
+            )
+    compositions: list[CompositionResult] = []
+    refused: list[tuple[str, str]] = []
     for protocol in protocols:
         try:
-            result = compose(protocol, values, fat_formula=fat_formula)
+            compositions.append(compose(protocol, values, fat_formula=fat_formula))
         except (FormulaError, KeyError) as error:
             refused.append((protocol, str(error) or protocol))
-            continue
+    return Results(shown_bmi, version, bmi_class, zscore, tuple(indicators), tuple(compositions), tuple(refused))
+
+
+def compute(row: Assessment, protocols: tuple[str, ...], fat_formula: str = "fat.siri") -> list[tuple[str, str]]:
+    """Replace the computed rows of the draft by what ``evaluate`` gives for its measures.
+
+    Returns ``(protocol, reason)`` for each chosen protocol that could not run.
+    """
+    measures = measures_of(row)
+    values = formula_values(row, measures)
+    # A recomputation replaces the draft's computed results: the old rows are deleted logically, never
+    # physically. An imported bioimpedance (#94) is not computed here, so it stays.
+    for item in BodyCompositionResult.objects.filter(assessment=row, source=BodyCompositionResult.Source.CALCULATED):
+        item.delete()
+    for item in GrowthAssessment.objects.filter(assessment=row):
+        item.delete()
+    results = evaluate(row, measures, protocols, fat_formula)
+    row.bmi, row.bmi_formula_version = results.bmi, results.bmi_formula_version
+    row.bmi_class, row.bmi_zscore = results.bmi_class, results.bmi_zscore
+    for indicator in results.growth:
+        GrowthAssessment(organization_id=row.organization_id, assessment=row, **indicator).save()
+    for result in results.compositions:
         BodyCompositionResult(
             organization_id=row.organization_id,
             assessment=row,
@@ -104,7 +136,7 @@ def compute(row: Assessment, protocols: tuple[str, ...], fat_formula: str = "fat
             lean_mass_kg=result.lean_mass_kg,
             checked=result.checked,
         ).save()
-    return refused
+    return list(results.refused)
 
 
 def seal_payload(row: Assessment) -> dict[str, Any]:

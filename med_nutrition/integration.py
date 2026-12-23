@@ -114,7 +114,9 @@ def register() -> None:
     register_timeline_provider("med_nutrition.timeline", timeline)
     register_patient_data_provider("med_nutrition.data", data_report)
     register_retention_guard("med_nutrition.retention", retention_guard)
-    register_setup_step(SetupStep("med_nutrition.setup", _("Nutrição clínica"), "med_nutrition:setup", _setup_done, 65))
+    register_setup_step(
+        SetupStep("med_nutrition.setup", _("Nutrição clínica"), "med_nutrition:settings_access", _setup_done, 65)
+    )
     register_consent_purpose(
         ConsentPurpose(
             "med_nutrition.patient_app",

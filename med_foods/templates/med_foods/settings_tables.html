@@ -1,0 +1,12 @@
+{% extends "med_foods/_settings_page.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Tabelas de alimentos" %} · {{ site_name }}{% endblock %}
+{% block heading %}{% translate "Tabelas de alimentos" %}{% endblock %}
+{% block description %}{% translate "As tabelas de composição que a clínica usa na busca e nos planos." %}{% endblock %}
+{% block actions %}{% if manager and ready %}<nav class="toolbar" aria-label="{% translate "Ações" %}"><a class="btn btn-secondary" href="{% url 'med_foods:settings_access' organization_id %}">{% include "skeleton/web/components/icon.html" with name="user-group" class="size-4" only %}{% translate "Alterar acesso" %}</a></nav>{% endif %}{% endblock %}
+{% block body %}
+{% if not ready %}{% url 'med_foods:settings_access' organization_id as access_url %}{% include "skeleton/web/components/empty-state.html" with icon="user-group" message=_("Falta dizer quem usa os alimentos") hint=_("Escolha os grupos que buscam e cadastram alimentos. Sem isso, ninguém monta um plano.") action_url=access_url action_label=_("Definir acesso") %}
+{% else %}<div class="table-scroll table-stack mb-6"><table aria-label="{% translate "Tabelas de alimentos" %}">
+<thead><tr><th scope="col">{% translate "Tabela" %}</th><th scope="col">{% translate "Versão" %}</th><th scope="col" class="col-date">{% translate "Carregada em" %}</th></tr></thead>
+<tbody>{% for item in sources %}<tr><td data-label="{% translate "Tabela" %}"><span class="cell-primary">{{ item.name }}</span><span class="cell-secondary">{{ item.citation }}</span></td><td data-label="{% translate "Versão" %}" translate="no">{{ item.version }}</td><td class="col-date" data-label="{% translate "Carregada em" %}">{{ item.loaded_at|moment:"date" }}</td></tr>
+{% empty %}{% include "skeleton/web/components/empty-row.html" with colspan=3 message=_("Nenhuma tabela carregada") hint=_("Peça a quem cuida da instalação para carregar a TACO e a POF. Até lá, a busca só tem os alimentos da clínica.") icon="tables"|concept_icon %}{% endfor %}</tbody></table></div>
+<section class="card" aria-labelledby="new-table-heading"><h2 class="section-heading" id="new-table-heading">{% translate "Tabela nova" %}</h2><p>{% translate "Quem cuida da instalação carrega as versões novas. Os planos já feitos continuam com a tabela em que foram montados." %}</p></section>{% endif %}
+{% endblock %}

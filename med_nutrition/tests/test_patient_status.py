@@ -15,7 +15,7 @@ from skeleton.service_api import Forbidden, NotFound, Unavailable
 
 from .. import slots
 from ..service_api import AssessmentService, NutritionService, PregnancyInput, PregnancyService
-from .helpers import admin_trail, patient_with_chart, setup_workspace
+from .helpers import admin_trail, clinic_day, patient_with_chart, setup_workspace
 
 
 def _finalized(actor, chart_id, weight):
@@ -34,7 +34,7 @@ def _pregnant(actor, chart_id):
     PregnancyService().start(
         actor=actor,
         chart_id=chart_id,
-        data=PregnancyInput(Decimal(60), Decimal(165), lmp_date=date.today() - timedelta(days=70)),
+        data=PregnancyInput(Decimal(60), Decimal(165), lmp_date=clinic_day() - timedelta(days=70)),
         idempotency_key=f"pregnancy-{chart_id}",
     )
 

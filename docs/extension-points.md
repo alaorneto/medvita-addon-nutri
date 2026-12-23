@@ -1,6 +1,6 @@
 # Pontos de extensão
 
-O que as apps do Medvita Nutri oferecem a outras apps e onde elas se plugam nas telas e nos registries de outros pacotes. O mecanismo de cada ponto é o do núcleo e o do Medvita Core ([pontos de extensão do Core](https://github.com/alaorneto/medvita-core/blob/v0.31.0/docs/extension-points.md)); aqui fica só a lista do Nutri. Cada epic atualiza a linha do que entregou: uma linha marcada "planejado" ainda não existe no código.
+O que as apps do Medvita Nutri oferecem a outras apps e onde elas se plugam nas telas e nos registries de outros pacotes. O mecanismo de cada ponto é o do núcleo e o do Medvita Core ([pontos de extensão do Core](https://github.com/alaorneto/medvita-core/blob/v0.32.0/docs/extension-points.md)); aqui fica só a lista do Nutri. Cada epic atualiza a linha do que entregou: uma linha marcada "planejado" ainda não existe no código.
 
 ## API de serviços
 
@@ -42,11 +42,21 @@ Por nome, com `skeleton.system.slots.contribute` no `ready()` de `med_nutrition`
 | `med_patients.summary` (Core) | `med_nutrition.latest_panel` | Últimas cinco avaliações (entregue, epic #19); plano vigente (planejado, epic #32) | parcial |
 | `med_patients.tabs` (Core) | `med_nutrition.nutrition_tab` | Aba Nutrição | entregue (epic #13) |
 | `med_records.chart_overview` (Core) | `med_nutrition.overview` | Perfil nutricional do prontuário (entregue, epic #13); avaliações, planos e prescrições (planejado) | parcial |
-| `med_records.encounter_draft_actions` (Core) | `med_nutrition.assess_draft` | "Avaliação nutricional desta consulta" (leva à aba Nutrição até a avaliação existir); "Plano alimentar" virá no epic #32 | entregue (epic #13) |
+| `med_records.encounter_draft_panels` (Core) | `med_nutrition.draft_card` | Ao lado do atendimento em rascunho: a avaliação desta consulta (Começar, Continuar ou Abrir), a última medida e o plano em uso. As medidas são digitadas só na avaliação. Substitui o botão de `encounter_draft_actions` (#105) | entregue |
+| `med_records.chart_actions` (Core) | `med_nutrition.new_plan` | "Novo plano alimentar" no cabeçalho do prontuário, para quem escreve nele e no espaço (#105) | entregue |
 | `med_scheduling.appointment_actions` (Core) | `med_nutrition.assess` | "Avaliação nutricional" na consulta que chegou ou está em atendimento | entregue (epic #13) |
+| `med_scheduling.turn_highlights` (Core) | `med_nutrition.turn` | Início, Dia e página da consulta de quem atende: o peso anterior, com a data da avaliação, e o plano vigente que vence em até 14 dias; os dois levam à aba Nutrição (#104, #105) | entregue |
+| `med_scheduling.appointment_actions` (Core) | `med_nutrition.evolution` | "Ver evolução" (16) na consulta que chegou ou está em atendimento, quando há avaliação finalizada (#104) | entregue |
+| `med_patients.home_to_finish` (Core) | `med_nutrition.home_to_finish` | Início, "Para resolver" (40): rascunhos da própria pessoa e planos dela que vencem em até 7 dias (#104) | entregue |
 | `med_records.document_panels` (Core) | `med_nutrition.source` | "Ver plano com tabelas" no documento emitido de um plano | entregue (epic #32) |
-| `med_portal.patient_home` (Business) | `med_nutrition.published_plan` | O plano publicado ao paciente (RN-15) | pendente até o portal do Business existir (epic #48) |
-| `med_portal.patient_menu` (Business) | `med_nutrition.plan_tab` | "Meu plano alimentar" | pendente até o portal do Business existir (epic #48) |
+| `med_portal.home_links` (Business, externo) | `med_nutrition.portal_plan` | Início do portal do paciente: "Meu plano alimentar" e "Lista de compras" (50), que abrem as páginas do próprio Nutri em `runtime.portal_urls`, enquanto houver um plano vigente entregue pelo portal (RN-15, #105). Só pelo nome: sem a app do portal, a contribuição fica inerte | entregue |
+
+## Pontos que o Nutri oferece às telas dele
+
+| Ponto (app dona) | Tipo | Para quê |
+|---|---|---|
+| `med_nutrition.plan_delivery` | encaixe `notice`, sujeito `patient_id`, até 1 | Na entrega do plano: o que a app do portal sabe do acesso do paciente (tem acesso, ainda não tem). Sem contribuição, a tela não afirma nada sobre o portal (#105) |
+| `register_library_tab` (`med_foods`) | registry (`LibraryTab`) | Uma aba na linha da área de alimentos, ao lado de Alimentos e Receitas. `med_nutrition` registra `med_nutrition.templates` e `med_nutrition.products` (#105) |
 
 ## Registries de regra do Core
 

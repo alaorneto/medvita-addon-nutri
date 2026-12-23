@@ -26,5 +26,7 @@ class MedNutritionConfig(AppConfig):
         registration.register_periodization()
         sections.register()
         integration.register()
+        registration.register_library_tabs()
+        slots.declare_slots()
         slots.contribute_all()
         vocabulary.register()

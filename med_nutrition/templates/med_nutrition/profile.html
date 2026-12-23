@@ -1,0 +1,11 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_format %}{% block title %}{% translate "Perfil nutricional" %} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{% translate "Perfil nutricional" %}</h1><p class="page-description">{% translate "Vale para todos os planos desta pessoa." %}</p></div></div>
+{% include "med_nutrition/_patient_bar.html" %}
+<div class="with-aside"><form method="post" class="card">{% csrf_token %}{% if profile %}<input type="hidden" name="revision" value="{{ profile.revision }}">{% endif %}
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}
+<div class="form-actions"><a class="btn btn-secondary" href="{{ section_url }}">{% translate "Cancelar" %}</a><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="check" class="size-4" only %}{% translate "Salvar perfil" %}</button></div></form>
+<section class="card" aria-labelledby="allergies-heading"><h2 class="section-heading" id="allergies-heading">{% translate "Alergias do prontuário" %}</h2><p class="helptext mb-3">{% translate "A alergia registrada aqui e a intolerância anotada no perfil geram alerta no plano." %}</p>
+{% if allergies %}<ul class="space-y-3">{% for item in allergies %}<li><span class="block font-medium text-heading">{{ item.substance }}</span><span class="block text-sm text-body">{% if item.severity == "severe" %}{% translate "Grave" %}{% elif item.severity == "moderate" %}{% translate "Moderada" %}{% elif item.severity == "mild" %}{% translate "Leve" %}{% else %}{% translate "Gravidade não informada" %}{% endif %}{% if item.reaction %} · {{ item.reaction }}{% endif %}</span></li>{% endfor %}</ul>{% else %}<p class="text-sm text-body">{% translate "Sem alergias registradas" %}</p>{% endif %}
+{% if add_allergy %}<p class="mt-4"><a class="btn btn-soft btn-sm" href="{{ add_allergy }}">{% translate "Registrar alergia" %}</a></p>{% endif %}</section></div>
+{% endblock %}

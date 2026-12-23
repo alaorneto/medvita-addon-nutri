@@ -1,7 +1,8 @@
 {% extends "skeleton/web/base.html" %}{% load i18n %}{% block title %}{% if food %}{% translate "Editar alimento" %}{% else %}{% translate "Novo alimento" %}{% endif %} · {{ site_name }}{% endblock %}
 {% block content %}
-<div class="page-header"><div class="min-w-0"><p class="page-eyebrow">{% translate "Alimentos da clínica" %}</p><h1>{% if food %}{% translate "Editar alimento" %}{% else %}{% translate "Novo alimento" %}{% endif %}</h1><p class="page-description">{% translate "No rótulo, digite os valores da porção: eles são convertidos para 100 g. Deixe em branco o que o rótulo não traz (fica como não analisado, nunca zero)." %}</p></div></div>
-<form method="post" class="card max-w-4xl">{% csrf_token %}{% if food %}<input type="hidden" name="revision" value="{{ food.revision }}">{% endif %}
-{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" %}
-<div class="form-actions"><button type="submit" class="btn btn-primary">{% translate "Salvar o alimento" %}</button></div></form>
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{% if food %}{% translate "Editar alimento" %}{% else %}{% translate "Novo alimento" %}{% endif %}</h1><p class="page-description">{% translate "Preencha o que o rótulo traz. Dos valores, só a energia é obrigatória: campo vazio fica como não analisado, nunca zero." %}</p></div></div>
+{% if food.label_source == "label" %}<div class="message info mb-6" role="status">{% include "skeleton/web/components/icon.html" with name="info" %}<p class="min-w-0">{% translate "Os valores do rótulo foram convertidos e aparecem abaixo por 100 g. Para digitar por porção de novo, escolha Rótulo e refaça os valores." %}</p></div>{% endif %}
+<form method="post" class="card">{% csrf_token %}{% if food %}<input type="hidden" name="revision" value="{{ food.revision }}">{% endif %}
+{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}
+<div class="form-actions"><a class="btn btn-secondary" href="{% if food %}{% url 'med_foods:custom_food' organization_id food.sysid %}{% else %}{% url 'med_foods:food_search' organization_id %}{% endif %}">{% translate "Cancelar" %}</a><button type="submit" class="btn btn-primary">{% include "skeleton/web/components/icon.html" with name="check" class="size-4" only %}{% if food %}{% translate "Salvar alimento" %}{% else %}{% translate "Cadastrar alimento" %}{% endif %}</button></div></form>
 {% endblock %}

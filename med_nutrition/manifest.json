@@ -5,14 +5,14 @@
   "compatibility": {
     "django": ">=6.1,<6.2",
     "python": ">=3.12,<3.15",
-    "skeleton": ">=0.41.0,<0.42.0"
+    "skeleton": ">=0.43.0,<0.44.0"
   },
   "conflicts": {},
   "dependencies": {
     "io.medvita.foods": ">=0.3.0,<0.4.0",
-    "io.medvita.patients": ">=0.31.0,<0.32.0",
-    "io.medvita.records": ">=0.31.0,<0.32.0",
-    "io.medvita.scheduling": ">=0.31.0,<0.32.0"
+    "io.medvita.patients": ">=0.32.0,<0.33.0",
+    "io.medvita.records": ">=0.32.0,<0.33.0",
+    "io.medvita.scheduling": ">=0.32.0,<0.33.0"
   },
   "description": "Nutrição clínica: avaliação, gasto energético, inquérito alimentar, plano alimentar, prescrição de suplementos e gestação, plugada no prontuário do Medvita Core.",
   "files": [],
@@ -29,7 +29,7 @@
       "med_nutrition"
     ],
     "leaves": [
-      "0021_record_infrastructure"
+      "0027_record_infrastructure"
     ]
   },
   "name": "Nutrição clínica",
@@ -99,32 +99,46 @@
         {
           "id": "workspace",
           "kind": "custom",
-          "label": "Nutrição clínica",
+          "label": "Nutrição",
           "order": 10,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
-          "url_name": "med_nutrition:screen_setup"
+          "settings_area": "med_patients.nutrition",
+          "url_name": "med_nutrition:settings"
         },
         {
           "id": "scope",
           "kind": "custom",
-          "label": "O que o nutricionista pode prescrever",
+          "label": "Lista do nutricionista",
           "order": 20,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
           "url_name": "med_nutrition:settings_scope"
         },
         {
           "id": "validation",
           "kind": "custom",
-          "label": "Validação das fórmulas e dos dados de referência",
+          "label": "Validação",
           "order": 30,
           "organization_admin_only": true,
           "scope": "organization",
           "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
           "url_name": "med_nutrition:settings_validation"
+        },
+        {
+          "id": "access",
+          "kind": "custom",
+          "label": "Quem usa",
+          "order": 50,
+          "organization_admin_only": true,
+          "scope": "organization",
+          "section_id": "settings",
+          "settings_area": "med_patients.nutrition",
+          "url_name": "med_nutrition:settings_access"
         }
       ],
       "sections": [
@@ -145,11 +159,13 @@
         "action": "read",
         "icon_svg": "icons/menu.svg",
         "label": "Nutrição",
+        "order": 150,
         "subject": "Atendimento",
         "table_key": "med_nutrition.nutritionworkspace",
         "url_name": "med_nutrition:home"
       }
     ],
+    "portal_urls": "applications.med_nutrition.portal_urls",
     "service_api": {
       "classes": [
         "NutritionService",

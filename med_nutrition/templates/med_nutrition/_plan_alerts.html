@@ -1,0 +1,1 @@
+{% load i18n %}{# What the plan has that the patient avoids, one sentence for each kind (#105). #}{% for row in alert_rows %}<div class="message {% if row.serious %}error{% else %}warning{% endif %} mb-4" role="status">{% include "skeleton/web/components/icon.html" with name="warning" %}<p class="min-w-0"><strong>{{ row.text }}:</strong> {{ row.foods }}.</p></div>{% endfor %}

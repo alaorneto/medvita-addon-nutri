@@ -1,0 +1,11 @@
+{% extends "skeleton/web/base.html" %}{% load i18n skeleton_slots %}{% block title %}{% translate "Entregar o plano ao paciente" %} · {{ info.header.code }} · {{ site_name }}{% endblock %}
+{% block content %}
+<div class="page-header"><div class="min-w-0">{% include "skeleton/web/components/breadcrumbs.html" %}<h1>{{ page_title }}</h1><p class="page-description"><span translate="no">{{ info.header.code }}</span>{% if info.header.title %} · {{ info.header.title }}{% endif %}</p></div></div>
+{% if delivery %}<div class="message info mb-6" role="status">{% include "skeleton/web/components/icon.html" with name="info" %}<p class="min-w-0">{{ delivery }}</p></div>{% endif %}
+{% include "med_nutrition/_patient_bar.html" %}
+{% render_slot "med_nutrition.plan_delivery" patient_id=info.header.patient_id %}
+<form method="post">{% csrf_token %}<input type="hidden" name="revision" value="{{ info.header.revision }}">
+<div class="card mb-6">{% include "skeleton/web/components/form-errors.html" %}{% include "skeleton/web/components/form-fields.html" with hide_marks=True %}{% if is_author %}<p class="helptext">{% translate "Sem acesso ao portal, o paciente não recebe por lá: imprima a folha." %}</p>{% else %}<p class="helptext">{% translate "Só quem fez o plano envia pelo portal." %}</p>{% endif %}</div>
+<div class="mb-6">{% include "skeleton/web/components/consequences.html" with reversible=True %}</div>
+<div class="form-actions"><a class="btn btn-secondary" href="{% url 'med_nutrition:plan' organization_id info.header.sysid %}">{% translate "Cancelar" %}</a><button type="submit" class="btn btn-primary">{% translate "Entregar plano" %}</button></div></form>
+{% endblock %}

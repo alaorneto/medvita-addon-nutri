@@ -8,8 +8,9 @@ reads answers ``Forbidden("chart_read_only")`` on writes.
 from __future__ import annotations
 
 import hashlib
-from dataclasses import dataclass
-from datetime import date, datetime
+from collections.abc import Iterable
+from dataclasses import dataclass, replace
+from datetime import date, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -70,6 +71,11 @@ __all__ = [
     "ShoppingLineInfo",
     "ShoppingListInfo",
     "PlanTotalsInfo",
+    "PortalMealInfo",
+    "PortalPlanInfo",
+    "PortalPlanItemInfo",
+    "PortalPlanSummary",
+    "PortalShoppingInfo",
     "SourceChangeItem",
     "SourceChangeReport",
     "SubstituteInfo",
@@ -84,9 +90,11 @@ __all__ = [
     "SurveyService",
     "EnergyInfo",
     "EnergyOption",
+    "EnergyPreview",
     "PregnancyInfo",
     "PregnancyInput",
     "PregnancyService",
+    "PregnancyWeighing",
     "AssessmentHeader",
     "AssessmentInfo",
     "AssessmentService",
@@ -96,6 +104,10 @@ __all__ = [
     "CouncilScope",
     "FinalizeResult",
     "GrowthInfo",
+    "GrowthPoint",
+    "PreviousAssessment",
+    "PreviousMeasure",
+    "AssessmentPreview",
     "ProtocolOption",
     "NutritionService",
     "ProfileInfo",
@@ -135,6 +147,7 @@ class ProfileInput:
     intolerances: str = ""
     preferences: str = ""
     goal: str = ""
+    target_weight_kg: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +162,7 @@ class ProfileInfo:
     goal: str
     last_entry_at: datetime
     revision: int
+    target_weight_kg: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +231,7 @@ class ValidationInfo:
 
 @dataclass(frozen=True, slots=True)
 class ValidationItemInfo:
-    """An item that can be validated, with its live validation (``None``: "Não validado pela organização")."""
+    """An item that can be validated, with its live validation (``None``: "Não validado pela clínica")."""
 
     kind: str
     code: str
@@ -269,6 +283,7 @@ def _profile_info(row: NutritionProfile) -> ProfileInfo:
         row.goal,
         row.last_entry_at,
         row.revision,
+        row.target_weight_kg,
     )
 
 
@@ -288,7 +303,25 @@ def _clean_profile(data: object) -> dict[str, Any]:
         if not isinstance(text, str) or len(text) > TEXT_LIMIT:
             raise InvalidInput({name: [gettext("Use até 2000 caracteres.")]})
         values[name] = text.strip()
+    values["target_weight_kg"] = _clean_target_weight(data.target_weight_kg)
     return values
+
+
+def _clean_target_weight(value: object) -> Decimal | None:
+    """The weight the person wants to reach, in the range of a measured weight, with one decimal."""
+    from .calc.anthropometry import MEASURES, MeasureError, check_measure
+
+    if value in (None, ""):
+        return None
+    try:
+        return check_measure("weight_kg", value).quantize(Decimal("0.1"))
+    except MeasureError as error:
+        if error.reason == "not_a_number":
+            message = gettext("Use um número.")
+        else:
+            _label, _unit, low, high = MEASURES["weight_kg"]
+            message = gettext("Use de %(low)s a %(high)s kg.") % {"low": low, "high": high}
+        raise InvalidInput({"target_weight_kg": [message]}) from None
 
 
 def _selection_rows(actor: Any) -> Any:
@@ -391,6 +424,15 @@ def _clean_custom_item(data: object, *, actor: Any) -> dict[str, Any]:
     }
 
 
+def _default_workspace_id(*, lock: bool = False) -> UUID:
+    """The clinic's workspace, for who manages its access (the caller checked it); the row lock orders two saves."""
+    rows = NutritionWorkspace.objects.filter(is_default=True)
+    found = (rows.select_for_update() if lock else rows).values_list("pk", flat=True).first()
+    if found is None:
+        raise NotFound()
+    return found
+
+
 class NutritionService(ServiceAPI):
     """The workspace, the patient's nutrition profile and what the nutritionist may use."""
 
@@ -441,6 +483,57 @@ class NutritionService(ServiceAPI):
                 )
         return _workspace_info(row, writable=True)
 
+    @service_method(read_only=True, since="0.4.0")
+    def access_groups(self, *, actor: Any) -> tuple[UUID, ...]:
+        """The groups that record nutrition: the ones the workspace is shared with (#104).
+
+        Autorização: a capacidade ``access.manage``.
+        Erros: Forbidden; NotFound sem espaço configurado ou ilegível para o ator.
+        Efeitos: nenhum.
+        """
+        from skeleton.service_api.access import AccessService
+
+        common.require_access_manager(actor)
+        grants = AccessService().record_grants(
+            actor=actor, table_key=WORKSPACE_TABLE, record_id=_default_workspace_id()
+        )
+        return tuple(sorted({grant.group_id for grant in grants if grant.group_id is not None}))
+
+    @service_method(read_only=False, since="0.4.0")
+    def set_access_groups(
+        self, *, actor: Any, group_ids: tuple[UUID, ...], expected_group_ids: tuple[UUID, ...]
+    ) -> tuple[UUID, ...]:
+        """Share the workspace with exactly these groups; a group left out loses the access (#104).
+
+        Autorização: a capacidade ``access.manage``.
+        Erros: Forbidden; NotFound sem espaço configurado ou ilegível para o ator; InvalidInput para
+        mais de 20 grupos ou grupo de outra organização; Conflict("stale_revision") quando os grupos
+        mudaram desde ``expected_group_ids``.
+        Efeitos: concede leitura e alteração aos grupos novos e revoga as dos retirados, na transação do
+        chamador e com auditoria; o que eles já registraram não muda. Repetir não muda nada.
+        """
+        from skeleton.service_api.access import AccessService
+
+        wanted = set(common.group_ids(group_ids, "group_ids"))
+        expected = set(common.group_ids(expected_group_ids, "expected_group_ids"))
+        common.require_access_manager(actor)
+        workspace_id = _default_workspace_id(lock=True)
+        current = set(self.access_groups(actor=actor))
+        if current != expected:
+            raise Conflict("stale_revision")
+        access = AccessService()
+        for groups, change in ((wanted, access.grant_record_access), (current - wanted, access.revoke_record_access)):
+            for group in sorted(groups):
+                for action in ("read", "update"):
+                    change(
+                        actor=actor,
+                        table_key=WORKSPACE_TABLE,
+                        record_id=workspace_id,
+                        action=action,
+                        group_id=group,
+                    )
+        return tuple(sorted(wanted))
+
     @service_method(read_only=True, since="0.1.0")
     def workspace(self, *, actor: Any) -> WorkspaceInfo:
         """The clinic's clinical nutrition workspace.
@@ -474,6 +567,40 @@ class NutritionService(ServiceAPI):
         """
         patient = as_uuid(patient_id, field="patient_id")
         return request_memo("med_nutrition.patient_status", patient, lambda: _patient_status(actor, patient))
+
+    @service_method(read_only=True, since="0.4.0")
+    def pending_work(self, *, actor: Any) -> PendingWork:
+        """What waits for the actor: their newest draft plans and assessments, and the finalized plans they wrote
+        that end from today to seven days from now, on the clinic's clock, without a newer one in the chart.
+
+        At most five of each kind. Three queries, whatever the charts.
+
+        Autorização: alteração do espaço **e** leitura do prontuário nos rascunhos; leitura dos dois nos planos.
+        Erros: NotFound sem espaço legível.
+        Efeitos: nenhum. Não traz conteúdo clínico, só o código, o paciente e as datas.
+        """
+        from django.db.models import Exists, OuterRef
+
+        from .models import Assessment, MealPlan
+
+        policies.require_workspace(actor)
+        drafts: list[DraftWork] = []
+        for kind, model in (("plan", MealPlan), ("assessment", Assessment)):
+            rows = policies.clinical_queryset(model, actor=actor, action="update").filter(
+                author_id=actor.pk, status="draft"
+            )
+            drafts += [
+                DraftWork(kind, row.pk, row.code, row.chart_id, row.patient_id, row.created_at)
+                for row in rows.order_by("-created_at", "sysid")[:PENDING_LIMIT]
+            ]
+        today = common.today(actor)
+        finals = policies.clinical_queryset(MealPlan, actor=actor, action="read").filter(status="final")
+        ending = (
+            finals.filter(author_id=actor.pk, ends_on__gte=today, ends_on__lte=today + timedelta(days=PLAN_ENDING_DAYS))
+            .exclude(Exists(finals.filter(chart_id=OuterRef("chart_id"), created_at__gt=OuterRef("created_at"))))
+            .order_by("ends_on", "sysid")[:PENDING_LIMIT]
+        )
+        return PendingWork(tuple(drafts), tuple(_plan_header(row) for row in ending))
 
     @service_method(read_only=True, since="0.1.0")
     def is_set_up(self, *, actor: Any) -> bool:
@@ -912,7 +1039,7 @@ class NutritionService(ServiceAPI):
         Autorização: ``can_validate``.
         Erros: Forbidden para quem não pode validar; NotFound para validação ilegível ou já revogada;
         Conflict("stale_revision") quando a linha mudou desde ``expected_revision``.
-        Efeitos: marca ``revoked_at`` (nada é apagado); o item volta a "Não validado pela organização".
+        Efeitos: marca ``revoked_at`` (nada é apagado); o item volta a "Não validado pela clínica".
         """
         from django.utils import timezone
 
@@ -980,6 +1107,14 @@ class AssessmentHeader:
     bmi: Decimal | None
     bmi_class: str
     revision: int
+    waist_cm: Decimal | None = None
+    fat_percent: Decimal | None = None
+    fat_protocol: str = ""
+    target_kcal: int | None = None
+    bmi_zscore: Decimal | None = None
+    age_days: int = 0
+    age_months: int = 0
+    supersedes_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -1029,6 +1164,19 @@ class GrowthInfo:
 
 
 @dataclass(frozen=True, slots=True)
+class GrowthPoint:
+    """A point of a WHO curve: one indicator of an assessment, with the person's age on that day."""
+
+    assessment_id: UUID
+    assessed_at: datetime
+    age_days: int
+    age_months: int
+    value: Decimal
+    zscore: Decimal
+    percentile: Decimal
+
+
+@dataclass(frozen=True, slots=True)
 class EnergyInfo:
     """RN-02 and RN-03: the BMR formula with its version and the four parts, never only the total."""
 
@@ -1045,6 +1193,8 @@ class EnergyInfo:
     target_macros: tuple[tuple[str, int], ...]
     checked: bool
     sysid: UUID | None = None
+    outdated: bool = False
+    """A measure changed after the energy was computed: compute again before finalizing."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -1074,6 +1224,43 @@ class ProtocolOption:
     available: bool
     reason: str
     checked: bool
+    missing_skinfolds: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousMeasure:
+    """The last value of a measure before an assessment, and when it was taken (not always in the last one)."""
+
+    code: str
+    value: Decimal
+    assessed_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PreviousAssessment:
+    """``AssessmentService.previous``: the finalized assessment before one, to show side by side.
+
+    ``measures`` has the last value of each measure ever taken before it, with its date;
+    ``compositions`` are of ``header`` only. ``target_kcal`` and ``target_at`` are of the last energy target.
+    """
+
+    header: AssessmentHeader
+    measures: tuple[PreviousMeasure, ...]
+    compositions: tuple[CompositionInfo, ...]
+    target_kcal: int | None = None
+    target_at: datetime | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class AssessmentPreview:
+    """``AssessmentService.preview``: what the measures being typed give, computed by the code that saves them."""
+
+    bmi: Decimal | None
+    bmi_class: str
+    bmi_zscore: Decimal | None
+    compositions: tuple[CompositionInfo, ...]
+    protocols: tuple[ProtocolOption, ...]
+    refused: tuple[tuple[str, str], ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -1085,7 +1272,50 @@ class FinalizeResult:
     summary_reason: str
 
 
-def _assessment_header(row: Any, weight: Decimal | None) -> AssessmentHeader:
+def _with_headline(rows: Any, actor: Any) -> Any:
+    """The headline values of each assessment (weight, waist, body fat, energy target) in the same query."""
+    from .models import AnthropometricMeasure, BodyCompositionResult, EnergyAssessment
+
+    def measure(code: str) -> Any:
+        return policies.child_value(
+            AnthropometricMeasure, actor=actor, field="assessment", column="value", measure=code
+        )
+
+    def fat(column: str) -> Any:
+        # The first protocol by code, the same one the chart's summary carries (``assessments.summary_data``).
+        return policies.child_value(
+            BodyCompositionResult, actor=actor, field="assessment", column=column, order="protocol_code"
+        )
+
+    return rows.annotate(
+        headline_weight=measure("weight_kg"),
+        headline_waist=measure("waist_cm"),
+        headline_fat=fat("fat_percent"),
+        headline_fat_protocol=fat("protocol_code"),
+        headline_target=policies.child_value(EnergyAssessment, actor=actor, field="assessment", column="target_kcal"),
+    )
+
+
+def _headline_header(row: Any) -> AssessmentHeader:
+    return _assessment_header(
+        row,
+        row.headline_weight,
+        waist=row.headline_waist,
+        fat=row.headline_fat,
+        fat_protocol=row.headline_fat_protocol or "",
+        target=row.headline_target,
+    )
+
+
+def _assessment_header(
+    row: Any,
+    weight: Decimal | None,
+    *,
+    waist: Decimal | None = None,
+    fat: Decimal | None = None,
+    fat_protocol: str = "",
+    target: int | None = None,
+) -> AssessmentHeader:
     return AssessmentHeader(
         row.pk,
         row.code,
@@ -1098,18 +1328,19 @@ def _assessment_header(row: Any, weight: Decimal | None) -> AssessmentHeader:
         row.bmi,
         row.bmi_class,
         row.revision,
+        waist,
+        fat,
+        fat_protocol,
+        target,
+        row.bmi_zscore,
+        row.age_days,
+        row.age_months,
+        row.supersedes_id,
     )
 
 
-def _children(model: type, actor: Any, row: Any) -> Any:
-    return policies.child_queryset(model, actor=actor, action="read", field="assessment", parents=[row.pk])
-
-
-def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
-    from .models import AnthropometricMeasure, BodyCompositionResult, GrowthAssessment
-
-    measures = {item.measure: item.value for item in _children(AnthropometricMeasure, actor, row)}
-    compositions = tuple(
+def _composition_infos(rows: Any) -> tuple[CompositionInfo, ...]:
+    return tuple(
         CompositionInfo(
             item.protocol_code,
             item.protocol_version,
@@ -1124,8 +1355,20 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
             str(item.inputs.get("aparelho", "")) if item.source == "bioimpedance" else "",
             _iso_date(item.inputs.get("data")) if item.source == "bioimpedance" else None,
         )
-        for item in _children(BodyCompositionResult, actor, row).order_by("protocol_code")
+        for item in rows.order_by("protocol_code")
     )
+
+
+def _children(model: type, actor: Any, row: Any) -> Any:
+    return policies.child_queryset(model, actor=actor, action="read", field="assessment", parents=[row.pk])
+
+
+def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
+    from .models import AnthropometricMeasure, BodyCompositionResult, GrowthAssessment
+
+    measure_rows = list(_children(AnthropometricMeasure, actor, row))
+    measures = {item.measure: item.value for item in measure_rows}
+    compositions = _composition_infos(_children(BodyCompositionResult, actor, row))
     growth_rows = tuple(
         GrowthInfo(item.indicator, item.reference, item.value, item.zscore, item.percentile, item.classification)
         for item in _children(GrowthAssessment, actor, row).order_by("indicator")
@@ -1149,9 +1392,17 @@ def _assessment_info(actor: Any, row: Any) -> AssessmentInfo:
             tuple(sorted((key, int(value)) for key, value in energy_row.target_macros.items())),
             energy_row.checked,
             energy_row.pk,
+            any(item.updated_at > energy_row.created_at for item in measure_rows),
         )
     return AssessmentInfo(
-        _assessment_header(row, measures.get("weight_kg")),
+        _assessment_header(
+            row,
+            measures.get("weight_kg"),
+            waist=measures.get("waist_cm"),
+            fat=compositions[0].fat_percent if compositions else None,
+            fat_protocol=compositions[0].protocol_code if compositions else "",
+            target=energy.target_kcal if energy is not None else None,
+        ),
         row.encounter_id,
         row.supersedes_id,
         row.sex,
@@ -1190,6 +1441,25 @@ def _iso_date(value: object) -> date | None:
         return None
 
 
+def _protocol_options(row: Any, measures: dict[str, Decimal]) -> tuple[ProtocolOption, ...]:
+    from .assessments import formula_values
+    from .calc.registry import available
+
+    values = formula_values(row, measures)
+    options = [*available("density", values), *available("fat_percent", values)]
+    return tuple(
+        ProtocolOption(
+            item.spec.code,
+            str(item.spec.label),
+            item.available,
+            item.reason or "",
+            item.spec.checked,
+            sum(1 for name in item.spec.inputs if name.startswith("skinfold_") and name not in measures),
+        )
+        for item in sorted(options, key=lambda item: item.spec.code)
+    )
+
+
 def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> Any:
     """The actor's own draft, locked, with CAS: ``Conflict("final")`` once finalized, ``Forbidden`` for another author."""
     from .models import Assessment
@@ -1202,6 +1472,18 @@ def _own_draft(actor: Any, assessment_id: object, expected_revision: object) -> 
     if row.author_id != actor.pk:
         raise Forbidden(gettext("Só quem iniciou a avaliação a altera."))
     common.check_revision(row, expected_revision)
+    return row
+
+
+def _previewed_draft(actor: Any, assessment_id: object) -> Any:
+    """The actor's own draft, only read: a preview is for who may save it, and takes no lock nor revision."""
+    from .models import Assessment
+
+    row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id", write=True)
+    if row.sealed_at is not None:
+        raise Conflict("final", gettext("A avaliação já foi finalizada: corrija com uma nova avaliação."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem iniciou a avaliação a altera."))
     return row
 
 
@@ -1272,7 +1554,7 @@ def _create_assessment(
             raise NotFound()
     patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
     now = timezone.now()
-    days, months = age_of(patient.birth_date, now.date()) if patient.birth_date else (0, 0)
+    days, months = age_of(patient.birth_date, common.day_of(actor, now)) if patient.birth_date else (0, 0)
     row = Assessment(
         sysid=sysid,
         organization_id=container.organization_id,
@@ -1344,21 +1626,119 @@ class AssessmentService(ServiceAPI):
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import AnthropometricMeasure, Assessment
+        from .models import Assessment
 
         policies.require_workspace(actor)
-        rows = list(
-            policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).order_by(
-                "-assessed_at", "sysid"
-            )[:200]
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id)
+        return tuple(
+            _headline_header(row) for row in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
         )
-        weights = {
-            item.assessment_id: item.value
+
+    @service_method(read_only=True, since="0.4.0")
+    def of_encounter(self, *, actor: Any, chart_id: UUID, encounter_id: UUID) -> AssessmentHeader | None:
+        """The newest assessment started from an attendance of the chart, draft or finalized; ``None`` without one.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound para prontuário ilegível.
+        Efeitos: nenhum.
+        """
+        from .models import Assessment
+
+        policies.require_workspace(actor)
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart_id).filter(
+            encounter_id=as_uuid(encounter_id, field="encounter_id")
+        )
+        row = _with_headline(rows, actor).order_by("-created_at", "sysid").first()
+        return _headline_header(row) if row is not None else None
+
+    @service_method(read_only=True, since="0.4.0")
+    def previous(self, *, actor: Any, assessment_id: UUID) -> PreviousAssessment | None:
+        """The finalized assessment before this one in the chart, to compare with; ``None`` when it is the first.
+
+        An assessment that a finalized one corrected, or that this one corrects, is left out. Each measure
+        comes with its last value before this assessment, even when an older assessment has it.
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: grava a leitura da avaliação anterior na trilha do prontuário.
+        """
+        from .models import AnthropometricMeasure, Assessment, BodyCompositionResult
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        chart = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
+        corrected = set(
+            chart.filter(status=Assessment.Status.FINAL, supersedes_id__isnull=False).values_list(
+                "supersedes_id", flat=True
+            )
+        )
+        if row.supersedes_id is not None:
+            corrected.add(row.supersedes_id)
+        earlier = [
+            item
+            for item in _with_headline(
+                chart.filter(status=Assessment.Status.FINAL, assessed_at__lt=row.assessed_at).exclude(pk=row.pk), actor
+            ).order_by("-assessed_at", "sysid")[:200]
+            if item.pk not in corrected
+        ]
+        if not earlier:
+            return None
+        order = {item.pk: index for index, item in enumerate(earlier)}
+        found: dict[str, tuple[int, Decimal]] = {}
+        for measure in policies.child_queryset(
+            AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=list(order)
+        ):
+            index = order[measure.assessment_id]
+            if measure.measure not in found or index < found[measure.measure][0]:
+                found[measure.measure] = (index, measure.value)
+        last = earlier[0]
+        _record_assessment_read(actor, last, "page_med_nutrition_assessment")
+        with_target = next((item for item in earlier if item.headline_target is not None), None)
+        return PreviousAssessment(
+            _headline_header(last),
+            tuple(
+                PreviousMeasure(code, value, earlier[index].assessed_at)
+                for code, (index, value) in sorted(found.items())
+            ),
+            _composition_infos(_children(BodyCompositionResult, actor, last)),
+            with_target.headline_target if with_target is not None else None,
+            with_target.assessed_at if with_target is not None else None,
+        )
+
+    @service_method(read_only=True, since="0.4.0")
+    def growth(self, *, actor: Any, assessment_id: UUID, indicator: str) -> tuple[GrowthPoint, ...]:
+        """The points of a WHO indicator in the finalized assessments of the chart and in this one, oldest first.
+
+        An assessment that a finalized one corrected is left out, unless it is this one.
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum; quem mostra a curva já registrou a leitura da avaliação na trilha.
+        """
+        from django.db.models import Q
+
+        from .models import Assessment, GrowthAssessment
+
+        row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
+        found = list(
+            policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
+            .filter(Q(status=Assessment.Status.FINAL) | Q(pk=row.pk))
+            .order_by("-assessed_at", "sysid")[:200]
+        )
+        corrected = {item.supersedes_id for item in found if item.status == Assessment.Status.FINAL} - {None, row.pk}
+        shown = {item.pk: item for item in found if item.pk not in corrected}
+        points = [
+            GrowthPoint(
+                item.assessment_id,
+                shown[item.assessment_id].assessed_at,
+                shown[item.assessment_id].age_days,
+                shown[item.assessment_id].age_months,
+                item.value,
+                item.zscore,
+                item.percentile,
+            )
             for item in policies.child_queryset(
-                AnthropometricMeasure, actor=actor, action="read", field="assessment", parents=[row.pk for row in rows]
-            ).filter(measure="weight_kg")
-        }
-        return tuple(_assessment_header(row, weights.get(row.pk)) for row in rows)
+                GrowthAssessment, actor=actor, action="read", field="assessment", parents=list(shown)
+            ).filter(indicator=indicator)
+        ]
+        return tuple(sorted(points, key=lambda point: point.assessed_at))
 
     @service_method(read_only=True, since="0.1.0")
     def protocols(self, *, actor: Any, assessment_id: UUID) -> tuple[ProtocolOption, ...]:
@@ -1368,16 +1748,65 @@ class AssessmentService(ServiceAPI):
         Erros: NotFound.
         Efeitos: nenhum.
         """
-        from .assessments import formula_values, measures_of
-        from .calc.registry import available
+        from .assessments import measures_of
         from .models import Assessment
 
         row = policies.clinical_row(Assessment, actor=actor, row_id=assessment_id, field="assessment_id")
-        values = formula_values(row, measures_of(row))
-        options = [*available("density", values), *available("fat_percent", values)]
-        return tuple(
-            ProtocolOption(item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked)
-            for item in sorted(options, key=lambda item: item.spec.code)
+        return _protocol_options(row, measures_of(row))
+
+    @service_method(read_only=True, since="0.4.0")
+    def preview(
+        self,
+        *,
+        actor: Any,
+        assessment_id: UUID,
+        measures: tuple[tuple[str, Decimal], ...],
+        protocols: tuple[str, ...] = (),
+    ) -> AssessmentPreview:
+        """What the measures being typed give, without writing: the BMI and its class, the composition of the
+        chosen protocols and which protocols already have every skinfold.
+
+        The code is the one ``set_measures`` and ``compute`` run, so the number shown is the number saved. A
+        value that is not a number or is out of range is left out here: only saving refuses it.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput para pares malformados; Conflict("final").
+        Efeitos: nenhum.
+        """
+        from .assessments import evaluate
+        from .calc.anthropometry import MeasureError, check_measure
+
+        if not isinstance(measures, tuple) or not all(isinstance(item, tuple) and len(item) == 2 for item in measures):
+            raise InvalidInput({"measures": [gettext("Use pares (medida, valor).")]})
+        if not isinstance(protocols, tuple) or len(protocols) > 10:
+            raise InvalidInput({"protocols": [gettext("Escolha até 10 protocolos.")]})
+        row = _previewed_draft(actor, assessment_id)
+        clean: dict[str, Decimal] = {}
+        for code, value in measures:
+            try:
+                clean[code] = check_measure(code, value)
+            except MeasureError:
+                continue
+        results = evaluate(row, clean, tuple(dict.fromkeys(protocols)))
+        return AssessmentPreview(
+            results.bmi,
+            results.bmi_class,
+            results.bmi_zscore,
+            tuple(
+                CompositionInfo(
+                    item.protocol_code,
+                    item.protocol_version,
+                    item.fat_formula,
+                    item.fat_formula_version,
+                    item.body_density,
+                    item.fat_percent,
+                    item.fat_mass_kg,
+                    item.lean_mass_kg,
+                    item.checked,
+                )
+                for item in sorted(results.compositions, key=lambda item: item.protocol_code)
+            ),
+            _protocol_options(row, clean),
+            results.refused,
         )
 
     @service_method(read_only=False, since="0.1.0")
@@ -1440,7 +1869,6 @@ class AssessmentService(ServiceAPI):
         Efeitos: grava o resultado (exclusão lógica do anterior); devolve as linhas recusadas, por número e
         coluna, sem valor.
         """
-        from django.utils import timezone
 
         from .calc.bioimpedance import BioimpedanceFileError, pick, read
         from .models import BodyCompositionResult
@@ -1449,11 +1877,11 @@ class AssessmentService(ServiceAPI):
         if not isinstance(content, bytes):
             raise InvalidInput({"file": [gettext("Envie o arquivo CSV.")]})
         try:
-            parsed = read(content, today=timezone.localdate())
+            parsed = read(content, today=common.today(actor))
         except BioimpedanceFileError as error:
             raise InvalidInput({"file": [_bioimpedance_file_message(error)]}) from None
         refused = tuple(BioimpedanceRefusal(item.line, item.column, item.reason) for item in parsed.refused)
-        chosen = pick(parsed.measurements, assessed_on=timezone.localdate(row.assessed_at))
+        chosen = pick(parsed.measurements, assessed_on=common.day_of(actor, row.assessed_at))
         if chosen is None:
             return BioimpedanceImport(_assessment_info(actor, row), None, len(parsed.measurements), refused)
         for item in BodyCompositionResult.objects.filter(
@@ -1602,6 +2030,25 @@ class EnergyOption:
     available: bool
     reason: str
     checked: bool
+    kcal: int | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class EnergyPreview:
+    """``AssessmentService.energy_preview``: the parts of the expenditure being filled in, computed by the code
+    that saves them."""
+
+    bmr_formula: str
+    bmr_formula_version: int
+    bmr_kcal: int
+    activity_factor: Decimal
+    with_activity_kcal: int
+    activities_kcal: int
+    clinical_adjustments: tuple[tuple[str, int, str], ...]
+    adjustments_kcal: int
+    tee_kcal: int
+    target_kcal: int | None
+    checked: bool
 
 
 def _energy_values(row: Any, pa_level: str = "") -> dict[str, Any]:
@@ -1622,9 +2069,8 @@ def _energy_values(row: Any, pa_level: str = "") -> dict[str, Any]:
     return values
 
 
-def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
+def _pregnancy_adjustment(actor: Any, row: Any) -> tuple[str, int, str] | None:
     """The energy added by the trimester of the assessment's pregnancy, as an identified clinical adjustment."""
-    from django.utils import timezone
 
     from .calc.pregnancy import ENERGY, gestational_age
     from .models import PregnancyFollowUp
@@ -1635,7 +2081,7 @@ def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
     if pregnancy is None:
         return None
     age = gestational_age(
-        on=timezone.localdate(row.assessed_at),
+        on=common.day_of(actor, row.assessed_at),
         lmp=pregnancy.lmp_date,
         ultrasound_date=pregnancy.ultrasound_date,
         ultrasound_weeks=pregnancy.ultrasound_weeks,
@@ -1650,18 +2096,67 @@ def _pregnancy_adjustment(row: Any) -> tuple[str, int, str] | None:
 
 
 def _energy_options(row: Any, pa_level: str) -> tuple[EnergyOption, ...]:
-    from .calc.registry import available
+    from .calc.registry import FormulaError, available
+
+    values = _energy_values(row, pa_level)
+
+    def kcal(item: Any) -> int | None:
+        if not item.available:
+            return None
+        try:
+            return int(item.spec.evaluate(values).quantize(Decimal(1)))
+        except FormulaError:
+            return None
 
     return tuple(
-        EnergyOption(item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked)
-        for item in available("bmr", _energy_values(row, pa_level))
+        EnergyOption(
+            item.spec.code, str(item.spec.label), item.available, item.reason or "", item.spec.checked, kcal(item)
+        )
+        for item in available("bmr", values)
     )
 
 
-def _set_energy(row: Any, **values: Any) -> None:
+def _clean_energy(
+    *,
+    bmr_formula: str,
+    activity_factor: object,
+    activities: object,
+    clinical_adjustments: object,
+    target_kcal: object,
+    target_macros: tuple[tuple[str, int], ...],
+    pa_level: str,
+) -> dict[str, Any]:
+    """The parameters of the expenditure, validated once for ``set_energy`` and ``energy_preview``."""
+    try:
+        factor = Decimal(str(activity_factor))
+    except Exception:  # noqa: BLE001 - any parse failure is the same refusal
+        raise InvalidInput({"activity_factor": [gettext("Use um número.")]}) from None
+    if not Decimal(1) <= factor <= Decimal("2.5"):
+        raise InvalidInput({"activity_factor": [gettext("Use um fator de 1,0 a 2,5.")]})
+    if target_kcal is not None and (type(target_kcal) is not int or not 300 <= target_kcal <= 10000):
+        raise InvalidInput({"target_kcal": [gettext("Use de 300 a 10.000 kcal.")]})
+    macros = dict(target_macros)
+    if set(macros) - {"protein_g", "carbohydrate_g", "lipid_g"} or any(
+        type(value) is not int or not 0 <= value <= 2000 for value in macros.values()
+    ):
+        raise InvalidInput({"target_macros": [gettext("Use proteína, carboidrato e lipídio em gramas.")]})
+    if not isinstance(activities, tuple) or not isinstance(clinical_adjustments, tuple) or len(activities) > 20:
+        raise InvalidInput({"activities": [gettext("Informe até 20 atividades.")]})
+    return {
+        "bmr_formula": bmr_formula,
+        "activity_factor": factor,
+        "activities": activities,
+        "clinical_adjustments": clinical_adjustments,
+        "target_kcal": target_kcal,
+        "target_macros": macros,
+        "pa_level": pa_level,
+    }
+
+
+def _energy_parts(actor: Any, row: Any, values: dict[str, Any]) -> tuple[Any, Decimal, list, list, Any]:
+    """The formula, the factor used, the activities, the adjustments and the four parts of the expenditure."""
     from .calc.energy import INCLUDES_ACTIVITY, breakdown, mets_catalog
     from .calc.registry import FormulaError, get
-    from .models import EnergyAssessment
 
     try:
         spec = get(values["bmr_formula"])
@@ -1682,7 +2177,7 @@ def _set_energy(row: Any, **values: Any) -> None:
             raise InvalidInput({"activities": [gettext("Use de 1 a 600 minutos e de 1 a 7 dias por semana.")]})
         activities.append((code, str(catalog[code].label), str(catalog[code].met), int(minutes), int(days)))
     adjustments = [(code, int(kcal), str(reason)[:120]) for code, kcal, reason in values["clinical_adjustments"]]
-    automatic = _pregnancy_adjustment(row)
+    automatic = _pregnancy_adjustment(actor, row)
     if automatic is not None and all(code != automatic[0] for code, _kcal, _reason in adjustments):
         adjustments.append(automatic)
     weight = formula_values.get("weight_kg")
@@ -1696,6 +2191,13 @@ def _set_energy(row: Any, **values: Any) -> None:
         )
     except FormulaError as error:
         raise InvalidInput({"activities": [str(error)]}) from None
+    return spec, factor, activities, adjustments, parts
+
+
+def _set_energy(actor: Any, row: Any, values: dict[str, Any]) -> None:
+    from .models import EnergyAssessment
+
+    spec, factor, activities, adjustments, parts = _energy_parts(actor, row, values)
     for old in EnergyAssessment.objects.filter(assessment=row):
         old.delete()
     EnergyAssessment(
@@ -1757,39 +2259,69 @@ def _energy_methods():
         Conflict("stale_revision").
         Efeitos: substitui o gasto energético do rascunho, com a fórmula e a versão.
         """
-        try:
-            factor = Decimal(str(activity_factor))
-        except Exception:  # noqa: BLE001 - any parse failure is the same refusal
-            raise InvalidInput({"activity_factor": [gettext("Use um número.")]}) from None
-        if not Decimal(1) <= factor <= Decimal("2.5"):
-            raise InvalidInput({"activity_factor": [gettext("Use um fator de 1,0 a 2,5.")]})
-        if target_kcal is not None and (type(target_kcal) is not int or not 300 <= target_kcal <= 10000):
-            raise InvalidInput({"target_kcal": [gettext("Use de 300 a 10.000 kcal.")]})
-        macros = dict(target_macros)
-        if set(macros) - {"protein_g", "carbohydrate_g", "lipid_g"} or any(
-            type(value) is not int or not 0 <= value <= 2000 for value in macros.values()
-        ):
-            raise InvalidInput({"target_macros": [gettext("Use proteína, carboidrato e lipídio em gramas.")]})
-        if not isinstance(activities, tuple) or not isinstance(clinical_adjustments, tuple) or len(activities) > 20:
-            raise InvalidInput({"activities": [gettext("Informe até 20 atividades.")]})
-        row = _own_draft(actor, assessment_id, expected_revision)
-        _set_energy(
-            row,
+        values = _clean_energy(
             bmr_formula=bmr_formula,
-            activity_factor=factor,
+            activity_factor=activity_factor,
             activities=activities,
             clinical_adjustments=clinical_adjustments,
             target_kcal=target_kcal,
-            target_macros=macros,
+            target_macros=target_macros,
             pa_level=pa_level,
         )
+        row = _own_draft(actor, assessment_id, expected_revision)
+        _set_energy(actor, row, values)
         row.save(update_fields={"note"})
         return _assessment_info(actor, row)
 
-    return energy_formulas, set_energy
+    @service_method(read_only=True, since="0.4.0")
+    def energy_preview(
+        self,
+        *,
+        actor: Any,
+        assessment_id: UUID,
+        bmr_formula: str,
+        activity_factor: Decimal,
+        activities: tuple[tuple[str, int, int], ...] = (),
+        clinical_adjustments: tuple[tuple[str, int, str], ...] = (),
+        target_kcal: int | None = None,
+        pa_level: str = "",
+    ) -> EnergyPreview:
+        """The parts of the expenditure being filled in, without writing: the validation and the calculation are the
+        ones of ``set_energy``, so the total shown is the total saved.
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput nos campos de ``set_energy``; Conflict("final").
+        Efeitos: nenhum.
+        """
+        values = _clean_energy(
+            bmr_formula=bmr_formula,
+            activity_factor=activity_factor,
+            activities=activities,
+            clinical_adjustments=clinical_adjustments,
+            target_kcal=target_kcal,
+            target_macros=(),
+            pa_level=pa_level,
+        )
+        row = _previewed_draft(actor, assessment_id)
+        spec, factor, _activities, adjustments, parts = _energy_parts(actor, row, values)
+        return EnergyPreview(
+            spec.code,
+            spec.version,
+            int(parts.bmr_kcal),
+            factor,
+            int(parts.bmr_with_activity_kcal),
+            int(parts.activities_kcal),
+            tuple(adjustments),
+            int(parts.adjustments_kcal),
+            int(parts.tee_kcal),
+            target_kcal,
+            spec.checked,
+        )
+
+    return energy_formulas, set_energy, energy_preview
 
 
-AssessmentService.energy_formulas, AssessmentService.set_energy = _energy_methods()
+AssessmentService.energy_formulas, AssessmentService.set_energy, AssessmentService.energy_preview = _energy_methods()
 
 
 @dataclass(frozen=True, slots=True)
@@ -1824,8 +2356,25 @@ class PregnancyInfo:
     revision: int
 
 
-def _pregnancy_info(row: Any) -> PregnancyInfo:
-    from django.utils import timezone
+@dataclass(frozen=True, slots=True)
+class PregnancyWeighing:
+    """An assessment with weight during the pregnancy, against the IOM range of the gestational age of its day.
+
+    ``situation`` is ``below``, ``within`` or ``above`` the expected range, or empty without a range.
+    """
+
+    assessment_id: UUID
+    status: str
+    weighed_on: date
+    gestational_days: int
+    weight_kg: Decimal
+    gain_kg: Decimal
+    expected_low_kg: Decimal | None
+    expected_high_kg: Decimal | None
+    situation: str
+
+
+def _pregnancy_info(actor: Any, row: Any) -> PregnancyInfo:
 
     from .calc.pregnancy import gain_target, gestational_age
     from .calc.registry import FormulaError
@@ -1834,7 +2383,7 @@ def _pregnancy_info(row: Any) -> PregnancyInfo:
     if row.status == "active":
         try:
             age = gestational_age(
-                on=timezone.localdate(),
+                on=common.today(actor),
                 lmp=row.lmp_date,
                 ultrasound_date=row.ultrasound_date,
                 ultrasound_weeks=row.ultrasound_weeks,
@@ -1865,8 +2414,7 @@ def _pregnancy_info(row: Any) -> PregnancyInfo:
     )
 
 
-def _clean_pregnancy(data: object) -> dict[str, Any]:
-    from django.utils import timezone
+def _clean_pregnancy(actor: Any, data: object) -> dict[str, Any]:
 
     from .calc.anthropometry import MeasureError, check_measure
     from .calc.pregnancy import gestational_age
@@ -1881,7 +2429,7 @@ def _clean_pregnancy(data: object) -> dict[str, Any]:
         raise InvalidInput({error.code: [gettext("Fora da faixa válida.")]}) from None
     try:
         gestational_age(
-            on=timezone.localdate(),
+            on=common.today(actor),
             lmp=data.lmp_date,
             ultrasound_date=data.ultrasound_date,
             ultrasound_weeks=data.ultrasound_weeks,
@@ -1919,13 +2467,13 @@ class PregnancyService(ServiceAPI):
 
         from .models import PregnancyFollowUp
 
-        values = _clean_pregnancy(data)
+        values = _clean_pregnancy(actor, data)
         key = common.key(idempotency_key)
         container, chart = policies.require_clinical_create(PregnancyFollowUp, actor=actor, chart_id=chart_id)
         sysid = common.deterministic_id("pregnancy", actor, key)
         existing = PregnancyFollowUp.objects.filter(pk=sysid).first()
         if existing is not None:
-            return _pregnancy_info(existing)
+            return _pregnancy_info(actor, existing)
         row = PregnancyFollowUp(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -1942,7 +2490,7 @@ class PregnancyService(ServiceAPI):
         except IntegrityError:
             raise Conflict("integrity_conflict", gettext("Já há uma gestação ativa neste prontuário.")) from None
         _touch_profile(actor, chart.sysid, timezone.now())
-        return _pregnancy_info(row)
+        return _pregnancy_info(actor, row)
 
     @service_method(read_only=True, since="0.1.0")
     def active(self, *, actor: Any, chart_id: UUID) -> PregnancyInfo | None:
@@ -1960,7 +2508,55 @@ class PregnancyService(ServiceAPI):
             .filter(status=PregnancyFollowUp.Status.ACTIVE)
             .first()
         )
-        return _pregnancy_info(row) if row is not None else None
+        return _pregnancy_info(actor, row) if row is not None else None
+
+    @service_method(read_only=True, since="0.4.0")
+    def weighings(self, *, actor: Any, pregnancy_id: UUID) -> tuple[PregnancyWeighing, ...]:
+        """The assessments with weight during the pregnancy (drafts too), oldest first, each with the gain since
+        the weight before the pregnancy and the range the IOM expects at that gestational age.
+
+        An assessment that a finalized one corrected is left out. Empty while the dating is unknown.
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum; quem mostra as pesagens registra a leitura na trilha do prontuário.
+        """
+        from .calc.pregnancy import expected_gain, gain_target, gestational_age
+        from .calc.registry import FormulaError
+        from .models import Assessment, PregnancyFollowUp
+
+        row = policies.clinical_row(PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id")
+        rows = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=row.chart_id)
+        headers = [
+            _headline_header(item) for item in _with_headline(rows, actor).order_by("-assessed_at", "sysid")[:200]
+        ]
+        corrected = {item.supersedes_id for item in headers if item.status == "final" and item.supersedes_id}
+        target = gain_target(row.pre_pregnancy_bmi, twins=row.twins)
+        found = []
+        for header in reversed(headers):
+            day = common.day_of(actor, header.assessed_at)
+            if header.weight_kg is None or header.sysid in corrected or (row.ended_on and day > row.ended_on):
+                continue
+            try:
+                age = gestational_age(
+                    on=day,
+                    lmp=row.lmp_date,
+                    ultrasound_date=row.ultrasound_date,
+                    ultrasound_weeks=row.ultrasound_weeks,
+                )
+            except FormulaError:
+                # Before the pregnancy, or after its possible end: not a weighing of it.
+                continue
+            gain = header.weight_kg - row.pre_pregnancy_weight_kg
+            low, high = expected_gain(target, age.days // 7) if target else (None, None)
+            situation = ""
+            if low is not None and high is not None:
+                situation = "below" if gain < low else "above" if gain > high else "within"
+            found.append(
+                PregnancyWeighing(
+                    header.sysid, header.status, day, age.days, header.weight_kg, gain, low, high, situation
+                )
+            )
+        return tuple(found)
 
     @service_method(read_only=False, since="0.1.0")
     def update(self, *, actor: Any, pregnancy_id: UUID, data: PregnancyInput, expected_revision: int) -> PregnancyInfo:
@@ -1972,7 +2568,7 @@ class PregnancyService(ServiceAPI):
         """
         from .models import PregnancyFollowUp
 
-        values = _clean_pregnancy(data)
+        values = _clean_pregnancy(actor, data)
         row = policies.clinical_row(
             PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id", write=True, lock=True
         )
@@ -1980,7 +2576,7 @@ class PregnancyService(ServiceAPI):
             raise Conflict("ended")
         common.check_revision(row, expected_revision)
         common.apply_changes(row, values)
-        return _pregnancy_info(row)
+        return _pregnancy_info(actor, row)
 
     @service_method(read_only=False, since="0.1.0")
     def end(self, *, actor: Any, pregnancy_id: UUID, ended_on: date, expected_revision: int) -> PregnancyInfo:
@@ -1990,11 +2586,10 @@ class PregnancyService(ServiceAPI):
         Erros: NotFound; Forbidden; InvalidInput para data futura; Conflict("ended") ou Conflict("stale_revision").
         Efeitos: grava a situação encerrada e a data.
         """
-        from django.utils import timezone
 
         from .models import PregnancyFollowUp
 
-        if not isinstance(ended_on, date) or ended_on > timezone.localdate():
+        if not isinstance(ended_on, date) or ended_on > common.today(actor):
             raise InvalidInput({"ended_on": [gettext("Informe uma data até hoje.")]})
         row = policies.clinical_row(
             PregnancyFollowUp, actor=actor, row_id=pregnancy_id, field="pregnancy_id", write=True, lock=True
@@ -2003,7 +2598,7 @@ class PregnancyService(ServiceAPI):
             raise Conflict("ended")
         common.check_revision(row, expected_revision)
         common.apply_changes(row, {"status": PregnancyFollowUp.Status.ENDED, "ended_on": ended_on})
-        return _pregnancy_info(row)
+        return _pregnancy_info(actor, row)
 
 
 # ============================================================================ the patient's status (#69)
@@ -2020,39 +2615,57 @@ class PatientNutritionStatus:
     plan: PlanHeader | None
 
 
+@dataclass(frozen=True, slots=True)
+class DraftWork:
+    """A draft of the actor: ``kind`` is ``plan`` or ``assessment``."""
+
+    kind: str
+    sysid: UUID
+    code: str
+    chart_id: UUID
+    patient_id: UUID
+    created_at: datetime
+
+
+@dataclass(frozen=True, slots=True)
+class PendingWork:
+    """``NutritionService.pending_work``: what the actor started, and the plans of theirs about to end."""
+
+    drafts: tuple[DraftWork, ...]
+    ending_plans: tuple[PlanHeader, ...]
+
+
+PENDING_LIMIT = 5  # Of each kind: a box of the home, not a list.
+PLAN_ENDING_DAYS = 7
+
+
 def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
     """The read behind ``NutritionService.patient_status``: authorized here, kept for the request there."""
     from django.db.models import Q
-    from django.utils import timezone
 
-    from .models import AnthropometricMeasure, Assessment, MealPlan, PregnancyFollowUp
+    from .models import Assessment, MealPlan, PregnancyFollowUp
 
     policies.require_workspace(actor)
     charts = policies.patient_charts(actor=actor, patient_id=patient_id)
     if not charts:
         return PatientNutritionStatus((), None, None)
     order = {chart.sysid: index for index, chart in enumerate(charts)}
-    # The weight of each assessment comes in the same query (a subquery over the readable measures).
+    # The headline values of each assessment come in the same query (subqueries over the readable children).
     rows = list(
-        policies.charts_queryset(Assessment, actor=actor, charts=charts)
-        .filter(status="final")
-        .annotate(
-            status_weight=policies.child_value(
-                AnthropometricMeasure, actor=actor, field="assessment", column="value", measure="weight_kg"
-            )
-        )
-        .order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
+        _with_headline(
+            policies.charts_queryset(Assessment, actor=actor, charts=charts).filter(status="final"), actor
+        ).order_by("-assessed_at", "sysid")[:STATUS_ASSESSMENTS]
     )
     # At most one active pregnancy per chart (a unique constraint): the first chart's, with a known age.
     pregnancies = [
-        _pregnancy_info(row)
+        _pregnancy_info(actor, row)
         for row in policies.charts_queryset(PregnancyFollowUp, actor=actor, charts=charts).filter(
             status=PregnancyFollowUp.Status.ACTIVE
         )
     ]
     pregnancy = min(pregnancies, key=lambda item: (item.gestational_days is None, order[item.chart_id]), default=None)
     # The plan in force: in the first chart that has one, its newest finalized plan whose validity has not ended.
-    today = timezone.localdate()
+    today = common.today(actor)
     newest: dict[UUID, Any] = {}
     for row in (
         policies.charts_queryset(MealPlan, actor=actor, charts=charts)
@@ -2062,7 +2675,7 @@ def _patient_status(actor: Any, patient_id: UUID) -> PatientNutritionStatus:
         newest.setdefault(row.chart_id, row)
     plan = min(newest.values(), key=lambda row: order[row.chart_id], default=None)
     return PatientNutritionStatus(
-        tuple(_assessment_header(row, row.status_weight) for row in rows),
+        tuple(_headline_header(row) for row in rows),
         pregnancy,
         _plan_header(plan) if plan is not None else None,
     )
@@ -2248,6 +2861,28 @@ def _survey_info(actor: Any, row: Any) -> SurveyInfo:
     )
 
 
+def _check_survey_details(actor: Any, *, kind: object, reference_date: object, lactating: object) -> None:
+    if kind not in SURVEY_KINDS:
+        raise InvalidInput({"kind": [gettext("Escolha o tipo de inquérito.")]})
+    if reference_date is not None and (
+        not isinstance(reference_date, date)
+        or isinstance(reference_date, datetime)
+        or reference_date > common.today(actor)
+    ):
+        raise InvalidInput({"reference_date": [gettext("Use uma data que já passou.")]})
+    if type(lactating) is not bool:
+        raise InvalidInput({"lactating": [gettext("Informe sim ou não.")]})
+
+
+def _life_stage(*, sex: str, pregnant: bool, lactating: bool) -> str:
+    """The life stage photographed for the DRI: pregnancy, lactation or none."""
+    if not lactating:
+        return "pregnancy" if pregnant else ""
+    if sex != "female" or pregnant:
+        raise InvalidInput({"lactating": [gettext("Só para paciente do sexo feminino, sem gestação ativa.")]})
+    return "lactation"
+
+
 def _own_survey(actor: Any, survey_id: object, expected_revision: object) -> Any:
     """The actor's own draft survey, locked, with CAS: ``Conflict("final")`` once finalized."""
     from .models import DietarySurvey
@@ -2347,14 +2982,7 @@ class SurveyService(ServiceAPI):
         from .models import DietarySurvey
         from .registration import SURVEY_SEQUENCE
 
-        if kind not in SURVEY_KINDS:
-            raise InvalidInput({"kind": [gettext("Escolha o tipo de inquérito.")]})
-        if reference_date is not None and (
-            not isinstance(reference_date, date) or reference_date > timezone.localdate()
-        ):
-            raise InvalidInput({"reference_date": [gettext("Use uma data que já passou.")]})
-        if type(lactating) is not bool:
-            raise InvalidInput({"lactating": [gettext("Informe sim ou não.")]})
+        _check_survey_details(actor, kind=kind, reference_date=reference_date, lactating=lactating)
         key = common.key(idempotency_key)
         container, chart = policies.require_clinical_create(DietarySurvey, actor=actor, chart_id=chart_id)
         sysid = common.deterministic_id("survey", actor, key)
@@ -2368,13 +2996,9 @@ class SurveyService(ServiceAPI):
                 raise NotFound()
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
         now = timezone.now()
-        _days, months = age_of(patient.birth_date, now.date()) if patient.birth_date else (0, 0)
+        _days, months = age_of(patient.birth_date, common.day_of(actor, now)) if patient.birth_date else (0, 0)
         sex = patient.sex if patient.sex in ("male", "female") else "unknown"
-        stage = "pregnancy" if _active_pregnancy_id(actor, chart.sysid) is not None else ""
-        if lactating:
-            if sex != "female" or stage:
-                raise InvalidInput({"lactating": [gettext("Só para paciente do sexo feminino, sem gestação ativa.")]})
-            stage = "lactation"
+        stage = _life_stage(sex=sex, pregnant=_active_pregnancy_id(actor, chart.sysid) is not None, lactating=lactating)
         row = DietarySurvey(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -2433,6 +3057,42 @@ class SurveyService(ServiceAPI):
         rows = policies.clinical_queryset(DietarySurvey, actor=actor, action="read", chart_id=chart_id)
         return tuple(_survey_header(row) for row in rows.order_by("-surveyed_at", "sysid")[:200])
 
+    @service_method(read_only=False, since="0.4.0")
+    def update_details(
+        self,
+        *,
+        actor: Any,
+        survey_id: UUID,
+        kind: str,
+        reference_date: date | None,
+        lactating: bool = False,
+        expected_revision: int,
+    ) -> SurveyInfo:
+        """Change what the actor's draft reports: the kind, the day and whether the person is breastfeeding.
+
+        The items stay. A frequency questionnaire counts its items by period, so a draft with items keeps
+        its side: it does not become one, nor stops being one.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
+        Erros: NotFound; Forbidden; InvalidInput em ``kind``, ``reference_date`` ou ``lactating`` como em
+        ``start``; Conflict("final") ou Conflict("stale_revision").
+        Efeitos: grava o que mudou.
+        """
+        from .models import DietarySurveyItem
+
+        _check_survey_details(actor, kind=kind, reference_date=reference_date, lactating=lactating)
+        row = _own_survey(actor, survey_id, expected_revision)
+        if (kind == "ffq") != (row.kind == "ffq") and DietarySurveyItem.objects.filter(survey=row).exists():
+            raise InvalidInput(
+                {
+                    "kind": [
+                        gettext("O questionário de frequência conta por período: retire os alimentos antes de trocar.")
+                    ]
+                }
+            )
+        stage = _life_stage(sex=row.sex, pregnant=row.life_stage == "pregnancy", lactating=lactating)
+        common.apply_changes(row, {"kind": kind, "reference_date": reference_date, "life_stage": stage})
+        return _survey_info(actor, row)
+
     @service_method(read_only=False, since="0.1.0")
     def add_item(self, *, actor: Any, survey_id: UUID, data: SurveyItemInput, expected_revision: int) -> SurveyInfo:
         """Add a food to the actor's draft, photographing its name, table version, nutrients and measure (RN-05).
@@ -2481,7 +3141,7 @@ class SurveyService(ServiceAPI):
     ) -> SurveyInfo:
         """Change the amount, the measure, the meal or the frequency of an item; the food photograph is kept.
 
-        To change the food, remove the item and add another. A new measure is read from the food library.
+        To change the food, use ``replace_item``. A new measure is read from the food library.
         Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho.
         Erros: NotFound (inclusive item de outro inquérito); Forbidden; InvalidInput como em ``add_item`` e em
         ``food_ref`` para outro alimento; Conflict("final") ou Conflict("stale_revision").
@@ -2501,7 +3161,7 @@ class SurveyService(ServiceAPI):
         if item is None:
             raise NotFound()
         if clean.food_ref != item.food_ref:
-            raise InvalidInput({"food_ref": [gettext("Para trocar o alimento, retire o item e inclua outro.")]})
+            raise InvalidInput({"food_ref": [gettext("Use a troca de alimento para pôr outro no lugar.")]})
         label, measure_grams = item.measure_label, item.measure_grams
         if clean.measure != item.measure_key:
             measure = _measure(_food_vector(actor, item.food_ref), clean.measure)
@@ -2689,6 +3349,25 @@ class PlanHeader:
     starts_on: date | None
     ends_on: date | None
     revision: int
+    target_kcal: int | None = None
+    supersedes_id: UUID | None = None
+    document_id: UUID | None = None
+    delivered_at: datetime | None = None
+    delivered_via: str = ""  # "portal", "print" or "" when never handed over
+
+
+@dataclass(frozen=True, slots=True)
+class PlanUseInfo:
+    """How a plan stands among the plans of its chart (#105): ``state`` is a code of ``med_nutrition.plan_use``.
+
+    ``current`` is the plan in force and ``replaced_by`` the one that took the place of a superseded plan.
+    For a draft, ``becomes`` is its state once finalized today and ``leaving`` the plan it takes the place of."""
+
+    state: str
+    current: PlanHeader | None = None
+    replaced_by: PlanHeader | None = None
+    becomes: str = ""
+    leaving: PlanHeader | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2721,6 +3400,52 @@ class ShoppingListInfo:
     groups: tuple[ShoppingGroupInfo, ...]
     missing_recipes: tuple[str, ...]
     changed_recipes: tuple[str, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PortalPlanSummary:
+    """A plan the person of the portal reads. ``patient_name`` comes only when the person reads the plans of
+    more than one patient; ``has_foods`` says whether there is a shopping list."""
+
+    sysid: UUID
+    patient_name: str
+    author: str
+    ends_on: date | None
+    has_foods: bool
+
+
+@dataclass(frozen=True, slots=True)
+class PortalPlanItemInfo:
+    """A food as the patient reads it: "2 Fatia (50 g)", and what may take its place."""
+
+    food_name: str
+    amount: str
+    note: str
+    swaps: tuple[tuple[str, str], ...]  # (food, amount)
+
+
+@dataclass(frozen=True, slots=True)
+class PortalMealInfo:
+    label: str
+    time: str  # "07:30", or "" without one
+    free_text: str
+    items: tuple[PortalPlanItemInfo, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class PortalPlanInfo:
+    """What the patient reads of a plan: no target, total, alert, seal, title, code or internal note."""
+
+    header: PortalPlanSummary
+    meals: tuple[PortalMealInfo, ...]
+    guidance: str
+
+
+@dataclass(frozen=True, slots=True)
+class PortalShoppingInfo:
+    header: PortalPlanSummary
+    days: int
+    groups: tuple[ShoppingGroupInfo, ...]
 
 
 @dataclass(frozen=True, slots=True)
@@ -2800,6 +3525,9 @@ class SourceChangeReport:
     unchanged: int
     applied: bool
     revision: int
+    # Energy of the day before and after the change; ``None`` without a food with energy.
+    kcal_before: Decimal | None = None
+    kcal_after: Decimal | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -2813,6 +3541,17 @@ class SubstituteOption:
     grams: Decimal
     kcal: Decimal
     diff_kcal: Decimal
+    # The food has something the patient avoids (only in a search by name, where the professional asked for it).
+    alert: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class SubstituteSearch:
+    """What may take the place of a food: ``hidden`` foods of the group left out by allergy, intolerance or
+    restriction."""
+
+    options: tuple[SubstituteOption, ...]
+    hidden: int
 
 
 def _energy(row: Any) -> Decimal | None:
@@ -2834,6 +3573,11 @@ def _plan_header(row: Any) -> PlanHeader:
         row.starts_on,
         row.ends_on,
         row.revision,
+        row.target_kcal,
+        row.supersedes_id,
+        row.document_id,
+        row.delivered_at,
+        row.delivered_via,
     )
 
 
@@ -3025,7 +3769,8 @@ def _current_source(actor: Any, code: str) -> tuple[str, str]:
     raise InvalidInput({"food_source": [gettext("Tabela de alimentos não carregada.")]})
 
 
-def _alert_inputs(actor: Any, row: Any) -> tuple[tuple[str, ...], tuple[tuple[str, str], ...]]:
+def _alert_inputs(actor: Any, row: Any) -> dict[str, Any]:
+    """What the patient avoids, as ``calc.meals`` takes it: restrictions, active allergies and intolerances."""
     from applications.med_records.service_api import RecordsService
 
     profile = policies.clinical_queryset(NutritionProfile, actor=actor, action="read", chart_id=row.chart_id).first()
@@ -3035,28 +3780,129 @@ def _alert_inputs(actor: Any, row: Any) -> tuple[tuple[str, ...], tuple[tuple[st
         for item in RecordsService().allergies(actor=actor, chart_id=row.chart_id)
         if item.status == "active"
     )
-    return restrictions, allergies
+    return {
+        "restrictions": restrictions,
+        "allergies": allergies,
+        "intolerances": profile.intolerances if profile is not None else "",
+    }
 
 
 def _plan_alerts(actor: Any, row: Any) -> tuple[PlanAlertInfo, ...]:
     from .calc.meals import alerts, allergen_groups
     from .plans import snapshot
 
-    restrictions, allergies = _alert_inputs(actor, row)
     labels = {group.code: group.label for group in allergen_groups()}
     return tuple(
         PlanAlertInfo(
             alert.code,
             alert.kind,
             alert.group,
-            labels.get(alert.group, alert.group),
+            labels.get(alert.group, alert.cause),
             UUID(alert.item_key),
             alert.meal_label,
             alert.food_name,
             alert.cause,
             alert.serious,
         )
-        for alert in alerts(snapshot(row), restrictions=restrictions, allergies=allergies)
+        for alert in alerts(snapshot(row), **_alert_inputs(actor, row))
+    )
+
+
+def _shopping_days(days: object) -> None:
+    from .calc.shopping import MAX_DAYS
+
+    if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
+        raise InvalidInput(
+            {"days": [gettext("Informe de 1 a %(max)s dias.") % {"max": MAX_DAYS}]},
+            gettext("Verifique os campos informados."),
+        )
+
+
+def _shopping_sources(actor: Any, rows: Iterable[Any]) -> tuple[dict[str, Any], dict[str, str], tuple[str, ...]]:
+    """What the food library says of the plan's items: the recipes opened as they are now, the names of the
+    groups and the names of the recipes that changed since they entered the plan."""
+    from applications.med_foods.service_api import FoodService
+
+    from .calc.shopping import ShoppingItem, ShoppingRecipe
+
+    foods = FoodService()
+    recipes: dict[str, ShoppingRecipe] = {}
+    changed: list[str] = []
+    recipe_infos: dict[str, Any] = {}
+    for item in rows:
+        if not item.food_ref.startswith("r:") or item.food_ref in recipe_infos:
+            continue
+        try:
+            recipe_infos[item.food_ref] = foods.recipe(actor=actor, recipe_id=UUID(item.food_ref[2:]))
+        except (NotFound, ValueError):
+            recipe_infos[item.food_ref] = None
+    ingredient_refs = tuple(
+        dict.fromkeys(part.ref for info in recipe_infos.values() if info is not None for part in info.items)
+    )
+    ingredient_groups: dict[str, str] = {}
+    if ingredient_refs:
+        try:
+            vectors = foods.food_vectors(actor=actor, refs=ingredient_refs)
+        except NotFound:
+            vectors = ()
+        ingredient_groups = {vector.ref: vector.group_code for vector in vectors}
+    for item in rows:
+        info = recipe_infos.get(item.food_ref)
+        if info is None or not info.items:
+            continue
+        if item.source_version != f"recipe-r{info.revision}" and item.food_name not in changed:
+            changed.append(item.food_name)
+        yield_grams = info.totals.yield_grams if info.totals is not None else sum(p.grams for p in info.items)
+        recipes[item.food_ref] = ShoppingRecipe(
+            yield_grams,
+            tuple(
+                ShoppingItem(part.ref, part.name, ingredient_groups.get(part.ref, ""), part.grams)
+                for part in info.items
+            ),
+        )
+    return recipes, {group.code: group.name for group in foods.groups(actor=actor)}, tuple(changed)
+
+
+def _shopping_groups(
+    rows: Iterable[Any], *, days: int, recipes: dict[str, Any], groups: dict[str, str]
+) -> tuple[tuple[ShoppingGroupInfo, ...], tuple[str, ...]]:
+    """The lines to buy by food group, and the recipes that did not open."""
+    from .calc.shopping import ShoppingError, ShoppingItem, shopping_list
+
+    try:
+        result = shopping_list(
+            (
+                ShoppingItem(
+                    item.food_ref,
+                    item.food_name,
+                    item.group_code,
+                    item.grams,
+                    item.measure_label if item.measure_grams else "",
+                    item.measure_grams,
+                )
+                for item in rows
+            ),
+            days=days,
+            recipes=recipes,
+            group_order=tuple(groups),
+        )
+    except ShoppingError as error:  # pragma: no cover - the plan's grams are checked when the item is saved
+        raise InvalidInput({str(error): [gettext("Valor inválido.")]}, gettext("Valor inválido.")) from error
+    return (
+        tuple(
+            ShoppingGroupInfo(
+                group.group_code,
+                groups.get(group.group_code, ""),
+                tuple(
+                    ShoppingLineInfo(
+                        line.ref, line.name, line.grams, line.measure_label, line.measure_count, line.from_recipe
+                    )
+                    for line in group.lines
+                ),
+            )
+            for group in result.groups
+        ),
+        result.missing_recipes,
     )
 
 
@@ -3083,15 +3929,20 @@ class PlanService(ServiceAPI):
         template_id: UUID | None = None,
         idempotency_key: str,
         training_phase_id: UUID | None = None,
+        from_plan_id: UUID | None = None,
     ) -> PlanInfo:
         """Start a draft plan of the chart's patient: calculated or free, on a food table (``taco``, ``pof`` or ``""``
         for any), with targets copied from an energy assessment of the chart or typed, optionally from a template.
 
+        With ``from_plan_id`` (since 0.4.0) the draft starts with the meals, foods and substitutes of a finalized
+        plan of the same chart, on that plan's kind and table; the targets, the dates, the notes and the guidance
+        are not copied.
+
         Autorização: alteração no espaço **e** no prontuário; leitura da biblioteca de alimentos para a tabela e o
         modelo.
         With ``training_phase_id`` (#95) the plan is linked to a phase of a periodization of the same chart.
-        Erros: NotFound (prontuário, gasto energético de outro prontuário, modelo ilegível, fase de outro
-        prontuário); Forbidden;
+        Erros: NotFound (prontuário, gasto energético de outro prontuário, modelo ilegível, fase ou plano de outro
+        prontuário); Forbidden; Conflict("draft") quando o plano de partida não está finalizado;
         InvalidInput em ``kind``, ``title``, ``food_source``, ``target_kcal``, ``target_macros`` ou ``ends_on``.
         Efeitos: grava o rascunho com o código da sequência; de um modelo, as refeições e os itens fotografados
         de novo (os alimentos que não existem mais ficam de fora). A mesma chave devolve o já criado.
@@ -3118,7 +3969,21 @@ class PlanService(ServiceAPI):
         existing = MealPlan.objects.filter(pk=sysid).first()
         if existing is not None:
             return _plan_info(actor, existing)
-        source_code, source_version = _current_source(actor, food_source) if kind == "calculated" else ("", "")
+        start = None
+        if from_plan_id is not None:
+            if template_id is not None:
+                raise InvalidInput({"template_id": [gettext("Comece do plano ou do modelo, não dos dois.")]})
+            start = policies.clinical_row(MealPlan, actor=actor, row_id=from_plan_id, field="from_plan_id")
+            if start.chart_id != chart.sysid:
+                raise NotFound()
+            if start.sealed_at is None:
+                raise Conflict("draft", gettext("Só um plano finalizado serve de partida."))
+            kind = start.kind
+            source_code, source_version = start.food_source_code, start.food_source_version
+        elif kind == "calculated":
+            source_code, source_version = _current_source(actor, food_source)
+        else:
+            source_code, source_version = "", ""
         energy = None
         if energy_assessment_id is not None:
             assessments = policies.clinical_queryset(Assessment, actor=actor, action="read", chart_id=chart.sysid)
@@ -3144,7 +4009,7 @@ class PlanService(ServiceAPI):
                 raise NotFound()
         phase = _phase_of_chart(actor, training_phase_id, chart.sysid)
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
-        _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
+        _days, months = age_of(patient.birth_date, common.today(actor)) if patient.birth_date else (0, 0)
         row = MealPlan(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -3173,6 +4038,10 @@ class PlanService(ServiceAPI):
         row.save()
         if template is not None:
             _apply_template(actor, row, template)
+        if start is not None:
+            from .plans import copy_children
+
+            copy_children(start, row)
         _touch_profile(actor, chart.sysid, timezone.now())
         return _plan_info(actor, row)
 
@@ -3207,19 +4076,13 @@ class PlanService(ServiceAPI):
         Erros: NotFound; InvalidInput("days"); Conflict("draft") para plano não finalizado.
         Efeitos: grava a leitura na trilha do prontuário.
         """
-        from applications.med_foods.service_api import FoodService
         from applications.med_records.service_api import RecordsService
 
-        from .calc.shopping import MAX_DAYS, ShoppingError, ShoppingItem, ShoppingRecipe, shopping_list
         from .models import MealPlan
         from .plans import items_of as plan_items
 
         row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id")
-        if isinstance(days, bool) or not isinstance(days, int) or not 1 <= days <= MAX_DAYS:
-            raise InvalidInput(
-                {"days": [gettext("Informe de 1 a %(max)s dias.") % {"max": MAX_DAYS}]},
-                gettext("Verifique os campos informados."),
-            )
+        _shopping_days(days)
         if row.sealed_at is None:
             raise Conflict("draft", gettext("Finalize o plano antes de gerar a lista de compras."))
         RecordsService().record_read(
@@ -3230,81 +4093,10 @@ class PlanService(ServiceAPI):
             target_id=row.pk,
             via="page_med_nutrition_shopping",
         )
-        rows = plan_items(row)
-        foods = FoodService()
-        recipes: dict[str, ShoppingRecipe] = {}
-        changed: list[str] = []
-        recipe_infos = {}
-        for item in rows:
-            if not item.food_ref.startswith("r:") or item.food_ref in recipe_infos:
-                continue
-            try:
-                recipe_infos[item.food_ref] = foods.recipe(actor=actor, recipe_id=UUID(item.food_ref[2:]))
-            except (NotFound, ValueError):
-                recipe_infos[item.food_ref] = None
-        ingredient_refs = tuple(
-            dict.fromkeys(part.ref for info in recipe_infos.values() if info is not None for part in info.items)
-        )
-        ingredient_groups: dict[str, str] = {}
-        if ingredient_refs:
-            try:
-                vectors = foods.food_vectors(actor=actor, refs=ingredient_refs)
-            except NotFound:
-                vectors = ()
-            ingredient_groups = {vector.ref: vector.group_code for vector in vectors}
-        for item in rows:
-            info = recipe_infos.get(item.food_ref)
-            if info is None or not info.items:
-                continue
-            if item.source_version != f"recipe-r{info.revision}" and item.food_name not in changed:
-                changed.append(item.food_name)
-            yield_grams = info.totals.yield_grams if info.totals is not None else sum(p.grams for p in info.items)
-            recipes[item.food_ref] = ShoppingRecipe(
-                yield_grams,
-                tuple(
-                    ShoppingItem(part.ref, part.name, ingredient_groups.get(part.ref, ""), part.grams)
-                    for part in info.items
-                ),
-            )
-        groups = {group.code: group.name for group in foods.groups(actor=actor)}
-        try:
-            result = shopping_list(
-                (
-                    ShoppingItem(
-                        item.food_ref,
-                        item.food_name,
-                        item.group_code,
-                        item.grams,
-                        item.measure_label if item.measure_grams else "",
-                        item.measure_grams,
-                    )
-                    for item in rows
-                ),
-                days=days,
-                recipes=recipes,
-                group_order=tuple(groups),
-            )
-        except ShoppingError as error:  # pragma: no cover - the plan's grams are checked when the item is saved
-            raise InvalidInput({str(error): [gettext("Valor inválido.")]}, gettext("Valor inválido.")) from error
-        return ShoppingListInfo(
-            _plan_header(row),
-            days,
-            tuple(
-                ShoppingGroupInfo(
-                    group.group_code,
-                    groups.get(group.group_code, ""),
-                    tuple(
-                        ShoppingLineInfo(
-                            line.ref, line.name, line.grams, line.measure_label, line.measure_count, line.from_recipe
-                        )
-                        for line in group.lines
-                    ),
-                )
-                for group in result.groups
-            ),
-            result.missing_recipes,
-            tuple(changed),
-        )
+        items = plan_items(row)
+        recipes, groups, changed = _shopping_sources(actor, items)
+        found, missing = _shopping_groups(items, days=days, recipes=recipes, groups=groups)
+        return ShoppingListInfo(_plan_header(row), days, found, missing, changed)
 
     @service_method(read_only=True, since="0.1.0")
     def plans(self, *, actor: Any, chart_id: UUID) -> tuple[PlanHeader, ...]:
@@ -3319,6 +4111,38 @@ class PlanService(ServiceAPI):
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(MealPlan, actor=actor, action="read", chart_id=chart_id)
         return tuple(_plan_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
+
+    @service_method(read_only=True, since="0.4.0")
+    def use(self, *, actor: Any, plan_id: UUID) -> PlanUseInfo:
+        """How the plan stands among the plans of its chart: in force, future, expired, superseded and by which.
+
+        Autorização: leitura do espaço **e** do prontuário.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        from .models import MealPlan
+        from .situation import plan_states
+
+        row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id")
+        today = common.today(actor)
+        plans = self.plans(actor=actor, chart_id=row.chart_id)
+        states = plan_states(plans, today)
+        in_force = {item.sysid for item in plans if states[item.sysid] == "current"}
+        own = next((item for item in plans if item.sysid == row.pk), None) or _plan_header(row)
+        state = states.get(row.pk, row.status)
+        current = next((item for item in plans if item.sysid in in_force), None)
+        if state == "draft":
+            # The same rule, as if this draft were finalized now: nothing else tells what leaves force.
+            sealed = [replace(item, status="final") if item.sysid == own.sysid else item for item in plans]
+            after = plan_states(sealed, today)
+            leaving = next((item for item in plans if item.sysid in in_force and after[item.sysid] != "current"), None)
+            return PlanUseInfo(state, current, None, after.get(own.sysid, ""), leaving)
+        replaced_by = None
+        if state == "superseded":
+            replaced_by = next(
+                (item for item in plans if item.supersedes_id == own.sysid and item.status != "draft"), current
+            )
+        return PlanUseInfo(state, current, replaced_by)
 
     @service_method(read_only=False, since="0.1.0")
     def set_details(
@@ -3576,6 +4400,34 @@ class PlanService(ServiceAPI):
         touch(row)
         return _plan_info(actor, row)
 
+    @service_method(read_only=False, since="0.4.0")
+    def replace_item(
+        self, *, actor: Any, plan_id: UUID, item_id: UUID, data: PlanItemInput, expected_revision: int
+    ) -> PlanInfo:
+        """Put another food in the place of an item, photographed like in ``add_item``; the item keeps its place.
+
+        The substitutes were chosen for the food that leaves, so they leave with it.
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; leitura da biblioteca.
+        Erros: NotFound; Forbidden; InvalidInput como em ``add_item`` e em ``food_ref`` para o mesmo alimento;
+        Conflict("final") ou Conflict("stale_revision").
+        Efeitos: grava o item, exclui logicamente os substitutos e move a revisão do plano.
+        """
+        from .models import MealItemSubstitute
+        from .plans import touch
+
+        clean = _clean_plan_item(data)
+        row = _own_plan(actor, plan_id, expected_revision)
+        item = _plan_item(actor, row, item_id)
+        if clean.food_ref == item.food_ref:
+            raise InvalidInput({"food_ref": [gettext("Escolha outro alimento.")]})
+        photo = _photograph(actor, row, clean)
+        group = photo.pop("_group_code")
+        for sub in MealItemSubstitute.objects.filter(plan=row, item=item):
+            sub.delete()
+        common.apply_changes(item, {**photo, "group_code": group, "note": clean.note, "source_mismatch": False})
+        touch(row)
+        return _plan_info(actor, row)
+
     @service_method(read_only=False, since="0.1.0")
     def remove_item(self, *, actor: Any, plan_id: UUID, item_id: UUID, expected_revision: int) -> PlanInfo:
         """Remove an item and its substitutes (logical deletion).
@@ -3662,7 +4514,7 @@ class PlanService(ServiceAPI):
 
     @service_method(read_only=True, since="0.1.0")
     def alerts(self, *, actor: Any, plan_id: UUID) -> tuple[PlanAlertInfo, ...]:
-        """Allergies of the chart and restrictions of the nutrition profile matched against the plan's foods (RF-23).
+        """Allergies of the chart, and intolerances and restrictions of the nutrition profile, matched against the plan's foods (RF-23).
 
         A severe allergy, or one of unknown severity, is serious: finalizing needs the acknowledgement.
         Autorização: leitura do espaço **e** do prontuário (as alergias pelo serviço do Core).
@@ -3851,6 +4703,11 @@ class PlanService(ServiceAPI):
                 unmatched.append(item)
             else:
                 matched.append((item, hit))
+        energies = {item.pk: _energy(item) for item in items}
+        before = _day_energy(energies)
+        for item, hit in matched:
+            energies[item.pk] = hit.energy_kcal * item.grams / 100 if hit.energy_kcal is not None else None
+        after = _day_energy(energies)
         if confirm:
             vectors = {
                 vector.ref: vector
@@ -3888,21 +4745,38 @@ class PlanService(ServiceAPI):
             unchanged,
             confirm,
             row.revision,
+            before,
+            after,
         )
 
     @service_method(read_only=True, since="0.1.0")
     def suggest_substitutes(
         self, *, actor: Any, plan_id: UUID, item_id: UUID, basis: str = "group", query: str = ""
     ) -> tuple[SubstituteOption, ...]:
-        """Substitutes of an item with the same energy in a household measure (RF-18): by its food group (within ±10 %)
-        or, with ``basis="kcal"``, among the foods of ``query``, with the difference in kcal.
+        """The options of ``substitute_search``, without the count of what was left out.
 
         Autorização: leitura do espaço **e** do prontuário; leitura da biblioteca.
         Erros: NotFound; InvalidInput em ``basis`` ou ``query`` (``kcal`` pede ao menos 2 letras).
-        Efeitos: nenhum.
+        Efeitos: a leitura das alergias vai para a trilha do prontuário (pelo Core).
+        """
+        return self.substitute_search(actor=actor, plan_id=plan_id, item_id=item_id, basis=basis, query=query).options
+
+    @service_method(read_only=True, since="0.4.0")
+    def substitute_search(
+        self, *, actor: Any, plan_id: UUID, item_id: UUID, basis: str = "group", query: str = ""
+    ) -> SubstituteSearch:
+        """Foods with the same energy as an item, in a household measure (RF-18): by its food group (within ±10 %)
+        or, with ``basis="kcal"``, among the foods of ``query``, with the difference in kcal.
+
+        By group, a food with something the patient avoids (allergy, intolerance or restriction) is left out and
+        counted; in a search by name it comes marked with ``alert``.
+        Autorização: leitura do espaço **e** do prontuário; leitura da biblioteca.
+        Erros: NotFound; InvalidInput em ``basis`` ou ``query`` (``kcal`` pede ao menos 2 letras).
+        Efeitos: a leitura das alergias vai para a trilha do prontuário (pelo Core).
         """
         from applications.med_foods.service_api import FoodService
 
+        from .calc.meals import causes_of
         from .calc.substitutions import Candidate, suggest
         from .models import MealItem, MealPlan
 
@@ -3918,20 +4792,26 @@ class PlanService(ServiceAPI):
         )
         if item is None:
             raise NotFound()
+        nothing = SubstituteSearch((), 0)
         target = _energy(item)
         if not target:
-            return ()
+            return nothing
         foods = FoodService()
         sources = (row.food_source_code,) if row.food_source_code else None
         if basis == "group":
             if not item.group_code:
-                return ()
+                return nothing
             hits = foods.search(actor=actor, query="", sources=sources, group=item.group_code, limit=50)
         else:
             hits = foods.search(actor=actor, query=query.strip(), sources=sources, limit=30)
-        refs = tuple(hit.ref for hit in hits if hit.ref != item.food_ref)
+        causes = causes_of(**_alert_inputs(actor, row))
+        avoided = {hit.ref for hit in hits if any(cause.matches(hit.name) for cause in causes)} - {item.food_ref}
+        hidden = len(avoided) if basis == "group" else 0
+        refs = tuple(
+            hit.ref for hit in hits if hit.ref != item.food_ref and (basis != "group" or hit.ref not in avoided)
+        )
         if not refs:
-            return ()
+            return SubstituteSearch((), hidden)
         candidates = tuple(
             Candidate(
                 vector.ref,
@@ -3951,19 +4831,23 @@ class PlanService(ServiceAPI):
             exclude_ref=item.food_ref,
             tolerance=Decimal("0.10") if basis == "group" else None,
         )
-        return tuple(
-            SubstituteOption(
-                option.ref,
-                option.name,
-                option.measure_key,
-                option.measure_label,
-                option.measure_grams,
-                option.quantity,
-                option.grams,
-                option.kcal,
-                option.diff_kcal,
-            )
-            for option in found
+        return SubstituteSearch(
+            tuple(
+                SubstituteOption(
+                    option.ref,
+                    option.name,
+                    option.measure_key,
+                    option.measure_label,
+                    option.measure_grams,
+                    option.quantity,
+                    option.grams,
+                    option.kcal,
+                    option.diff_kcal,
+                    option.ref in avoided,
+                )
+                for option in found
+            ),
+            hidden,
         )
 
     @service_method(read_only=False, since="0.1.0")
@@ -4020,44 +4904,249 @@ class PlanService(ServiceAPI):
         return _plan_info(actor, row)
 
     @service_method(read_only=False, since="0.1.0")
-    def issue_document(self, *, actor: Any, plan_id: UUID) -> PlanInfo:
+    def issue_document(self, *, actor: Any, plan_id: UUID, confirm_allergies: bool = False) -> PlanInfo:
         """Issue the finalized plan as a document of the chart (kind ``med_nutrition.meal_plan``) with its canonical
         text: sealed by the records app and signable by another app without code here (RF-37).
 
+        When a plan it replaces was already a document, the new one replaces that document.
         Autorização: leitura do plano, alteração no prontuário (pelo Core); só o autor do plano.
         Erros: NotFound; Forbidden; Conflict("draft") para plano não finalizado; os erros de emissão do Core
-        (Conflict("professional_required") sem ficha com conselho).
+        (Conflict("professional_required") sem ficha com conselho; Conflict("allergy") quando o texto cita uma
+        alergia ativa e não vem ``confirm_allergies``).
         Efeitos: cria e emite o documento pelo ``RecordsService`` e grava a referência no plano; um plano já
         emitido devolve o mesmo documento.
         """
+        from .models import MealPlan
+
+        if type(confirm_allergies) is not bool:
+            raise InvalidInput({"confirm_allergies": [gettext("Informe sim ou não.")]})
+        row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id", write=True, lock=True)
+        _issue_plan_document(actor, row, confirm_allergies=confirm_allergies)
+        return _plan_info(actor, row)
+
+    @service_method(read_only=False, since="0.4.0")
+    def deliver(
+        self,
+        *,
+        actor: Any,
+        plan_id: UUID,
+        channel: str,
+        confirm_allergies: bool = False,
+        expected_revision: int,
+    ) -> PlanInfo:
+        """Hand a finalized plan to the patient: ``portal`` or ``print``; the last time and way stay in the plan.
+
+        ``portal`` issues the document of the chart (as ``issue_document``) and queues its PDF, which is what the
+        patient reads there; ``print`` only records that the sheet was handed over.
+        Autorização: alteração no espaço **e** no prontuário; pelo portal, só o autor do plano.
+        Erros: NotFound; Forbidden; InvalidInput em ``channel`` ou ``confirm_allergies``; Conflict("draft");
+        Conflict("archived"); Conflict("stale_revision"); os de ``issue_document``.
+        Efeitos: grava quando e como; pelo portal, também o documento, o PDF e o aviso ao paciente que o app
+        do portal faz da emissão. A folha impressa depois da entrega pelo portal não tira o plano do portal:
+        fica registrada a entrega pelo portal.
+        """
+        from django.utils import timezone
+
         from applications.med_records.service_api import RecordsService
 
         from .models import MealPlan
-        from .plans import meal_plan_text
-        from .registration import MEAL_PLAN_DOCUMENT
 
+        if channel not in MealPlan.Delivery.values:
+            raise InvalidInput({"channel": [gettext("Escolha o portal ou o papel.")]})
+        if type(confirm_allergies) is not bool:
+            raise InvalidInput({"confirm_allergies": [gettext("Informe sim ou não.")]})
         row = policies.clinical_row(MealPlan, actor=actor, row_id=plan_id, field="plan_id", write=True, lock=True)
+        common.check_revision(row, expected_revision)
         if row.sealed_at is None:
-            raise Conflict("draft", gettext("Finalize o plano antes de emitir o documento."))
-        if row.author_id != actor.pk:
-            raise Forbidden(gettext("Só quem fez o plano emite o documento."))
-        if row.document_id is None:
+            raise Conflict("draft", gettext("Finalize o plano antes de entregar."))
+        if row.status == MealPlan.Status.ARCHIVED:
+            raise Conflict("archived", gettext("O plano está arquivado."))
+        if channel == MealPlan.Delivery.PORTAL:
+            document_id = _issue_plan_document(actor, row, confirm_allergies=confirm_allergies)
             records = RecordsService()
-            draft = records.draft_document(
-                actor=actor,
-                chart_id=row.chart_id,
-                kind=MEAL_PLAN_DOCUMENT,
-                title=gettext("Plano alimentar %(code)s") % {"code": row.code},
-                body=meal_plan_text(row),
-                idempotency_key=f"plan-{row.pk}",
-            )
-            issued = draft
-            if not draft.header.issued:
-                issued = records.issue_document(
-                    actor=actor, document_id=draft.header.sysid, expected_revision=draft.header.revision
-                )
-            common.apply_changes(row, {"document_id": issued.header.sysid})
+            if not records.document_pdfs(actor=actor, document_id=document_id):
+                records.issue_document_pdf(actor=actor, document_id=document_id, idempotency_key=f"plan-{row.pk}")
+            delivery = {"delivered_at": timezone.now(), "delivered_via": channel}
+            common.apply_changes(row, {**delivery, "delivery_content": _portal_content(actor, row)})
+        elif row.delivered_via != MealPlan.Delivery.PORTAL:
+            common.apply_changes(row, {"delivered_at": timezone.now(), "delivered_via": channel})
         return _plan_info(actor, row)
+
+    @service_method(read_only=True, since="0.4.0", allow_external=True)
+    def portal_plans(self, *, actor: Any) -> tuple[PortalPlanSummary, ...]:
+        """The plans in force the person reads in the patient portal, by the patient's name.
+
+        Only a finalized plan in force delivered through the portal, of a patient linked to the person with the
+        scope ``documents``; never of a patient with the processing restricted, or who took back the consent of
+        the purpose ``med_nutrition.patient_app``.
+        Autorização: só no portal, pelo vínculo do paciente (``PatientService.portal_patients``).
+        Erros: Forbidden fora do portal; NotFound sem acesso externo ativo.
+        Efeitos: nenhum.
+        """
+        from . import portal
+
+        return tuple(_portal_summary(row, name) for row, name in portal.plans_in_force(actor))
+
+    @service_method(read_only=True, since="0.4.0", allow_external=True)
+    def portal_plan(self, *, actor: Any, plan_id: UUID) -> PortalPlanInfo:
+        """A plan as the patient reads it: the meals, the household measures, the swaps and the guidance.
+
+        Autorização: a de ``portal_plans``.
+        Erros: Forbidden fora do portal; NotFound para todo plano que ``portal_plans`` não devolve (rascunho,
+        arquivado, substituído, vencido, não entregue pelo portal, de outro paciente ou inexistente).
+        Efeitos: nenhum.
+        """
+        from .plans import amount_text, items_of, meals_of, substitutes_of
+
+        row, name = _portal_row(actor, plan_id)
+        swaps: dict[UUID, list[tuple[str, str]]] = {}
+        for swap in substitutes_of(row):
+            amount = amount_text(swap.quantity, swap.measure_label, swap.grams)
+            swaps.setdefault(swap.item_id, []).append((swap.food_name, amount))
+        items: dict[UUID, list[PortalPlanItemInfo]] = {}
+        for item in items_of(row):
+            amount = amount_text(item.quantity, item.measure_label, item.grams)
+            items.setdefault(item.meal_id, []).append(
+                PortalPlanItemInfo(item.food_name, amount, item.note, tuple(swaps.get(item.pk, ())))
+            )
+        meals = tuple(
+            PortalMealInfo(
+                meal.label,
+                meal.time.strftime("%H:%M") if meal.time else "",
+                meal.free_text,
+                tuple(items.get(meal.pk, ())),
+            )
+            for meal in meals_of(row)
+        )
+        return PortalPlanInfo(_portal_summary(row, name), meals, row.patient_guidance)
+
+    @service_method(read_only=True, since="0.4.0", allow_external=True)
+    def portal_shopping(self, *, actor: Any, plan_id: UUID, days: int = 7) -> PortalShoppingInfo:
+        """The shopping list of a plan the person reads, for ``days`` days, with the recipes as they were when
+        the plan was delivered. A plan written as free text has no list.
+
+        Autorização: a de ``portal_plans``.
+        Erros: Forbidden fora do portal; NotFound como em ``portal_plan`` e para plano sem alimentos;
+        InvalidInput("days").
+        Efeitos: nenhum.
+        """
+        from . import portal
+        from .plans import items_of
+
+        row, name = _portal_row(actor, plan_id)
+        _shopping_days(days)
+        items = items_of(row)
+        if not items:
+            raise NotFound()
+        _author, recipes, groups = portal.read_content(row.delivery_content)
+        found, _missing = _shopping_groups(items, days=days, recipes=recipes, groups=groups)
+        return PortalShoppingInfo(_portal_summary(row, name), days, found)
+
+    @service_method(read_only=False, since="0.4.0", allow_external=True)
+    def portal_plan_pdf_url(self, *, actor: Any, plan_id: UUID) -> str:
+        """The portal address of the PDF of a plan the person reads; "" while the PDF is not ready.
+
+        Autorização: a de ``portal_plans`` e, para o documento, a de ``RecordsService.portal_document_url``.
+        Erros: Forbidden fora do portal; NotFound como em ``portal_plan``.
+        Efeitos: o prontuário registra na trilha a impressão pela pessoa do portal.
+        """
+        from applications.med_records.service_api import RecordsService
+
+        row, _name = _portal_row(actor, plan_id)
+        records = RecordsService()
+        for document in records.portal_documents(actor=actor):
+            if document.sysid == row.document_id and document.pdf_id is not None:
+                return records.portal_document_url(actor=actor, document_id=document.sysid, pdf_id=document.pdf_id)
+        return ""
+
+
+def _portal_row(actor: Any, plan_id: UUID) -> tuple[Any, str]:
+    from . import portal
+
+    wanted = as_uuid(plan_id, field="plan_id")
+    found = next(((row, name) for row, name in portal.plans_in_force(actor) if row.pk == wanted), None)
+    if found is None:
+        raise NotFound()
+    return found
+
+
+def _portal_summary(row: Any, patient_name: str) -> PortalPlanSummary:
+    from . import portal
+    from .models import MealPlan
+
+    author, _recipes, _groups = portal.read_content(row.delivery_content)
+    return PortalPlanSummary(row.pk, patient_name, author, row.ends_on, row.kind == MealPlan.Kind.CALCULATED)
+
+
+def _portal_content(actor: Any, row: Any) -> dict[str, Any]:
+    """What the portal's person cannot ask the food library and the agenda, asked now by who delivers the plan."""
+    from . import portal
+    from .plans import items_of
+
+    items = items_of(row)
+    recipes: dict[str, Any] = {}
+    groups: dict[str, str] = {}
+    if items:
+        try:
+            recipes, groups, _changed = _shopping_sources(actor, items)
+        except (NotFound, Forbidden):  # The library is closed to this person: the list keeps one line by food.
+            pass
+    used = {item.group_code for item in items}
+    used |= {part.group_code for recipe in recipes.values() for part in recipe.ingredients}
+    return portal.write_content(
+        author=common.author_line(actor, row.author_id),
+        recipes=recipes,
+        groups={code: name for code, name in groups.items() if code in used},
+    )
+
+
+def _issue_plan_document(actor: Any, row: Any, *, confirm_allergies: bool) -> UUID:
+    """The document of the author's finalized plan, issued now when the plan has none; ``row`` is locked."""
+    from applications.med_records.service_api import RecordsService
+
+    from .plans import document_to_replace, meal_plan_text
+    from .registration import MEAL_PLAN_DOCUMENT
+
+    if row.sealed_at is None:
+        raise Conflict("draft", gettext("Finalize o plano antes de emitir o documento."))
+    if row.author_id != actor.pk:
+        raise Forbidden(gettext("Só quem fez o plano emite o documento."))
+    if row.document_id is not None:
+        return row.document_id
+    records = RecordsService()
+    title = gettext("Plano alimentar %(code)s") % {"code": row.code}
+    body, key = meal_plan_text(row), f"plan-{row.pk}"
+    draft = None
+    replaced = document_to_replace(row)
+    if replaced is not None:
+        try:
+            draft = records.replace_document(actor=actor, document_id=replaced, idempotency_key=key)
+        except (Forbidden, NotFound):  # another professional's document stays as it is
+            draft = None
+        else:
+            draft = records.update_document(
+                actor=actor,
+                document_id=draft.header.sysid,
+                title=title,
+                body=body,
+                expected_revision=draft.header.revision,
+            )
+    if draft is None:
+        draft = records.draft_document(
+            actor=actor, chart_id=row.chart_id, kind=MEAL_PLAN_DOCUMENT, title=title, body=body, idempotency_key=key
+        )
+    if not draft.header.issued:
+        cited = records.document_allergy_alerts(actor=actor, document_id=draft.header.sysid)
+        if cited and not confirm_allergies:
+            raise Conflict("allergy", gettext("O plano cita uma alergia do paciente: confirme antes de emitir."))
+        draft = records.issue_document(
+            actor=actor,
+            document_id=draft.header.sysid,
+            expected_revision=draft.header.revision,
+            confirmed_allergy_ids=tuple(item.sysid for item in cited),
+        )
+    common.apply_changes(row, {"document_id": draft.header.sysid})
+    return draft.header.sysid
 
 
 def _clean_meal(label: object, time: object, free_text: object) -> dict[str, Any]:
@@ -4079,6 +5168,11 @@ def _clean_meal(label: object, time: object, free_text: object) -> dict[str, Any
     if errors:
         raise InvalidInput(errors)
     return {"label": label.strip(), "time": when, "free_text": free_text.strip()}
+
+
+def _day_energy(energies: dict[Any, Decimal | None]) -> Decimal | None:
+    known = [value for value in energies.values() if value is not None]
+    return sum(known, Decimal(0)) if known else None
 
 
 def _plan_totals(row: Any) -> PlanTotalsInfo:
@@ -4130,11 +5224,27 @@ def _readable_templates(actor: Any, action: str = "read") -> Any:
     return rows.filter(Q(author__isnull=True) | Q(author_id=actor.pk))
 
 
+REFS_PER_READ = 200
+
+
+def _template_vectors(actor: Any, refs: tuple[str, ...]) -> dict[str, Any]:
+    """The foods of one or many templates that still open, a fixed number of queries for each 200 of them."""
+    from applications.med_foods.service_api import FoodService
+
+    foods = FoodService()
+    found = {}
+    for start in range(0, len(refs), REFS_PER_READ):
+        try:
+            read = foods.food_vectors(actor=actor, refs=refs[start : start + REFS_PER_READ], skip_missing=True)
+        except (NotFound, InvalidInput):  # no readable library, or a reference no version of the app wrote
+            continue
+        found.update({vector.ref: vector for vector in read})
+    return found
+
+
 def _apply_template(actor: Any, row: Any, template: Any) -> None:
     """Meals and items of a template into a new draft, the foods photographed again (missing ones left out)."""
     from datetime import time as clock
-
-    from applications.med_foods.service_api import FoodService
 
     from .models import Meal, MealItem
 
@@ -4147,14 +5257,7 @@ def _apply_template(actor: Any, row: Any, template: Any) -> None:
             if isinstance(item, dict) and isinstance(item.get("food_ref"), str)
         )
     )
-    vectors = {}
-    foods = FoodService()
-    for ref in refs:
-        try:
-            (vector,) = foods.food_vectors(actor=actor, refs=(ref,))
-        except (NotFound, InvalidInput):
-            continue
-        vectors[ref] = vector
+    vectors = _template_vectors(actor, refs)
     for position, meal in enumerate(meals[:PLAN_MEAL_LIMIT], start=1):
         time = None
         if meal.get("time"):
@@ -4221,6 +5324,82 @@ class TemplateInfo:
     revision: int
 
 
+@dataclass(frozen=True, slots=True)
+class TemplateFoodInfo:
+    """A food of a template: ``name`` is empty when it no longer opens in the library."""
+
+    ref: str
+    name: str
+    amount: str
+    energy_kcal: Decimal | None
+
+
+@dataclass(frozen=True, slots=True)
+class TemplateMealInfo:
+    label: str
+    time: str
+    free_text: str
+    foods: tuple[TemplateFoodInfo, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class TemplateDetail:
+    """A template opened: its meals, the energy of the foods that still open and how many no longer do."""
+
+    info: TemplateInfo
+    meals: tuple[TemplateMealInfo, ...]
+    energy_kcal: Decimal | None
+    missing: int
+
+
+def _template_refs(row: Any) -> list[str]:
+    meals = row.content.get("meals", []) if isinstance(row.content, dict) else []
+    return [
+        item["food_ref"]
+        for meal in meals
+        for item in meal.get("items", [])
+        if isinstance(item, dict) and isinstance(item.get("food_ref"), str)
+    ]
+
+
+def _template_details(actor: Any, rows: list[Any]) -> tuple[TemplateDetail, ...]:
+    from .calc.intake import item_grams
+    from .plans import amount_text
+
+    refs = tuple(dict.fromkeys(ref for row in rows for ref in _template_refs(row)))
+    vectors = _template_vectors(actor, refs)
+    details = []
+    for row in rows:
+        meals = []
+        energies: dict[Any, Decimal | None] = {}
+        missing = 0
+        for meal in row.content.get("meals", []) if isinstance(row.content, dict) else []:
+            foods = []
+            for item in meal.get("items", []):
+                vector = vectors.get(item.get("food_ref"))
+                try:
+                    quantity = Decimal(str(item.get("quantity", "0")))
+                    measure = _measure(vector, str(item.get("measure_key", ""))) if vector is not None else None
+                except (InvalidInput, ArithmeticError):
+                    vector = None
+                if vector is None:
+                    missing += 1
+                    foods.append(TemplateFoodInfo(str(item.get("food_ref", "")), "", "", None))
+                    continue
+                grams = item_grams(quantity, measure.grams if measure else None)
+                energy = dict(vector.nutrients).get("energy_kcal")
+                energies[len(energies)] = energy * grams / 100 if energy is not None else None
+                amount = amount_text(quantity, measure.label if measure else "", grams)
+                foods.append(TemplateFoodInfo(vector.ref, vector.name, amount, energies[len(energies) - 1]))
+            meals.append(
+                TemplateMealInfo(
+                    str(meal.get("label", "")), str(meal.get("time", "")), str(meal.get("free_text", "")), tuple(foods)
+                )
+            )
+        details.append(TemplateDetail(_template_info(row), tuple(meals), _day_energy(energies), missing))
+    return tuple(details)
+
+
 def _template_info(row: Any) -> TemplateInfo:
     meals = row.content.get("meals", []) if isinstance(row.content, dict) else []
     return TemplateInfo(
@@ -4266,6 +5445,33 @@ class TemplateService(ServiceAPI):
         if not include_inactive:
             rows = rows.filter(is_active=True)
         return tuple(_template_info(row) for row in rows.order_by("name", "sysid")[:200])
+
+    @service_method(read_only=True, since="0.4.0")
+    def details(self, *, actor: Any, include_inactive: bool = False) -> tuple[TemplateDetail, ...]:
+        """The templates of ``templates`` with their meals, foods and energy, for the list of the clinic.
+
+        The queries do not grow with the number of templates.
+        Autorização: leitura do espaço; os alimentos pela biblioteca (sem ela, nenhum abre).
+        Erros: nenhum (sem leitura, a lista vem vazia).
+        Efeitos: nenhum.
+        """
+        rows = _readable_templates(actor)
+        if not include_inactive:
+            rows = rows.filter(is_active=True)
+        return _template_details(actor, list(rows.order_by("name", "sysid")[:200]))
+
+    @service_method(read_only=True, since="0.4.0")
+    def template(self, *, actor: Any, template_id: UUID) -> TemplateDetail:
+        """One template with its meals and foods.
+
+        Autorização: leitura do espaço; o modelo pessoal, só o autor.
+        Erros: NotFound.
+        Efeitos: nenhum.
+        """
+        row = _readable_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
+        if row is None:
+            raise NotFound()
+        return _template_details(actor, [row])[0]
 
     @service_method(read_only=False, since="0.1.0")
     def create_from_plan(
@@ -4658,6 +5864,7 @@ class PrescriptionHeader:
     created_at: datetime
     issued_at: datetime | None
     revision: int
+    item_names: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -4692,7 +5899,7 @@ class PrescriptionTemplateInfo:
     revision: int
 
 
-def _rx_header(row: Any) -> PrescriptionHeader:
+def _rx_header(row: Any, item_names: tuple[str, ...] = ()) -> PrescriptionHeader:
     return PrescriptionHeader(
         row.pk,
         row.code,
@@ -4703,6 +5910,7 @@ def _rx_header(row: Any) -> PrescriptionHeader:
         row.created_at,
         row.issued_at,
         row.revision,
+        item_names,
     )
 
 
@@ -4854,6 +6062,18 @@ def _rx_item_values(actor: Any, data: object, scope: CouncilScope) -> dict[str, 
     }
 
 
+def _template_items(actor: Any, template: Any) -> list[dict[str, Any]]:
+    """The values of a template's items the actor may prescribe now; the others are left out."""
+    scope = council_scope(actor=actor)
+    found = []
+    for entry in template.items[:RX_ITEM_LIMIT]:
+        try:
+            found.append(_rx_item_values(actor, _template_input(entry), scope))
+        except (InvalidInput, Forbidden, KeyError, TypeError, ValueError, ArithmeticError):
+            continue
+    return found
+
+
 def _readable_rx_templates(actor: Any, action: str = "read") -> Any:
     from django.db.models import Q
 
@@ -4916,7 +6136,7 @@ class PrescriptionService(ServiceAPI):
                 raise NotFound()
         phase = _phase_of_chart(actor, training_phase_id, chart.sysid)
         patient = PatientService().get(actor=actor, patient_id=chart.patient_id)
-        _days, months = age_of(patient.birth_date, timezone.localdate()) if patient.birth_date else (0, 0)
+        _days, months = age_of(patient.birth_date, common.today(actor)) if patient.birth_date else (0, 0)
         row = SupplementPrescription(
             sysid=sysid,
             organization_id=container.organization_id,
@@ -4934,15 +6154,9 @@ class PrescriptionService(ServiceAPI):
         row.save()
         skipped = 0
         if template is not None:
-            scope = council_scope(actor=actor)
-            position = 0
-            for entry in template.items[:RX_ITEM_LIMIT]:
-                try:
-                    values = _rx_item_values(actor, _template_input(entry), scope)
-                except (InvalidInput, Forbidden, KeyError, TypeError, ValueError, ArithmeticError):
-                    skipped += 1
-                    continue
-                position += 1
+            found = _template_items(actor, template)
+            skipped = min(len(template.items), RX_ITEM_LIMIT) - len(found)
+            for position, values in enumerate(found, start=1):
                 PrescriptionItem(
                     organization_id=row.organization_id, prescription=row, position=position, **values
                 ).save()
@@ -4976,17 +6190,54 @@ class PrescriptionService(ServiceAPI):
 
     @service_method(read_only=True, since="0.1.0")
     def prescriptions(self, *, actor: Any, chart_id: UUID) -> tuple[PrescriptionHeader, ...]:
-        """The prescriptions of the chart, newest first (the last 200).
+        """The prescriptions of the chart, newest first (the last 200), each with the names of its items.
 
         Autorização: leitura do espaço **e** do prontuário.
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import SupplementPrescription
+        from .models import PrescriptionItem, SupplementPrescription
 
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(SupplementPrescription, actor=actor, action="read", chart_id=chart_id)
-        return tuple(_rx_header(row) for row in rows.order_by("-created_at", "sysid")[:200])
+        found = list(rows.order_by("-created_at", "sysid")[:200])
+        names: dict[UUID, list[str]] = {}
+        for item in policies.child_queryset(
+            PrescriptionItem, actor=actor, action="read", field="prescription", parents=[row.pk for row in found]
+        ).order_by("position", "sysid"):
+            names.setdefault(item.prescription_id, []).append(item.display_name)
+        return tuple(_rx_header(row, tuple(names.get(row.pk, ()))) for row in found)
+
+    @service_method(read_only=False, since="0.4.0")
+    def apply_template(
+        self, *, actor: Any, prescription_id: UUID, template_id: UUID, expected_revision: int
+    ) -> PrescriptionInfo:
+        """Put the items of a template after the ones of the actor's draft; the ones out of the actor's scope are left
+        out (``skipped`` counts them).
+
+        Autorização: alteração no espaço **e** no prontuário; só o autor do rascunho; leitura do modelo (o pessoal,
+        só o autor); o escopo do conselho do ator.
+        Erros: NotFound; Forbidden; Conflict("full") quando os itens passariam de 30; Conflict("issued") ou
+        Conflict("stale_revision").
+        Efeitos: grava os itens e move a revisão da prescrição; o modelo de origem é só o de quem começou por ele.
+        """
+        from .models import PrescriptionItem
+        from .plans import next_position
+
+        row = _own_rx(actor, prescription_id, expected_revision)
+        template = _readable_rx_templates(actor).filter(pk=as_uuid(template_id, field="template_id")).first()
+        if template is None or not template.is_active:
+            raise NotFound()
+        found = _template_items(actor, template)
+        if PrescriptionItem.objects.filter(prescription=row).count() + len(found) > RX_ITEM_LIMIT:
+            raise Conflict("full", gettext("Com este modelo a prescrição passaria de 30 itens."))
+        first = next_position(PrescriptionItem, prescription=row)
+        for offset, values in enumerate(found):
+            PrescriptionItem(
+                organization_id=row.organization_id, prescription=row, position=first + offset, **values
+            ).save()
+        row.save(update_fields={"updated_at"})
+        return _rx_info(actor, row, skipped=min(len(template.items), RX_ITEM_LIMIT) - len(found))
 
     @service_method(read_only=False, since="0.1.0")
     def add_item(
@@ -5430,7 +6681,7 @@ class PhotoService(ServiceAPI):
         errors: dict[str, list[str]] = {}
         if pose not in PHOTO_POSES:
             errors["pose"] = [gettext("Escolha frente, perfil ou costas.")]
-        if not isinstance(taken_on, date) or isinstance(taken_on, datetime) or taken_on > timezone.localdate():
+        if not isinstance(taken_on, date) or isinstance(taken_on, datetime) or taken_on > common.today(actor):
             errors["taken_on"] = [gettext("Informe uma data até hoje.")]
         if not isinstance(note, str) or len(note) > 200:
             errors["note"] = [gettext("Use até 200 caracteres.")]
@@ -5607,10 +6858,11 @@ def _phases_of(row: Any) -> list[Any]:
     return list(TrainingPhase.objects.filter(periodization=row).order_by("starts_on", "sysid"))
 
 
-def _periodization_info(actor: Any, row: Any, writable: bool | None = None) -> PeriodizationInfo:
-    from django.utils import timezone
-
-    today = timezone.localdate()
+def _periodization_info(
+    actor: Any, row: Any, writable: bool | None = None, phases: list[Any] | None = None
+) -> PeriodizationInfo:
+    """``phases`` comes from who reads many periodizations, which must not read them one by one."""
+    today = common.today(actor)
     if writable is None:
         writable = (
             policies.clinical_queryset(type(row), actor=actor, action="update", chart_id=row.chart_id)
@@ -5641,7 +6893,7 @@ def _periodization_info(actor: Any, row: Any, writable: bool | None = None) -> P
                 phase.notes,
                 phase.starts_on <= today <= phase.ends_on,
             )
-            for phase in _phases_of(row)
+            for phase in (phases if phases is not None else _phases_of(row))
         ),
     )
 
@@ -5779,7 +7031,7 @@ class PeriodizationService(ServiceAPI):
         Erros: NotFound para prontuário ilegível.
         Efeitos: nenhum.
         """
-        from .models import TrainingPeriodization
+        from .models import TrainingPeriodization, TrainingPhase
 
         policies.require_workspace(actor)
         rows = policies.clinical_queryset(TrainingPeriodization, actor=actor, action="read", chart_id=chart_id)
@@ -5788,9 +7040,15 @@ class PeriodizationService(ServiceAPI):
                 TrainingPeriodization, actor=actor, action="update", chart_id=chart_id
             ).values_list("pk", flat=True)
         )
+        found = list(rows.order_by("-created_at", "sysid")[:50])
+        phases: dict[UUID, list[Any]] = {}
+        if found:
+            for phase in policies.child_queryset(
+                TrainingPhase, actor=actor, action="read", field="periodization", parents=[row.pk for row in found]
+            ).order_by("starts_on", "sysid"):
+                phases.setdefault(phase.periodization_id, []).append(phase)
         return tuple(
-            _periodization_info(actor, row, writable=row.pk in writable)
-            for row in rows.order_by("-created_at", "sysid")[:50]
+            _periodization_info(actor, row, writable=row.pk in writable, phases=phases.get(row.pk, [])) for row in found
         )
 
     @service_method(read_only=True, since="0.2.0")

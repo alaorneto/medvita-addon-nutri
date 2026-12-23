@@ -9,7 +9,6 @@ from decimal import Decimal
 from uuid import uuid4
 
 import pytest
-from django.utils import timezone
 
 from skeleton.service_api import NotFound
 
@@ -28,6 +27,7 @@ def _records(clinic, side, user, chart):
         ProfileInput,
         SurveyService,
     )
+    from applications.med_nutrition.tests.helpers import clinic_day, png_bytes
 
     with clinic.as_user(user, side.organization) as actor:
         food = FoodService().create_custom_food(
@@ -45,18 +45,16 @@ def _records(clinic, side, user, chart):
         pregnancy = PregnancyService().start(
             actor=actor,
             chart_id=chart.sysid,
-            data=PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=timezone.localdate() - timedelta(weeks=8)),
+            data=PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=clinic_day() - timedelta(weeks=8)),
             idempotency_key=uuid4().hex,
         )
         import io
-
-        from applications.med_nutrition.tests.helpers import png_bytes
 
         photo = PhotoService().add_photo(
             actor=actor,
             chart_id=chart.sysid,
             pose="front",
-            taken_on=timezone.localdate(),
+            taken_on=clinic_day(),
             stream=io.BytesIO(png_bytes()),
             idempotency_key=uuid4().hex,
         )

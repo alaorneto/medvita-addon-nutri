@@ -8,13 +8,12 @@ from decimal import Decimal
 import pytest
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from skeleton.service_api import Conflict, InvalidInput, NotFound
 from skeleton.testing.service_api import assert_service_contract
 
 from ..service_api import AssessmentService, PregnancyInput, PregnancyService
-from .helpers import patient_with_chart, setup_workspace
+from .helpers import clinic_day, patient_with_chart, setup_workspace
 
 ADULT = (("weight_kg", Decimal("70")), ("height_cm", Decimal("170")))
 
@@ -80,7 +79,7 @@ def test_rn02_rn03_energy_with_the_formula_and_the_four_parts(draft):
 
 def test_pregnancy_follow_up_and_the_energy_addition(draft):
     clinic, chart, _info = draft
-    lmp = timezone.localdate() - timedelta(weeks=20)
+    lmp = clinic_day() - timedelta(weeks=20)
     service = PregnancyService()
     with clinic.as_user(clinic.a.nutritionist) as actor:
         started = service.start(
@@ -126,7 +125,7 @@ def test_pregnancy_follow_up_and_the_energy_addition(draft):
         )
         assert result.energy.clinical_adjustments == (("pregnancy_t2", 340, "Gestação, 2º trimestre (IOM)"),)
         ended = service.end(
-            actor=actor, pregnancy_id=started.sysid, ended_on=timezone.localdate(), expected_revision=started.revision
+            actor=actor, pregnancy_id=started.sysid, ended_on=clinic_day(), expected_revision=started.revision
         )
         assert ended.status == "ended" and service.active(actor=actor, chart_id=chart.sysid) is None
     with clinic.as_user(clinic.a.reception) as actor, pytest.raises(NotFound):
@@ -140,7 +139,7 @@ def test_the_core_lab_results_photograph_the_trimester(draft):
     from ..service_api import pregnancy_status
 
     clinic, chart, _info = draft
-    lmp = timezone.localdate() - timedelta(weeks=30)
+    lmp = clinic_day() - timedelta(weeks=30)
     with clinic.as_user(clinic.a.nutritionist) as actor:
         PregnancyService().start(
             actor=actor,
@@ -148,14 +147,14 @@ def test_the_core_lab_results_photograph_the_trimester(draft):
             data=PregnancyInput(Decimal("60"), Decimal("165"), lmp_date=lmp),
             idempotency_key="g1",
         )
-        assert pregnancy_status(actor=actor, patient_id=chart.patient_id, on=timezone.localdate()) == "t3"
-        # The Core refuses a collection after the clinic's day, which is not the server's day near midnight.
+        assert pregnancy_status(actor=actor, patient_id=chart.patient_id, on=clinic_day()) == "t3"
+        # The chart counts by the clinic's day, which near midnight is not the day of the server.
         results = RecordsService().draft_lab_results(
             actor=actor, chart_id=chart.sysid, collected_on=clinic_today(actor=actor), idempotency_key="r1"
         )
     assert results.pregnancy == "t3"
     with clinic.as_user(clinic.a.reception) as actor:
-        assert pregnancy_status(actor=actor, patient_id=chart.patient_id, on=timezone.localdate()) is None
+        assert pregnancy_status(actor=actor, patient_id=chart.patient_id, on=clinic_day()) is None
 
 
 def test_pages_of_energy_and_pregnancy(draft):
@@ -169,7 +168,7 @@ def test_pages_of_energy_and_pregnancy(draft):
         {
             "revision": info.header.revision,
             "bmr_formula": "bmr.mifflin_st_jeor",
-            "activity_factor": "1,2",
+            "activity_factor": "1.2",
             "activity_0": "yoga",
             "minutes_0": "60",
             "days_0": "2",
@@ -177,10 +176,10 @@ def test_pages_of_energy_and_pregnancy(draft):
     )
     assert saved.status_code == 302
     edit = nutritionist.get(reverse("med_nutrition:assessment_edit", args=(clinic.a.pk, info.header.sysid)))
-    assert "Gasto energético total".encode() in edit.content
+    assert b"Gasto e meta" in edit.content
     # G1 (2026-12-15): until a professional of the organization validates the formula, it says so.
-    assert "não validada pela organização".encode() in page.content
-    assert "Não validado pela organização".encode() in edit.content
+    assert "não validada pela clínica".encode() in page.content
+    assert "Não validado pela clínica".encode() in edit.content
     from applications.med_scheduling.service_api import SchedulingService
 
     from ..service_api import NutritionService
@@ -203,15 +202,17 @@ def test_pages_of_energy_and_pregnancy(draft):
             actor=admin, kind=item.kind, code=item.code, version=item.version, fingerprint=item.fingerprint
         )
     edit = nutritionist.get(reverse("med_nutrition:assessment_edit", args=(clinic.a.pk, info.header.sysid)))
-    assert "Validado pela organização".encode() in edit.content and b"Dra. Valida" in edit.content
+    assert "Validado pela clínica".encode() in edit.content and b"Dra. Valida" in edit.content
     pregnancy = reverse("med_nutrition:pregnancy", args=(clinic.a.pk, chart.sysid))
     assert nutritionist.get(pregnancy).status_code == 200
-    lmp = (timezone.localdate() - timedelta(weeks=12)).isoformat()
+    lmp = (clinic_day() - timedelta(weeks=12)).isoformat()
     assert (
         nutritionist.post(pregnancy, {"lmp_date": lmp, "pre_pregnancy_weight_kg": "58", "height_cm": "160"}).status_code
         == 302
     )
-    assert b"Encerrar o acompanhamento" in nutritionist.get(pregnancy).content
+    page = nutritionist.get(pregnancy).content.decode()
+    # In the format the browser reads: a localized value shows an empty input, and saving would erase the date.
+    assert "Encerrar acompanhamento" in page and f'name="lmp_date" value="{lmp}"' in page
     for user in (clinic.a.reception, clinic.a.finance):
         assert client_for(user).get(pregnancy).status_code == 404
         assert client_for(user).get(energy).status_code == 404

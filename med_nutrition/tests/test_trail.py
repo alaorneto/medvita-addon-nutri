@@ -8,7 +8,6 @@ from decimal import Decimal
 
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from applications.med_foods.service_api import CustomFoodInput, FoodService
 from applications.med_records.service_api import AccessLogEntry
@@ -24,7 +23,7 @@ from ..service_api import (
     SurveyItemInput,
     SurveyService,
 )
-from .helpers import admin_trail, load_scope_catalog, patient_with_chart, setup_workspace
+from .helpers import admin_trail, clinic_day, load_scope_catalog, patient_with_chart, setup_workspace
 
 
 def test_each_clinical_read_is_in_the_trail_with_its_origin(clinic):
@@ -68,7 +67,7 @@ def test_each_clinical_read_is_in_the_trail_with_its_origin(clinic):
         pregnancy = PregnancyService().start(
             actor=actor,
             chart_id=chart.sysid,
-            data=PregnancyInput(Decimal("58"), Decimal("162"), lmp_date=timezone.localdate() - timedelta(weeks=10)),
+            data=PregnancyInput(Decimal("58"), Decimal("162"), lmp_date=clinic_day() - timedelta(weeks=10)),
             idempotency_key="g",
         )
     with clinic.as_user(clinic.a.doctor) as actor:

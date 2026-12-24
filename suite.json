@@ -4,7 +4,7 @@
   "suite_id": "io.medvita.nutri",
   "name": "Medvita Nutri",
   "description": "Suíte de nutrologia e nutrição clínica: alimentos, avaliação, plano alimentar e prescrição de suplementos, sobre o Medvita Core.",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "publisher": "katua-tech",
   "compatibility": {
     "skeleton": ">=0.45.0,<0.46.0",

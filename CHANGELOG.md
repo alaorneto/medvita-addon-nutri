@@ -2,6 +2,16 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.8.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.7.0...v0.8.0) — 2026-12-24
+
+### ⚠ Mudanças incompatíveis
+
+- **deps:** move to Skeleton v0.45.0 and the Medvita Core v0.36.0 (PR [#119](https://github.com/alaorneto/medvita-addon-nutri/pull/119)) — `!` em ddd4627: move to Skeleton v0.45.0 and the Medvita Core v0.36.0; BREAKING CHANGE em ddd4627: Upgrade Skeleton to 0.45.x and the Medvita Core to 0.36.x together with these apps.; `!` em título do PR: move to Skeleton v0.45.0 and the Medvita Core v0.36.0; label `breaking-change`
+
+### Manutenção
+
+- Subir para o Skeleton v0.45.0 e o Medvita Core v0.36.0 ([#118](https://github.com/alaorneto/medvita-addon-nutri/issues/118)) — PR [#119](https://github.com/alaorneto/medvita-addon-nutri/pull/119)
+
 ## [0.7.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.6.0...v0.7.0) — 2026-12-24
 
 ### ⚠ Mudanças incompatíveis

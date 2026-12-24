@@ -192,7 +192,8 @@ def test_library_tables_follow_the_derived_contract(skeleton_db, subtests):
 
     from ..models import CustomFood, CustomMeasure, FoodLibrary, Recipe, RecipeItem
 
-    for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods"):
+    # The suites whole, as the platform offers them: med_foods is only switched on with med_nutrition (#116).
+    for label in ("med_patients", "med_scheduling", "med_records", "med_finance", "med_foods", "med_nutrition"):
         open_app(label)
 
     def make_library(*, organization, owner):

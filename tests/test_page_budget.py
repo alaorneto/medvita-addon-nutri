@@ -1,16 +1,16 @@
-"""The patient pages and the screens of the add-on answer within the core's time budget (#68).
+"""The patient pages and the screens of the Nutri answer within the core's time budget (#68).
 
 ``med_nutrition`` contributes to the patient pages of the Medvita Core (a highlight in the header of
-every patient page and a summary panel), and the Medvita Core measures its pages without this
-add-on. This test measures them with it, the way the Medvita Core measures its own
+every patient page and a summary panel), and the Medvita Core measures its pages without the
+Nutri. This test measures them with it, the way the Medvita Core measures its own
 (``tests/test_page_budget.py`` there): each person opens the home of each app and follows the links,
-as far as they go inside the apps of the suite and of the add-on. A *page* is a ``GET`` answered with
+as far as they go inside the apps of the two suites. A *page* is a ``GET`` answered with
 HTML that is not a region asked by ``site.js``. One URL of each route is measured per person: once to
 warm up, once more to count its SQL statements (apart: the capture slows the page down), then
 ``REPEAT`` times; the median must stay within the budget. A route over it is measured once more before
 it counts. The first ``GET`` of a URL, which finds its links, is also its warm-up.
 
-Two patients are measured on every tab of their page, for each person, with the add-on on and off:
+Two patients are measured on every tab of their page, for each person, with the Nutri on and off:
 
 - a pregnant patient with several finalized assessments, a draft, a recall and a finalized plan;
 - a patient with charts in five archives, where a cost per chart shows.
@@ -42,8 +42,8 @@ from django.urls import Resolver404, resolve, reverse
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE_APPS = ("med_patients", "med_scheduling", "med_records", "med_finance")
-ADDON_APPS = ("med_nutrition", "med_foods")
-APPS = (*CORE_APPS, *ADDON_APPS)
+NUTRI_APPS = ("med_nutrition", "med_foods")
+APPS = (*CORE_APPS, *NUTRI_APPS)
 STARTS = (
     "med_patients:list",
     "med_scheduling:home",
@@ -75,7 +75,7 @@ pytestmark = [
 # shrinks: a route leaves it with the change that makes it fast, and a route not listed fails the test.
 # Empty since #81: on the core v0.29.0 (one savepoint per slot, the authorized queryset built once per
 # request) and the Medvita Core v0.15.0 (the chart tab and the read trail cheaper), every page is within
-# the budget with the add-on on, the chart, labs and nutrition tabs included.
+# the budget with the Nutri on, the chart, labs and nutrition tabs included.
 KNOWN_OVER: dict[str, int] = {}
 
 
@@ -284,7 +284,7 @@ def test_the_patient_pages_and_the_add_on_answer_within_the_budget(clinic):
             if ms > budget * REPORT_SHARE
         ),
         "Routes reached: " + ", ".join(f"{app} {len(reached.get(app, ()))}" for app in APPS),
-        "Patient pages with the add-on on and off (ms, SQL statements):",
+        "Patient pages with the Nutri on and off (ms, SQL statements):",
         *(
             f"{label:12s} {person:13s} {route:34s} on {value[0]:6.1f} ms {value[1]:4d}"
             + (f" | off {off[key][0]:6.1f} ms {off[key][1]:4d}" if key in off else " | off: not shown")
@@ -294,11 +294,11 @@ def test_the_patient_pages_and_the_add_on_answer_within_the_budget(clinic):
         sep="\n",
     )
 
-    # The crawl reached every app, the screens of the add-on and its patient tab: an empty crawl proves
+    # The crawl reached every app, the screens of the Nutri and its patient tab: an empty crawl proves
     # nothing. (The finance app of the Medvita Core reaches only its desk and setup in this fixture.)
     for app in CORE_APPS:
         assert reached.get(app), app
-    for app in ADDON_APPS:
+    for app in NUTRI_APPS:
         assert len(reached.get(app, ())) >= 3, (app, sorted(reached.get(app, ())))
     nutrition_tabs = {route for _label, _person, route in on if route.startswith("med_nutrition:")}
     assert nutrition_tabs, "No patient tab of med_nutrition was measured."

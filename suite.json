@@ -1,0 +1,27 @@
+{
+  "manifest_version": 1,
+  "kind": "suite",
+  "suite_id": "io.medvita.nutri",
+  "name": "Medvita Nutri",
+  "description": "Suíte de nutrologia e nutrição clínica: alimentos, avaliação, plano alimentar e prescrição de suplementos, sobre o Medvita Core.",
+  "version": "0.6.0",
+  "publisher": "katua-tech",
+  "compatibility": {
+    "skeleton": ">=0.43.0,<0.44.0",
+    "python": ">=3.12,<3.15"
+  },
+  "members": {
+    "required": [
+      "io.medvita.foods",
+      "io.medvita.nutrition"
+    ],
+    "optional": []
+  },
+  "dependencies": {
+    "io.medvita.core": ">=0.34.0,<0.35.0"
+  },
+  "conflicts": {},
+  "documentation_root": "docs",
+  "icon": "icon.svg",
+  "configuration": []
+}

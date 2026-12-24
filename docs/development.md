@@ -83,9 +83,9 @@ Todos a partir da raiz, com o virtualenv e as variáveis carregados.
 | Testes de uma app | `python -m pytest med_foods/tests -q` |
 | Suíte inteira | `python -m pytest -q -n auto` |
 | Orçamento de desempenho | `python -m pytest -q -m performance` (fora da suíte comum) |
-| Orçamento das páginas (#68), com o relatório | `python -m pytest tests/test_page_budget.py -q -s -m performance`, sem `-n`: tempo e instruções SQL de cada página acima de 80 % do orçamento e as páginas do paciente com o add-on ligado e desligado |
+| Orçamento das páginas (#68), com o relatório | `python -m pytest tests/test_page_budget.py -q -s -m performance`, sem `-n`: tempo e instruções SQL de cada página acima de 80 % do orçamento e as páginas do paciente com a suíte ligada e desligada |
 | Lint | `ruff check .` e `ruff format --check .` |
-| Diagnóstico de um pacote | `python -m skeleton.system.packages doctor med_foods --git-ref HEAD` (só enxerga o que está commitado) |
+| Diagnóstico da suíte e de cada app | `python -m skeleton.system.packages suite-doctor . --git-ref HEAD` (só enxerga o que está commitado) |
 
 Se `python -m django <comando>` não achar um comando do núcleo com os settings do hospedeiro, é defeito a relatar, não a contornar copiando um `manage.py`.
 
@@ -127,7 +127,7 @@ Regras:
 
 ## Versão
 
-Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `dev-workflow` escreve o mesmo número em todos os manifestos (`.github/dev-workflow.toml`, `[[versioning.files]]`, onde cada app entra no epic dela). O trem começa em 0.0.0; a primeira release sai 0.1.0, com o epic de integração da fase 1. Como a versão vira pacotes assinados na release: [publicação](releasing.md).
+Ninguém edita `version` do `suite.json` ou dos manifestos nem o `CHANGELOG.md`: a automação do `dev-workflow` escreve o mesmo número, a versão da suíte, em todos eles (`.github/dev-workflow.toml`, `[[versioning.files]]`, onde cada app entra no epic dela). O trem começa em 0.0.0; a primeira release sai 0.1.0, com o epic de integração da fase 1. Como a versão vira pacotes assinados na release: [publicação](releasing.md).
 
 ## CI
 
@@ -138,14 +138,14 @@ Ninguém edita `version` dos manifestos nem o `CHANGELOG.md`: a automação do `
 | `lint` | `ruff check .` e `ruff format --check .` |
 | `test` | PostgreSQL 16 de serviço; instala o núcleo da tag `SKELETON_REF`; faz checkout do Medvita Core na tag `MEDVITA_CORE_REF` em `var/medvita-core`; lê `SKELETON_DEV_APPS` do `tools/devenv.py`; provisiona `ci_skeleton_test` e um banco por worker; `django check --fail-level WARNING`; `makemigrations --check`; `pytest -n 4`. Em Python 3.12 e 3.14 |
 | `performance` | Só os testes marcados `performance` (`pytest -m performance`), sozinhos na máquina. Sem nenhum teste marcado, termina com aviso |
-| `packages` | Para cada app de `NUTRI_APPS`: `package doctor`, `package build` com chave descartável, `package validate` e a recusa do mesmo pacote com um byte trocado. Sem app, termina com aviso. Só em Linux: o núcleo recusa construir e validar sem `O_NOFOLLOW` (Windows) |
+| `packages` | `package suite-doctor`; `package build-suite` com chave descartável (um `.skapp` por app e o `.sksuite`); `package validate` de cada app e a recusa do mesmo pacote com um byte trocado; o índice de ensaio, conferido por `tools/check_index.py`. Só em Linux: o núcleo recusa construir e validar sem `O_NOFOLLOW` (Windows) |
 | `CI` | Agregador: falha se qualquer job falhar. É o check que o ruleset da `main` exige, ao lado de "Verificação do PR" |
 
-Cada app nova entra em `NUTRI_APPS` do `ci.yml`, em `PACKAGES` do `publish.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.
+Cada app nova entra em `members.required` do `suite.json`, em `PACKAGES` do `publish.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.
 
 ### Trocar o núcleo ou o Core
 
-É uma mudança própria. Suba na mesma mudança: `SKELETON_REF` e `MEDVITA_CORE_REF` no `ci.yml`; a faixa `compatibility.skeleton` dos manifestos (piso na versão da tag, teto no minor seguinte) e as faixas `io.medvita.*` das dependências do Core; os links fixados na tag (`AGENTS.md` da raiz e `docs/service-api.md` de cada app); e o checkout local (`git -C var/medvita-core fetch --depth 1 origin tag <ref> && git -C var/medvita-core checkout <ref>`).
+É uma mudança própria. Suba na mesma mudança: `SKELETON_REF` e `MEDVITA_CORE_REF` no `ci.yml`; a faixa `compatibility.skeleton` dos manifestos e do `suite.json` (piso na versão da tag, teto no minor seguinte) e as faixas `io.medvita.*` das dependências do Core, inclusive a de `io.medvita.core` no `suite.json`; os links fixados na tag (`AGENTS.md` da raiz, `docs/architecture.md`, `docs/releasing.md` e `docs/service-api.md` de cada app); e o checkout local (`git -C var/medvita-core fetch --depth 1 origin tag <ref> && git -C var/medvita-core checkout <ref>`).
 
 ## PRs empilhados
 

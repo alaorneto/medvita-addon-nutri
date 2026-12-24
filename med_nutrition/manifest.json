@@ -181,5 +181,6 @@
     },
     "urls": "applications.med_nutrition.urls"
   },
+  "suite": "io.medvita.nutri",
   "version": "0.6.0"
 }

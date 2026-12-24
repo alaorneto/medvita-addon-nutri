@@ -1,4 +1,5 @@
-# Publica os pacotes .skapp das apps do Nutri, assinados pela chave do publicador katua-tech, numa tag de versão.
+# Publica a suíte Medvita Nutri numa tag de versão: um .skapp por app e o pacote da suíte (.sksuite),
+# assinados pela chave do publicador katua-tech.
 # A tag e a GitHub Release são criadas pelo workflow "Versão e release" (dev-workflow); este só anexa os
 # pacotes, o índice assinado e a chave pública. A chave privada vem do secret SKAPP_SIGNING_KEY, vive só
 # num arquivo temporário com permissão restrita e é apagada no fim; nunca é impressa.
@@ -13,9 +14,11 @@
 # repositório e baixa cada pacote da release que a entrada aponta (artifact "<tag>/<arquivo>"). O índice
 # é acumulado (--previous, o da release mais recente que já tem um) e vai sempre para a release mais
 # recente. Uma versão publicada não muda: numa tag que já tem pacotes, eles são baixados, validados e
-# indexados, nunca montados de novo. O índice vale 120 dias e é renovado todo mês (schedule, ou a
-# execução manual sem tag), com geração maior e as mesmas entradas. As apps do Medvita Core, de que
-# estas dependem, vêm da fonte do repositório do Core.
+# indexados, nunca montados de novo. Uma tag com suite.json (#116) é montada por build-suite e entra no
+# índice como suíte (formato 4), que o agente 0.21.0 ou mais novo lê; uma tag anterior publica só as
+# apps, e as versões antigas continuam no índice como apps. O índice vale 120 dias e é renovado todo mês
+# (schedule, ou a execução manual sem tag), com geração maior e as mesmas entradas e suítes. A suíte
+# Medvita Core, de que esta depende, vem da fonte do repositório do Core.
 name: Publicação dos pacotes
 
 on:
@@ -44,6 +47,7 @@ env:
   SKELETON_REPOSITORY: alaorneto/skeleton
   SKELETON_REF: v0.43.0
   PUBLISHER: katua-tech
+  SUITE_ID: io.medvita.nutri
   INDEX: skeleton-index.json
   INDEX_DAYS: "120"
   # Pacote e app_id, na ordem de instalação (a dependência primeiro).
@@ -94,6 +98,14 @@ jobs:
         with:
           python-version: "3.14"
       - if: steps.tag.outputs.tag != ''
+        name: Ferramentas da publicação
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          path: .publish-tools
+          sparse-checkout: tools/check_index.py
+          sparse-checkout-cone-mode: false
+      - if: steps.tag.outputs.tag != ''
         name: Núcleo fixado pela tag
         run: |
           set -euo pipefail
@@ -115,7 +127,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p published previous
-          gh release download "${TAG}" --pattern '*.skapp' --dir published 2>/dev/null \
+          gh release download "${TAG}" --pattern '*.skapp' --pattern '*.sksuite' --dir published 2>/dev/null \
             || echo "A release ${TAG} ainda não tem pacotes."
           # O índice que o agente lê é o da release mais recente; o anterior é o mais novo que existe.
           for release in $(gh release list --exclude-drafts --exclude-pre-releases --limit 50 --json tagName --jq '.[].tagName'); do
@@ -155,13 +167,35 @@ jobs:
           artifacts=()
           if [ "${MODE}" = "publish" ]; then
             version="${TAG#v}"
+            suite_file=""
+            if [ -f suite.json ]; then
+              suite_file="${SUITE_ID}-${version}.sksuite"
+              if [ -f "published/${suite_file}" ]; then
+                echo "${suite_file}: já publicada, nada é montado de novo."
+                cp "published/${suite_file}" "dist/${suite_file}"
+              elif compgen -G 'published/*.skapp' > /dev/null; then
+                # O .sksuite fixa o digest de cada membro: não se monta uma suíte sobre pacotes de outra montagem.
+                echo "::error::A release ${TAG} tem .skapp sem o ${suite_file}; retire os anexos e publique de novo."
+                exit 1
+              else
+                python -m skeleton.system.packages build-suite . --git-ref "${TAG}" \
+                  --output-dir "${RUNNER_TEMP}/suite-build" --private-key "${key}"
+                cp "${RUNNER_TEMP}"/suite-build/* dist/
+                cp "${RUNNER_TEMP}"/suite-build/* upload/
+              fi
+            fi
             for entry in ${PACKAGES}; do
               package="${entry%%:*}"
               app_id="${entry#*:}"
-              file="${package}-${version}.skapp"
-              if [ -f "published/${file}" ]; then
+              if [ -n "${suite_file}" ]; then file="${app_id}-${version}.skapp"; else file="${package}-${version}.skapp"; fi
+              if [ -f "dist/${file}" ]; then
+                echo "${file}: montado com a suíte."
+              elif [ -f "published/${file}" ]; then
                 echo "${file}: já publicado, não é montado de novo."
                 cp "published/${file}" "dist/${file}"
+              elif [ -n "${suite_file}" ]; then
+                echo "::error::A release ${TAG} tem o ${suite_file} sem o ${file}."
+                exit 1
               else
                 python -m skeleton.system.packages build --app-root "${package}" --git-ref "${TAG}" \
                   --output "dist/${file}" --private-key "${key}"
@@ -181,6 +215,10 @@ jobs:
           PY
               artifacts+=("dist/${file}")
             done
+            if [ -n "${suite_file}" ]; then
+              python -m skeleton.system.packages inspect --trust-store dist/trust.json "dist/${suite_file}" > /dev/null
+              artifacts+=("dist/${suite_file}")
+            fi
           fi
           python -m skeleton.system.packages index --output "dist/${INDEX}" --private-key "${key}" \
             --trust-store dist/trust.json --publisher "${PUBLISHER}" \
@@ -188,14 +226,10 @@ jobs:
             --channel "${channel}" --artifact-base "${TAG}" "${previous[@]}" "${artifacts[@]}"
           rm -f "${key}"
           python -m skeleton.system.packages validate-index --trust-store dist/trust.json "dist/${INDEX}"
-          python - "dist/${INDEX}" <<'PY'
-          import json, sys
-          entries = json.load(open(sys.argv[1]))["catalog"]["entries"]
-          for entry in sorted(entries, key=lambda item: (item["component_id"], item["version"])):
-              tag, _, name = entry["artifact"].partition("/")
-              assert tag and name and "/" not in name, f"artifact fora de <tag>/<arquivo>: {entry['artifact']}"
-              print(entry["component_id"], entry["version"], entry["artifact"], entry["digest"])
-          PY
+          # As ferramentas de conferência vêm do commit deste workflow: uma tag antiga não as tem.
+          check=()
+          if [ -n "${suite_file:-}" ]; then check=(--tag "${TAG}"); fi
+          python .publish-tools/tools/check_index.py "dist/${INDEX}" "${check[@]}"
       - if: steps.tag.outputs.tag != ''
         name: Anexar à release
         env:

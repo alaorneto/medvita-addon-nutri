@@ -7,7 +7,7 @@
   "version": "0.7.0",
   "publisher": "katua-tech",
   "compatibility": {
-    "skeleton": ">=0.43.0,<0.44.0",
+    "skeleton": ">=0.45.0,<0.46.0",
     "python": ">=3.12,<3.15"
   },
   "members": {
@@ -18,7 +18,7 @@
     "optional": []
   },
   "dependencies": {
-    "io.medvita.core": ">=0.34.0,<0.35.0"
+    "io.medvita.core": ">=0.36.0,<0.37.0"
   },
   "conflicts": {},
   "documentation_root": "docs",

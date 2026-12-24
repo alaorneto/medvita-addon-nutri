@@ -1,6 +1,6 @@
 # Arquitetura
 
-Medvita Nutri é uma [suíte do núcleo](https://github.com/alaorneto/skeleton/blob/v0.43.0/docs/concepts.md#suíte-de-apps), `io.medvita.nutri`, com duas apps do Skeleton num só trem de versão. O `suite.json` da raiz lista as duas como membros obrigatórios: a suíte é instalada, atualizada, contratada e ativada inteira, por organização, e uma app sozinha é recusada. Cada app continua sendo um `.skapp` assinado; o `.sksuite`, também assinado, fixa o digest de cada uma ([publicação](releasing.md)). O detalhe de cada decisão está no [plano de implantação](plano-de-implantacao.md); este arquivo é o resumo que vale para o código.
+Medvita Nutri é uma [suíte do núcleo](https://github.com/alaorneto/skeleton/blob/v0.45.0/docs/concepts.md#suíte-de-apps), `io.medvita.nutri`, com duas apps do Skeleton num só trem de versão. O `suite.json` da raiz lista as duas como membros obrigatórios: a suíte é instalada, atualizada, contratada e ativada inteira, por organização, e uma app sozinha é recusada. Cada app continua sendo um `.skapp` assinado; o `.sksuite`, também assinado, fixa o digest de cada uma ([publicação](releasing.md)). O detalhe de cada decisão está no [plano de implantação](plano-de-implantacao.md); este arquivo é o resumo que vale para o código.
 
 ## Lugar no Medvita
 

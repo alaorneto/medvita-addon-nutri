@@ -45,7 +45,7 @@ Desde 2026-12-15 (gate G1), a conferência das fórmulas, das tabelas e dos arqu
 
 ## Dados pessoais e de saúde
 
-As regras são as do Medvita Core ([conformidade do Core](https://github.com/alaorneto/medvita-core/blob/v0.34.0/docs/compliance.md)) e valem integralmente para as apps daqui:
+As regras são as do Medvita Core ([conformidade do Core](https://github.com/alaorneto/medvita-core/blob/v0.36.0/docs/compliance.md)) e valem integralmente para as apps daqui:
 
 - Dado pessoal em `TableSpec.personal_fields`; conteúdo clínico (medidas, avaliações, inquéritos, planos, prescrições, restrições, orientação ao paciente, notas internas) em `sensitive_fields`.
 - Payload de evento, snapshot de notificação, log, URL, título de página e nome de arquivo nunca levam dado pessoal nem de saúde: levam `sysid`, código comercial e situação.

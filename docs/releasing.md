@@ -22,7 +22,7 @@ A instância instala e atualiza a suíte pela fonte GitHub do núcleo (aba "Font
 
 ## Quem já tem as apps avulsas
 
-Até a v0.6.0 as apps foram publicadas avulsas. Numa instância que as tem, a atualização para a primeira versão com a suíte traz a suíte no mesmo plano, e ela adota as apps instaladas; não há migration nem perda de dado ([atualizações](https://github.com/alaorneto/skeleton/blob/v0.43.0/docs/updates.md#apps)). Dali em diante, uma app sozinha não é instalada, atualizada, ativada nem retirada (`suite_member`): uma organização que tinha só `med_foods` ativa passa a ligar as duas ou nenhuma. Ao entrar na suíte, as duas ficam com a disponibilidade mais restritiva entre elas: confira depois, na plataforma, para quais organizações a suíte está disponível.
+Até a v0.6.0 as apps foram publicadas avulsas. Numa instância que as tem, a atualização para a primeira versão com a suíte traz a suíte no mesmo plano, e ela adota as apps instaladas; não há migration nem perda de dado ([atualizações](https://github.com/alaorneto/skeleton/blob/v0.45.0/docs/updates.md#apps)). Dali em diante, uma app sozinha não é instalada, atualizada, ativada nem retirada (`suite_member`): uma organização que tinha só `med_foods` ativa passa a ligar as duas ou nenhuma. Ao entrar na suíte, as duas ficam com a disponibilidade mais restritiva entre elas: confira depois, na plataforma, para quais organizações a suíte está disponível.
 
 ## O que o responsável precisa ter feito
 

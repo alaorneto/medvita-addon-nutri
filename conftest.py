@@ -274,24 +274,15 @@ def clinic(skeleton_db: None) -> Any:
     return build_clinic()
 
 
-def _set_enabled_in_dependency_order(app_label: str, admin: Any, *, enabled: bool) -> None:
-    """The core kit's ``_set_enabled`` with the other apps switched in dependency order.
+def _set_enabled_by_suite(app_label: str, admin: Any, *, enabled: bool) -> None:
+    """The core kit's ``_set_enabled`` when the apps around ``app_label`` belong to other suites (#116).
 
-    Two gaps of the kit, still in the core v0.29.0, both about the apps it switches along with ``app_label``:
-
-    - Off: it disables the dependents in alphabetical order, so ``med_foods`` comes before
-      ``med_nutrition``, which depends on it, and the activation service refuses; and a required
-      member of a suite goes off with its whole suite, whose other members have dependents of their
-      own (``med_foods`` of ``med_patients`` when ``med_records`` goes off). The dependents outside
-      any suite, of the app or of every member of its suite, go off here by dependency (an app before
-      the ones it requires).
-    - On: it enables each required app on its own, and a required member of a suite (the apps of
-      the Medvita Core) is only switched with its whole suite. Each such app goes to the kit, which
-      switches the suite; the others are enabled here, an app after the ones it requires.
-
-    The app itself always ends in the kit (a suite member with its suite); libraries are the kit's
-    alone. Remove it once the core does both itself.
+    The kit, still in the core v0.43.0, switches those apps one by one, and a required member of a
+    suite is only switched with its whole suite: the Medvita Core goes off after the Medvita Nutri, which
+    depends on it, and comes on before it. So each app outside the suite of ``app_label`` goes first
+    through here, with its own suite. Libraries are the kit's alone. Remove it once the core does it.
     """
+    import skeleton.testing.service_api as kit
     from skeleton.system.app_registry import (
         dependent_app_labels,
         is_library,
@@ -299,55 +290,30 @@ def _set_enabled_in_dependency_order(app_label: str, admin: Any, *, enabled: boo
         suite_member_labels,
         suite_of,
     )
-    from skeleton.system.applications import application_state, configure_application
 
     if is_library(app_label):
         return _KIT_SET_ENABLED(app_label, admin, enabled=enabled)
-    if enabled:
-        required = sorted(required_app_labels(app_label), key=lambda label: (len(required_app_labels(label)), label))
-        for label in required:
-            if suite_of(label) is not None or is_library(label):
-                _KIT_SET_ENABLED(label, admin, enabled=True)
-                continue
-            state = application_state(label)
-            if not state["enabled"]:
-                configure_application(
-                    label, user=admin, enabled=True, configuration=state["configuration"], revision=state["revision"]
-                )
-        if suite_of(app_label) is not None:
-            return _KIT_SET_ENABLED(app_label, admin, enabled=True)
-        state = application_state(app_label)
-        if not state["enabled"]:
-            configure_application(
-                app_label, user=admin, enabled=True, configuration=state["configuration"], revision=state["revision"]
-            )
-        return None
-
     suite = suite_of(app_label)
-    switched = [app_label, *(suite_member_labels(suite).values() if suite is not None else ())]
-    found = frozenset(label for member in switched for label in dependent_app_labels(member) if suite_of(label) is None)
-    # The more of them an app requires, the further out it is: switch those off first.
-    dependents = sorted(found, key=lambda label: (-len(found & set(required_app_labels(label))), label))
-    for label in dependents:
-        state = application_state(label)
-        if state["enabled"]:
-            configure_application(
-                label, user=admin, enabled=False, configuration=state["configuration"], revision=state["revision"]
-            )
-    return _KIT_SET_ENABLED(app_label, admin, enabled=False)
+    members = {app_label} if suite is None else {app_label, *suite_member_labels(suite).values()}
+    neighbours = required_app_labels if enabled else dependent_app_labels
+    for label in sorted({found for member in members for found in neighbours(member)} - members):
+        _set_enabled_by_suite(label, admin, enabled=enabled)
+    if suite is None:
+        return kit._switch_app(app_label, admin, enabled=enabled)
+    return _KIT_SET_ENABLED(app_label, admin, enabled=enabled)
 
 
 _KIT_SET_ENABLED = None
 
 
 @pytest.fixture(autouse=True)
-def _ordered_app_disabling(monkeypatch: Any) -> None:
+def _apps_switched_by_suite(monkeypatch: Any) -> None:
     global _KIT_SET_ENABLED
     import skeleton.testing.service_api as kit
 
     if _KIT_SET_ENABLED is None:
         _KIT_SET_ENABLED = kit._set_enabled
-    monkeypatch.setattr(kit, "_set_enabled", _set_enabled_in_dependency_order)
+    monkeypatch.setattr(kit, "_set_enabled", _set_enabled_by_suite)
 
 
 @pytest.fixture

@@ -1,8 +1,10 @@
-# Plano de implantação: Medvita Nutri (add-on de nutrologia e nutrição clínica)
+# Plano de implantação: Medvita Nutri (suíte de nutrologia e nutrição clínica)
 
 Escrito em 2026-11-30. As issues e os epics foram criados no mesmo dia (seção 23); a implementação começou em 2026-12-01 pelo epic de fundação (#2).
 
 **Atualização de 2026-12-01.** O plano foi escrito contra o Skeleton `v0.12.0` e o Medvita Core `v0.3.0`. Os pré-requisitos foram entregues depois: os encaixes de interface e os perfis declarados por apps no Skeleton `v0.15.0` (alaorneto/skeleton#1050, alaorneto/skeleton#1057) e, no Medvita Core `v0.4.0`, os encaixes da suíte, os perfis, a trilha de leitura para outras apps (L-01, `RecordsService.record_read`) e os exames laboratoriais dentro de `med_records` (L-11, alaorneto/medvita-core#184). O repositório nasce nessas versões (`SKELETON_REF: v0.15.0`, `MEDVITA_CORE_REF: v0.4.0`); onde o texto abaixo cita `v0.12.0`, `v0.3.0` ou `med_labs`, valem as versões e o `med_records` de hoje.
+
+**Atualização de 2026-12-24.** Por decisão do dono, as apps do Nutri passam a ser uma suíte do núcleo, `io.medvita.nutri` (#116): instaladas, contratadas e ativadas juntas, com as duas como membros obrigatórios. Onde o texto abaixo diz "add-on" ou trata cada app como contratada sozinha, vale a suíte ([arquitetura](architecture.md)).
 
 **Fonte.** [Documento de Requisitos — App de Nutrição Clínica](https://claude.ai/artifact/EiqbbeAgrzW343a9oG3Knb), revisão 8, lido por inteiro: 52 requisitos funcionais (RF-01 a RF-52, 26 Must), 19 regras de negócio (RN-01 a RN-19), 17 requisitos não funcionais (RNF-01 a RNF-17), 12 integrações, roadmap em três fases, riscos e quatro questões em aberto.
 
@@ -47,7 +49,7 @@ Convenções herdadas, que este plano não repete em cada issue: o `AGENTS.md` d
 ## 2. Lugar na suíte
 
 ```text
-Medvita Nutri       (add-on de especialidade: este repositório)
+Medvita Nutri       (suíte de especialidade: este repositório)
         ▲
 Medvita Business    (clínica, assinatura, prescrição, mensagens)   ← nenhuma dependência: o Nutri contribui nos encaixes (seção 21), e a assinatura se pluga sozinha
         ▲

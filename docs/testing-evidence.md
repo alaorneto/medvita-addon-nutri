@@ -240,3 +240,14 @@ As três abas que estavam em `KNOWN_OVER` (mediana de 3 e instruções SQL da se
 | Nutrição (`med_nutrition:patient_section`) | 93 a 125 ms, 60 a 61 | — | 250 a 337 ms, 76 a 78 |
 
 O tempo caiu mais que as instruções. Antes, na aba Nutrição, só cerca de 80 ms eram banco; o resto era montar os querysets de autorização do núcleo, 41 vezes por requisição. Na v0.29.0 eles são montados uma vez por requisição (alaorneto/skeleton#1343). A aba Prontuário do Core também ficou mais barata (alaorneto/medvita-core#364 e #372). `KNOWN_OVER` fica vazio.
+
+## As apps como suíte `io.medvita.nutri` (#116, 2026-12-24)
+
+Ambiente: Windows 11, Python 3.14, núcleo `v0.43.0` (wheels da release), Medvita Core `v0.34.0`, PostgreSQL 16 descartável com `pg_trgm`, asserções na role runtime. Os pacotes foram montados em Linux (WSL), numa cópia da árvore, com chave descartável.
+
+- `python -m skeleton.system.packages suite-doctor . --git-ref HEAD` → `ok: true` na suíte e nas duas apps.
+- `python -m django check --fail-level WARNING` e `makemigrations --check --dry-run` → limpos, sem `skeleton.E063` nem `skeleton.W063` e sem migration nova.
+- `python -m pytest -q -n 8` → 438 passaram e 1 pulado em 5 min 53 s. Uma execução anterior acusou `test_library_tables_follow_the_derived_contract`, que abria só `med_foods` para a organização: a suíte só liga com as duas apps disponíveis, e a preparação do teste passou a abrir as duas.
+- `tests/test_suite.py`: ligar ou desligar uma app sozinha é recusado (`suite_member`); a suíte liga e desliga as duas juntas.
+- Ensaio da publicação: `build-suite` gera os dois `.skapp` e o `.sksuite`; cada pacote é validado, e a cópia com um byte trocado é recusada. Um índice com as apps avulsas da `0.6.0`, seguido de uma `0.7.0` de ensaio, sai no formato 4 com a suíte e as versões antigas como apps, e a renovação com `--previous` mantém tudo.
+- `python -m pytest -q -s -m performance`, sozinho na máquina → 2 passaram em 3 min 26 s; nenhuma rota entrou em `KNOWN_OVER`.

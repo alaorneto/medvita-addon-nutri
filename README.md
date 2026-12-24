@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/alaorneto/medvita-addon-nutri/actions/workflows/ci.yml/badge.svg)](https://github.com/alaorneto/medvita-addon-nutri/actions/workflows/ci.yml)
 
-Medvita Nutri é o add-on de nutrologia e nutrição clínica da suíte Medvita, sobre o [Skeleton](https://github.com/alaorneto/skeleton). Ele se instala por cima do [Medvita Core](https://github.com/alaorneto/medvita-core) e se pluga nele pelos pontos de extensão, sem mudar as telas de lá. Cada app é publicada como um pacote `.skapp` assinado, contratada sozinha e ativada por organização.
+Medvita Nutri é a suíte de nutrologia e nutrição clínica do Medvita, sobre o [Skeleton](https://github.com/alaorneto/skeleton). Ela se instala por cima do [Medvita Core](https://github.com/alaorneto/medvita-core) e se pluga nele pelos pontos de extensão, sem mudar as telas de lá. As apps formam a suíte `io.medvita.nutri` ([`suite.json`](suite.json)), publicada assinada (`.sksuite`, com um `.skapp` por app) e instalada, contratada e ativada inteira.
 
 ## Apps
 

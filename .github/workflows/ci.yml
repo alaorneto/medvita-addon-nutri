@@ -20,16 +20,13 @@ concurrency:
 
 env:
   # Tags da release do núcleo e do Medvita Core instaladas: são as versões mínimas de
-  # compatibility.skeleton e das dependências io.medvita.* dos manifestos e as referências do
+  # compatibility.skeleton e das dependências io.medvita.* dos manifestos e do suite.json e as referências do
   # AGENTS.md da raiz; sobem todas na mesma mudança (docs/development.md, "Trocar o núcleo ou o Core").
   SKELETON_REF: v0.43.0
   SKELETON_REPOSITORY: alaorneto/skeleton
   MEDVITA_CORE_REF: v0.34.0
   MEDVITA_CORE_REPOSITORY: alaorneto/medvita-core
   RUFF_VERSION: "0.17.4"
-  # As apps deste repositório que viram pacote, na ordem de carga. Cada epic acrescenta a sua
-  # (também em tools/devenv.py e em tests/support.py).
-  NUTRI_APPS: "med_foods med_nutrition"
 
 jobs:
   lint:
@@ -188,28 +185,43 @@ jobs:
         with:
           python-version: "3.14"
       - run: python tools/install_core.py "${SKELETON_REF}" --repository "${SKELETON_REPOSITORY}"
-      - name: Diagnóstico e pacote de ensaio de cada app na revisão commitada
-        # Chave descartável do próprio job: o pacote não é publicado, só conferido.
+      - name: Diagnóstico da suíte na revisão commitada
+        # suite.json e as apps membros: mesma versão e publicador, faixas que cobrem a da suíte,
+        # dependências que aceitam a versão da suíte e o package doctor de cada app (#116).
+        run: python -m skeleton.system.packages suite-doctor . --git-ref HEAD
+      - name: Pacotes de ensaio da suíte
+        # Chave descartável do próprio job: os pacotes não são publicados, só conferidos. build-suite gera um
+        # .skapp por app (<app_id>-<versão>.skapp) e o .sksuite assinado que fixa o digest de cada um.
         run: |
-          if [ -z "${NUTRI_APPS}" ]; then
-            echo "::notice::Nenhuma app empacotável ainda: o ensaio dos pacotes começa com a primeira app."
-            exit 0
-          fi
           python -m skeleton.system.packages keygen --private-key "${RUNNER_TEMP}/ci.pem" --public-key "${RUNNER_TEMP}/ci.pub.pem"
           printf '{"katua-tech": "ci.pub.pem"}' > "${RUNNER_TEMP}/trust.json"
-          for package in ${NUTRI_APPS}; do
-            python -m skeleton.system.packages doctor "${package}" --git-ref HEAD
-            python -m skeleton.system.packages build --app-root "${package}" --git-ref HEAD \
-              --output "${RUNNER_TEMP}/${package}.skapp" --private-key "${RUNNER_TEMP}/ci.pem"
-            python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/${package}.skapp"
+          python -m skeleton.system.packages build-suite . --git-ref HEAD --output-dir "${RUNNER_TEMP}/dist" \
+            --private-key "${RUNNER_TEMP}/ci.pem"
+          ls -l "${RUNNER_TEMP}/dist"
+          for file in "${RUNNER_TEMP}"/dist/*.skapp; do
+            python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${file}"
             # Negative proof (#47): one byte changed inside a member's payload must be refused. A fixed
             # position of the archive may land on zip metadata the validator ignores (#76).
-            python tools/tamper_package.py "${RUNNER_TEMP}/${package}.skapp" "${RUNNER_TEMP}/${package}.tampered.skapp"
-            if python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/${package}.tampered.skapp"; then
-              echo "::error::${package}: a tampered package passed the validation"
+            tampered="${RUNNER_TEMP}/$(basename "${file}" .skapp).tampered.skapp"
+            python tools/tamper_package.py "${file}" "${tampered}"
+            if python -m skeleton.system.packages validate --trust-store "${RUNNER_TEMP}/trust.json" "${tampered}"; then
+              echo "::error::${file}: a tampered package passed the validation"
               exit 1
             fi
           done
+          python -m skeleton.system.packages inspect --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}"/dist/*.sksuite > /dev/null
+      - name: Ensaio do índice
+        # O índice como a publicação o monta: catálogo no formato 4, com a suíte como componente, depois
+        # renovado com --previous e sem pacotes, mantendo as entradas e a suíte.
+        run: |
+          expires="$(date -u -d '+7 days' +%Y-%m-%dT%H:%M:%SZ)"
+          sign=(--private-key "${RUNNER_TEMP}/ci.pem" --trust-store "${RUNNER_TEMP}/trust.json" --publisher katua-tech --expires-at "${expires}")
+          python -m skeleton.system.packages index --output "${RUNNER_TEMP}/first-index.json" "${sign[@]}" \
+            --generation 1 --channel stable --artifact-base v0.0.0-ci "${RUNNER_TEMP}"/dist/*.skapp "${RUNNER_TEMP}"/dist/*.sksuite
+          python -m skeleton.system.packages index --output "${RUNNER_TEMP}/skeleton-index.json" "${sign[@]}" \
+            --generation 2 --previous "${RUNNER_TEMP}/first-index.json"
+          python -m skeleton.system.packages validate-index --trust-store "${RUNNER_TEMP}/trust.json" "${RUNNER_TEMP}/skeleton-index.json"
+          python tools/check_index.py "${RUNNER_TEMP}/skeleton-index.json" --tag v0.0.0-ci
 
   # Agregador exigido pelo ruleset da main: falha se qualquer job acima falhar.
   ci:

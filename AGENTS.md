@@ -25,6 +25,17 @@ Em divergência, vale o do núcleo; depois, o do Medvita Core. Este arquivo guar
 - Quando falta um ponto de extensão no Medvita Core (ou no núcleo), a mudança é uma issue lá; nunca se contorna lendo modelo de outra app nem sobrescrevendo template.
 - `tests/` da raiz guarda o harness, a app de referência (`tests/apps/nutri_reference`) e os cenários que cruzam apps; `tools/` guarda scripts de desenvolvimento, que nunca entram num pacote.
 
+## A suíte
+
+As apps formam uma [suíte do núcleo](https://github.com/alaorneto/skeleton/blob/v0.43.0/docs/concepts.md#suíte-de-apps), `io.medvita.nutri`: o `suite.json` da raiz (`kind: "suite"`) e `"suite": "io.medvita.nutri"` no manifesto de cada app. Ela é instalada, atualizada, disponibilizada, contratada e ativada inteira, e publicada com o pacote assinado `.sksuite` ([publicação](docs/releasing.md)).
+
+- **Todas as apps são membros obrigatórios.** Uma app nova entra em `members.required` do `suite.json` e declara `suite` no manifesto, no epic dela. Um membro opcional é decisão do dono, e nenhum obrigatório depende dele.
+- **Uma versão para todas.** O `suite.json` e os manifestos têm sempre a mesma `version`, escrita só pela automação de versão.
+- **Mesmo publicador e mesma faixa.** Toda app tem o `publisher` da suíte (`katua-tech`) e uma `compatibility` que cobre a do `suite.json`. A suíte depende da suíte do Medvita Core (`io.medvita.core`), na faixa da tag instalada.
+- **Integração só pela API de serviços**, com a dependência declarada no manifesto: estar na mesma suíte não abre modelo, serviço interno nem template de outra app.
+- **A suíte não aparece para quem atende:** o menu e as telas seguem o assunto, sem grupo nem selo de suíte (abaixo).
+- **Antes de commitar e de publicar**, os testes de todas as apps e `python -m skeleton.system.packages suite-doctor . --git-ref HEAD` passam (`docs/development.md`).
+
 ## Regras próprias do Nutri
 
 ### Acesso em conjunção
@@ -55,13 +66,13 @@ Vem da seleção feita na organização por um nutricionista com conselho ativo 
 
 O Nutri segue o sistema de design **v6** (Base Skeleton + Extensão Medvita em `medvita-core/DESIGN.md`; issue #72):
 
-- **Trilho por assunto (`LEIA-ME.md`, `E0`, `C15`):** o add-on nutricional é dado clínico do paciente e entra no grupo **Atendimento** do menu lateral (nunca num grupo de suíte ou add-on). Quando não contratado, não aparece no menu; a visão de planos e add-ons fica em **Configurações › Plano e aplicativos**.
-- **Encaixes de interface:** o Nutri aparece nas telas do Core (e, quando existirem, do Business) só pelos encaixes de interface do núcleo (`skeleton.system.slots`), por nome, em cartões padrão **sem selo de suíte ou add-on**. Nunca sobrescreve template de outra app nem do núcleo.
+- **Trilho por assunto (`LEIA-ME.md`, `E0`, `C15`):** as apps do Nutri tratam dado clínico do paciente e entram no grupo **Atendimento** do menu lateral (nunca num grupo de suíte). Quando a suíte não é contratada, não aparecem no menu; a visão de planos e suítes fica em **Configurações › Plano e aplicativos**.
+- **Encaixes de interface:** o Nutri aparece nas telas do Core (e, quando existirem, do Business) só pelos encaixes de interface do núcleo (`skeleton.system.slots`), por nome, em cartões padrão **sem selo de suíte**. Nunca sobrescreve template de outra app nem do núcleo.
 - **Estados e componentes:** toda situação usa `status_badge` e `marker` nos cinco tons fixos da base (nunca `<span class="badge">` manual), e toda tabela segue o padrão da base (`table-scroll table-stack`, `empty-row.html` com próximo passo).
 
 ### Orçamento de tempo das páginas
 
-`tests/test_page_budget.py` (#68) mede as páginas do paciente e as telas do Nutri com o add-on ativo, contra o orçamento de 300 ms do núcleo. Uma rota acima dele, ou a menos de 15 % dele, só passa se estiver em `KNOWN_OVER`, com a issue que a traz de volta. A lista só diminui: uma rota sai com a mudança que a deixa rápida, e nenhuma entra sem issue.
+`tests/test_page_budget.py` (#68) mede as páginas do paciente e as telas do Nutri com a suíte ativa, contra o orçamento de 300 ms do núcleo. Uma rota acima dele, ou a menos de 15 % dele, só passa se estiver em `KNOWN_OVER`, com a issue que a traz de volta. A lista só diminui: uma rota sai com a mudança que a deixa rápida, e nenhuma entra sem issue.
 
 ## Rastreabilidade
 
@@ -83,7 +94,7 @@ nenhuma mudança versionada sem issue; nunca `--no-verify`; ninguém edita a ver
 Próprio deste repositório:
 
 - Issues e PRs têm a seção "Segurança e contrato do AGENTS.md"; o label `security` marca impacto em isolamento, autorização, dados de saúde, auditoria ou segredos.
-- As apps daqui andam num só trem de versão: a automação escreve o mesmo número em todos os manifestos (cada app nova entra em `[[versioning.files]]` no epic dela). Ninguém edita `version` nem o changelog.
+- As apps daqui andam num só trem de versão, a versão da suíte: a automação escreve o mesmo número no `suite.json` e em todos os manifestos (cada app nova entra em `[[versioning.files]]` no epic dela). Ninguém edita `version` nem o changelog.
 - Um PR por epic; cada epic parte da branch do anterior enquanto o anterior não está na `main`. A primeira release (0.1.0) sai com o epic de integração da fase 1.
 
 ## Proibido

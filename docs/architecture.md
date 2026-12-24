@@ -1,11 +1,11 @@
 # Arquitetura
 
-Medvita Nutri é um repositório com duas apps do Skeleton, num só trem de versão. Cada app é um pacote publicado sozinho (`.skapp`), contratado sozinho e ativado por organização. O detalhe de cada decisão está no [plano de implantação](plano-de-implantacao.md); este arquivo é o resumo que vale para o código.
+Medvita Nutri é uma [suíte do núcleo](https://github.com/alaorneto/skeleton/blob/v0.43.0/docs/concepts.md#suíte-de-apps), `io.medvita.nutri`, com duas apps do Skeleton num só trem de versão. O `suite.json` da raiz lista as duas como membros obrigatórios: a suíte é instalada, atualizada, contratada e ativada inteira, por organização, e uma app sozinha é recusada. Cada app continua sendo um `.skapp` assinado; o `.sksuite`, também assinado, fixa o digest de cada uma ([publicação](releasing.md)). O detalhe de cada decisão está no [plano de implantação](plano-de-implantacao.md); este arquivo é o resumo que vale para o código.
 
-## Lugar na suíte
+## Lugar no Medvita
 
 ```text
-Medvita Nutri      (add-on de especialidade: este repositório)
+Medvita Nutri      (suíte de especialidade: este repositório)
         ▲
 Medvita Business   (fiscal, assinatura, mensagens, portal, clínica) ← nenhuma dependência: o Nutri contribui nos encaixes do portal
         ▲
@@ -14,9 +14,9 @@ Medvita Core       (pacientes, agenda, prontuário, financeiro)      ← depend�
 Skeleton           (núcleo)
 ```
 
-A seta aponta para quem se instala por cima. O Skeleton não tem dependência opcional entre apps: tudo em `dependencies` é obrigatório. Por isso as apps daqui dependem só do Medvita Core. O que o Business acrescenta (assinatura ICP-Brasil, envio por WhatsApp) chega sem dependência, porque o documento que o Nutri emite é um documento do prontuário. O que aparece nas telas de outro pacote entra por encaixe de interface do núcleo: sem o pacote, a contribuição fica pendente, inerte.
+A seta aponta para quem se instala por cima. O Skeleton não tem dependência opcional entre apps: tudo em `dependencies` é obrigatório. Por isso as apps daqui dependem só do Medvita Core, e a suíte declara a dependência da suíte `io.medvita.core`. O que o Business acrescenta (assinatura ICP-Brasil, envio por WhatsApp) chega sem dependência, porque o documento que o Nutri emite é um documento do prontuário. O que aparece nas telas de outro pacote entra por encaixe de interface do núcleo: sem o pacote, a contribuição fica pendente, inerte.
 
-No trilho do Medvita (**sistema de design v6**, `medvita-core/DESIGN.md`, prancha `E0` e tela `C15`), os aplicativos são agrupados por assunto — nunca por suíte nem por add-on: o add-on nutricional entra em **Atendimento** quando contratado e não aparece no menu quando não contratado (planos, suítes e add-ons ficam em **Configurações › Plano e aplicativos**).
+No trilho do Medvita (**sistema de design v6**, `medvita-core/DESIGN.md`, prancha `E0` e tela `C15`), os aplicativos são agrupados por assunto — nunca por suíte: as apps do Nutri entram em **Atendimento** quando a suíte é contratada e não aparecem no menu quando não é (planos e suítes ficam em **Configurações › Plano e aplicativos**).
 
 ## Apps
 
@@ -27,7 +27,7 @@ No trilho do Medvita (**sistema de design v6**, `medvita-core/DESIGN.md`, pranch
 
 Comum aos manifestos, como no Medvita Core: `manifest_version: 2`, `kind: "app"`, `publisher: "katua-tech"`, `compatibility.skeleton` na faixa da tag do núcleo instalada, `lifecycle` com `data_retention: "retain"`, `maintenance` e `backup`, `runtime.documentation_root: "docs"` e `runtime.service_api` declarado. As faixas de dependência apontam para a linha minor do Medvita Core instalada.
 
-`med_foods` não é clínica: a base de alimentos e as receitas servem a outra especialidade sem trazer o resto. Exames laboratoriais são do Medvita Core (`med_records`); o Nutri só consome o serviço deles e registra a regra de conselho.
+`med_foods` não é clínica: não guarda dado de paciente, e outra app pode usar a base de alimentos pelo `service_api` sem tocar no conteúdo clínico. Exames laboratoriais são do Medvita Core (`med_records`); o Nutri só consome o serviço deles e registra a regra de conselho.
 
 ## Dependências e integração
 
@@ -44,6 +44,7 @@ A seta aponta para quem se depende. No sentido da seta: `service_api`. No sentid
 
 ```text
 medvita-addon-nutri/         <- raiz do repositório git; não é pacote Python
+  suite.json  icon.svg       <- manifesto e ícone da suíte (vão só no .sksuite)
   AGENTS.md  LICENSE  README.md  pyproject.toml  conftest.py  CHANGELOG.md (automação)
   .github/                   <- dev-workflow, CI, modelos de issue e PR
   .claude/skills/dev-workflow/
@@ -53,7 +54,7 @@ medvita-addon-nutri/         <- raiz do repositório git; não é pacote Python
   med_foods/  med_nutrition/ <- uma app por diretório, no formato das apps do Medvita Core
 ```
 
-Cada app tem `.gitattributes` com `AGENTS.md export-ignore` e `tests/ export-ignore`; `docs/` vai no pacote (é o `documentation_root`).
+Cada app tem `.gitattributes` com `AGENTS.md export-ignore` e `tests/ export-ignore`; `docs/` vai no pacote (é o `documentation_root`). O `docs/` da raiz é o da suíte e vai no `.sksuite`.
 
 ## Modelo de acesso
 

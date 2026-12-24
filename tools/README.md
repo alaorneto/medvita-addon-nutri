@@ -6,6 +6,7 @@ Scripts que nunca entram num pacote.
 |---|---|
 | `devenv.py` | Imprime as variáveis de desenvolvimento (`docs/development.md`) |
 | `install_core.py` | Instala o núcleo de uma release publicada: os wheels do núcleo e da biblioteca de protocolo, conferidos contra o `SHA256SUMS` da release (`--dest` só baixa e confere) |
+| `check_index.py` | Confere o índice montado: os artefatos em `<tag>/<arquivo>` e, com `--tag`, a suíte do `suite.json` com os membros e os digests das apps (CI e publicação) |
 | `tamper_package.py` | Copia um pacote com um byte trocado dentro do conteúdo de um membro: a prova negativa do job `packages` (a validação tem de recusar a cópia) |
 | `convert_taco.py`, `convert_pof.py` | Convertem a planilha oficial, salva como CSV, no CSV canônico de `load_food_table` (convenções em `food_tables.py`) |
 | `convert_pof_measures.py` | Converte a aba de medidas caseiras da POF no CSV de `load_household_measures` |

@@ -2,6 +2,16 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.7.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.6.0...v0.7.0) — 2026-12-24
+
+### ⚠ Mudanças incompatíveis
+
+- **suite:** tratar as apps do Nutri como a suíte io.medvita.nutri (PR [#117](https://github.com/alaorneto/medvita-addon-nutri/pull/117)) — `!` em f5d29bd: make the Nutri apps the core suite io.medvita.nutri; BREAKING CHANGE em f5d29bd: med_foods and med_nutrition can no longer be offered,; `!` em título do PR: tratar as apps do Nutri como a suíte io.medvita.nutri; label `breaking-change`; med_foods e med_nutrition viram membros obrigatórios da suíte io.medvita.nutri: uma app sozinha não é mais instalada, disponibilizada nem ativada, e os .skapp mudam de nome
+
+### Melhorias
+
+- Tratar as apps do Medvita Nutri como uma suíte do núcleo ([#116](https://github.com/alaorneto/medvita-addon-nutri/issues/116)) — PR [#117](https://github.com/alaorneto/medvita-addon-nutri/pull/117)
+
 ## [0.6.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.5.0...v0.6.0) — 2026-12-23
 
 ### ⚠ Mudanças incompatíveis

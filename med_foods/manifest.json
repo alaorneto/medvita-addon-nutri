@@ -132,5 +132,5 @@
     "urls": "applications.med_foods.urls"
   },
   "suite": "io.medvita.nutri",
-  "version": "0.6.0"
+  "version": "0.7.0"
 }

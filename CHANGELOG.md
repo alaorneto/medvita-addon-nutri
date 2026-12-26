@@ -2,6 +2,16 @@
 
 Todas as mudanças publicadas deste projeto. Este arquivo é escrito pela automação de release; não edite as seções de versão à mão.
 
+## [0.9.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.8.0...v0.9.0) — 2026-12-26
+
+### ⚠ Mudanças incompatíveis
+
+- **suite:** check that the apps need nothing from the instance (PR [#121](https://github.com/alaorneto/medvita-addon-nutri/pull/121)) — `!` em e3cc8a2: check that the apps need nothing from the instance; BREAKING CHANGE em e3cc8a2: Upgrade Skeleton to 0.46.x and the Medvita Core to 0.37.x together with these apps.; `!` em título do PR: check that the apps need nothing from the instance; label `breaking-change`; a suíte passa a exigir o Skeleton >=0.46.0,<0.47.0 e o Medvita Core >=0.37.0,<0.38.0; o serviço das apps não muda
+
+### Funcionalidades
+
+- Declarar o que as apps exigem da instância e subir para o Skeleton v0.46.0 ([#120](https://github.com/alaorneto/medvita-addon-nutri/issues/120)) — PR [#121](https://github.com/alaorneto/medvita-addon-nutri/pull/121)
+
 ## [0.8.0](https://github.com/alaorneto/medvita-addon-nutri/compare/v0.7.0...v0.8.0) — 2026-12-24
 
 ### ⚠ Mudanças incompatíveis

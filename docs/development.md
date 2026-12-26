@@ -12,7 +12,7 @@ medvita-addon-nutri/      <- raiz do repositório git; não é pacote Python
   tests/apps/nutri_reference/  <- app de referência do harness (nunca publicada)
 ```
 
-O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.45.0`; `MEDVITA_CORE_REF`, hoje `v0.36.0`):
+O núcleo entra no virtualenv como pacote instalado, do repositório público do Skeleton na tag de uma release publicada; as quatro apps do Medvita Core entram por um checkout do repositório dele na tag de uma release. Nenhum dos dois é copiado para cá. As tags estão em `.github/workflows/ci.yml` (`SKELETON_REF`, hoje `v0.46.0`; `MEDVITA_CORE_REF`, hoje `v0.37.0`):
 
 ```bash
 uv venv --python 3.14 .venv
@@ -140,6 +140,8 @@ Ninguém edita `version` do `suite.json` ou dos manifestos nem o `CHANGELOG.md`:
 | `performance` | Só os testes marcados `performance` (`pytest -m performance`), sozinhos na máquina. Sem nenhum teste marcado, termina com aviso |
 | `packages` | `package suite-doctor`; `package build-suite` com chave descartável (um `.skapp` por app e o `.sksuite`); `package validate` de cada app e a recusa do mesmo pacote com um byte trocado; o índice de ensaio, conferido por `tools/check_index.py`. Só em Linux: o núcleo recusa construir e validar sem `O_NOFOLLOW` (Windows) |
 | `CI` | Agregador: falha se qualquer job falhar. É o check que o ruleset da `main` exige, ao lado de "Verificação do PR" |
+
+Uma app que precise de algo da instância (chaveiro, email, segredo da plataforma) o declara em `runtime.requirements`, com o motivo, e o agente confere antes de instalar, atualizar ou retirar. Hoje nenhuma precisa; `tests/test_instance_requirements.py` compara o manifesto com o código.
 
 Cada app nova entra em `members.required` do `suite.json`, em `PACKAGES` do `publish.yml`, em `NUTRI_APPS` do `tools/devenv.py` e do `tests/support.py`, e em `testpaths`.
 
